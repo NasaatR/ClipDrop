@@ -116,8 +116,7 @@ internal static class DownloadsAnchorProbe
             {
                 check(graphic.RenderTransform.Value.M11 is >= 1 and <= 1.25,
                     "Row hover uses render transforms without depending on whether a short animation has already settled");
-                UiProbe.Pump(700);
-                check(graphic.RenderTransform.Value.M11 == 1.25 && (stack.CapsuleCenterPixels() - center).Length <= 1.5,
+                check(UiProbe.Until(() => graphic.RenderTransform.Value.M11 == 1.25, 1200) && (stack.CapsuleCenterPixels() - center).Length <= 1.5,
                     "Hover settles at a bounded lift/scale while the capsule stays fixed");
             }
             state.Settings.AnimationsEnabled = false; session.ChangeSettings(); UiProbe.Pump();

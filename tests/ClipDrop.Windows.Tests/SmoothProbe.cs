@@ -20,7 +20,7 @@ internal static class SmoothProbe
     {
         library.Hide(); original.HideDock();
         var store = new StateStore(Path.Combine(root, "smooth-input")); var state = store.Load();
-        state.Settings.AnimationsEnabled = true; state.Settings.MotionDuration = 500; state.Settings.CollapseWhenIdle = false;
+        state.Settings.AnimationsEnabled = true; state.Settings.MotionDuration = 500; state.Settings.DockFadeDuration = 500; state.Settings.CollapseWhenIdle = false;
         using var session = new ShelfSession(store, state);
         var host = new Window { Width = 360, Height = 130, Left = 60, Top = 70, ShowInTaskbar = false, ShowActivated = false, Topmost = true, Content = new Border { Background = Brushes.SlateBlue } };
         host.Show(); Appearance.Apply(state.Settings);
