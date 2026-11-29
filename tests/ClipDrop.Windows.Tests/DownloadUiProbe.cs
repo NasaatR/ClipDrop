@@ -79,7 +79,7 @@ internal static class DownloadUiProbe
                 "Timestamp visibility updates the preview directly from the saved setting");
             var rootScroll = UiProbe.Find<ScrollViewer>(settings, s => s.Name == "SettingsControls" && s.ScrollableHeight > 0);
             var position = preview.PointToScreen(new Point()); rootScroll.ScrollToEnd(); UiProbe.Pump();
-            UiProbe.Hover(UiProbe.Find<Button>(settings, b => b.Content as string == "App")); UiProbe.Pump(450);
+            UiProbe.Hover(UiProbe.Find<Button>(settings, b => System.Windows.Automation.AutomationProperties.GetName(b) == "Settings: App")); UiProbe.Pump(450);
             check(preview.IsVisible && preview.PointToScreen(new Point()) == position && !stack.IsVisible,
                 "The Downloads preview stays visible at its pinned position while controls scroll and the floating panel is hidden");
             // Density updates can recycle/move the first realized container out of
