@@ -46,6 +46,18 @@ test("concurrent events serialize snapshots and keep the final revision", async 
   await Promise.all([sync(), sync(), sync()]);
   assert.ok(m.sent.length <= 2); assert.equal(new Set(m.sent.map(s => s.message.revision)).size, m.sent.length);
 });
+test("queued retry succeeding after a transient failure reports ok true", async () => {
+  const m = mock(), sync = createSync(m.api, () => id, () => now), send = m.api.runtime.sendNativeMessage;
+  let attempt = 0;
+  m.api.runtime.sendNativeMessage = async (host, message) => {
+    attempt++;
+    if (attempt === 1) { void sync(); throw new Error("transient"); }
+    return send(host, message);
+  };
+  const result = await sync();
+  assert.equal(result.ok, true);
+  assert.equal(attempt, 2);
+});
 test("MV3 has no page/History/cookie permissions and a stable allowlisted extension identity", async () => {
   const manifest = JSON.parse(await readFile(new URL("../../browser/chrome/manifest.json", import.meta.url)));
   assert.equal(manifest.manifest_version, 3); assert.equal(manifest.incognito, "not_allowed");

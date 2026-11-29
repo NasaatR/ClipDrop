@@ -63,13 +63,14 @@ internal static class Interaction24Probe
             check(Motion.IconScale == 0 && Motion.TextScale == 0 && Motion.DimmingMs == 0 && (double)settings.DownloadPreview.FindResource("DownloadsIconDimOpacity") == .2 && (double)settings.DownloadPreview.FindResource("DownloadsDimOpacity") == 1,
                 "Zero zoom, instant dimming and independent readable-label visibility reach the actual native rendering resources");
             state.Settings.ShakeToShow = true; state.Settings.ShakeIgnoreFullscreen = false; state.Settings.ShakeSensitivity = 50; desktop.ConfigureShake(state.Settings);
-            var area = SystemParameters.WorkArea; var x = area.Left + area.Width / 2; var y = area.Top + area.Height / 2;
+            var screen = System.Windows.Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(settings).Handle).WorkingArea;
+            var x = screen.Left + screen.Width / 2d; var y = screen.Top + screen.Height / 2d;
             UiProbe.MoveTo(new Point(x, y));
             void ShakePointer()
             {
-                var strokeStep = 17 * WindowPlacement.Scale(settings);
+                var strokeStep = 35 * WindowPlacement.Scale(settings);
                 foreach (var direction in new[] { 1, -1, 1, -1 })
-                    for (var i = 0; i < 8; i++) { x += direction * strokeStep; UiProbe.MoveTo(new Point(x, y), 20); }
+                    for (var i = 0; i < 4; i++) { x += direction * strokeStep; UiProbe.MoveTo(new Point(x, y), 20); }
             }
             ShakePointer();
             check(UiProbe.Until(() => reveals == 1, 300), "The real20ms Windows cursor timer recognizes smooth shaking without holding a mouse button");

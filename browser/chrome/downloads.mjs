@@ -42,7 +42,7 @@ export function createSync(api, randomId = () => crypto.randomUUID(), clock = ()
       let ok = true;
       while (pending) {
         pending = false;
-        try { await once(); }
+        try { await once(); ok = true; }
         catch {
           ok = false;
           await api.storage.local.set({status: "Not connected · in ClipDrop Settings → Downloads, choose Connect Chrome"});

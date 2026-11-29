@@ -16,6 +16,9 @@ public sealed class DesktopIntegration : IDisposable
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out PointNative point);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern IntPtr GetShellWindow();
+    [DllImport("user32.dll")] private static extern IntPtr GetDesktopWindow();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassNameW(IntPtr hwnd, System.Text.StringBuilder name, int count);
+    [DllImport("Shcore.dll")] private static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint dpiX, out uint dpiY);
     [DllImport("Shcore.dll")] private static extern int GetScaleFactorForMonitor(IntPtr monitor, out int scale);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(PointNative point, uint flags);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out RectNative rect);
@@ -121,7 +124,13 @@ public sealed class DesktopIntegration : IDisposable
         if (monitor != _lastMonitor) { _lastMonitor = monitor; _nextScaleCheck = 0; _detector.ResetMovement(); }
         if (now >= _nextScaleCheck)
         {
-            GetScaleFactorForMonitor(monitor, out var percent); _monitorScale = percent is >= 100 and <= 500 ? percent / 100d : 1;
+            if (GetDpiForMonitor(monitor, 0, out var dpiX, out _) == 0 && dpiX is >= 96 and <= 480)
+                _monitorScale = dpiX / 96d;
+            else
+            {
+                GetScaleFactorForMonitor(monitor, out var percent);
+                _monitorScale = percent is >= 100 and <= 500 ? percent / 100d : 1;
+            }
             _nextScaleCheck = now + 1000;
         }
         var foreground = _ignoreFullscreen ? GetForegroundWindow() : IntPtr.Zero;
@@ -138,7 +147,9 @@ public sealed class DesktopIntegration : IDisposable
 
     private static bool ForegroundIsFullscreen(IntPtr hwnd)
     {
-        if (hwnd == IntPtr.Zero || hwnd == GetShellWindow() || !GetWindowRect(hwnd, out var rect)) return false;
+        if (hwnd == IntPtr.Zero || hwnd == GetShellWindow() || hwnd == GetDesktopWindow() || !GetWindowRect(hwnd, out var rect)) return false;
+        var name = new System.Text.StringBuilder(32);
+        if (GetClassNameW(hwnd, name, name.Capacity) > 0 && name.ToString() is "Progman" or "WorkerW") return false;
         var screen = Forms.Screen.FromHandle(hwnd).Bounds;
         return rect.Left <= screen.Left && rect.Top <= screen.Top && rect.Right >= screen.Right && rect.Bottom >= screen.Bottom;
     }

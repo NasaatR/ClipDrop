@@ -143,8 +143,18 @@ Section "ClipDrop application (required)" Core
  ReadRegStr $1 HKCU "${AppKey}" "ClipDropInstaller"
  ${If} $0 != ""
  ${AndIf} $1 != "NSIS"
-  IfFileExists "$INSTDIR\unins000.exe" 0 legacy_missing
-  ExecWait '$\"$INSTDIR\unins000.exe$\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART' $0
+  StrCpy $2 "$INSTDIR"
+  IfFileExists "$2\unins000.exe" legacy_found 0
+  StrCpy $2 "$0"
+  StrLen $3 $2
+  StrCpy $4 $2 1 -1
+  ${If} $3 > 3
+  ${AndIf} $4 == "\"
+   StrCpy $2 $2 -1
+  ${EndIf}
+  IfFileExists "$2\unins000.exe" legacy_found legacy_missing
+  legacy_found:
+  ExecWait '$\"$2\unins000.exe$\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART' $0
   ${If} $0 != 0
    SetErrorLevel 2
    Abort "The previous installer could not finish the update. Your user data is kept."
@@ -152,7 +162,7 @@ Section "ClipDrop application (required)" Core
   ; Wait for the old self-delete helper before writing a new unins000.exe.
   StrCpy $1 0
   wait_legacy:
-   IfFileExists "$INSTDIR\unins000.exe" legacy_wait_more
+   IfFileExists "$2\unins000.exe" legacy_wait_more
    ReadRegStr $0 HKCU "${AppKey}" "DisplayVersion"
    ${If} $0 == ""
     Goto legacy_done
