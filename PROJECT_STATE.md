@@ -15,10 +15,11 @@ identity, saved panels, library and appearance overrides. Current data schema: 1
 - Distribution: NSIS retains the installation directory and app identity when
   upgrading from Inno. The Windows workflow builds and checks the exact commit.
 
-Verification commands are in AGENTS.md and README.md. Core 491 and Chrome 8
-checks passed locally; the application and Windows probes cross-compiled.
-See GitHub Actions for native checks and release status. A Windows build or
-simulated acknowledgement does not verify the Figma Desktop canvas.
+Verification commands are in AGENTS.md and README.md. Core 514 and Chrome 9
+checks passed locally, along with Release builds, portable packaging and the
+published BrowserHost pipe test. See GitHub Actions for native UI/installer
+checks and release status. A Windows build or simulated acknowledgement does not
+verify the Figma Desktop canvas.
 
 Next: exercise both Figma directions on a real editable document, including a
 slow PNG capture and a destination change during delivery. See docs/ROADMAP.md.

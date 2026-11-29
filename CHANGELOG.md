@@ -3,7 +3,10 @@
 ## 3.7 Preview
 
 - First GitHub preview of the combined ShareX, backup recovery, appearance and Figma changes developed since 1.7.
-- Exercise the NSIS installer against both historical and recent Inno releases, preserving the existing installation and library.
+- Exercise the NSIS installer against both historical and recent Inno releases, preserving the existing installation and library (including custom Inno install paths).
+- Harden Core persistence, backup/settings bundle validation, panel/stack synchronization, ShareX/Downloads path guards, SSRF/HTML image hint parsing, and O(n) collection hot paths.
+- Harden WPF services and views: exact monitor DPI scaling and shake probe timing, Figma helper pipe cancellation and capture dedupe, clipboard retry and COM drag guards, async image preview decoding, themed Expander controls, and keyboard/accessibility polish.
+- Fix Chrome companion download retry status and bounded BrowserHost error reply timeout.
 
 ## 3.6 Preview
 
