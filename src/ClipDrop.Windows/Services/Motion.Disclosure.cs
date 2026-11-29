@@ -42,7 +42,7 @@ public static partial class Motion
         TextScale = Appearance.Bound(settings.HoverTextScale, 0, 15, InteractionSettings.DefaultTextZoom) / 100;
         HoverDuration = Appearance.Bound(settings.HoverResponse, InteractionSettings.MinimumHoverResponse, InteractionSettings.MaximumHoverResponse, InteractionSettings.DefaultHoverResponse) / 1000;
         DimmingMs = Appearance.Bound(settings.DimmingDuration, 0, 400, InteractionSettings.DefaultDimmingDuration);
-        var duration = (int)Appearance.Bound(settings.MotionDuration, 100, 600, 240);
+        var duration = (int)Appearance.Bound(settings.MotionDuration, 40, 2000, 240);
         var spring = settings.MotionStyle != "Soft";
         if (DurationMs != duration || _spring != spring) { StopDisclosures(); }
         DurationMs = duration; _spring = spring;

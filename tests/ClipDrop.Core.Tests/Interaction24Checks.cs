@@ -91,11 +91,37 @@ internal static class Interaction24Checks
         check(exported.HoverIconScale == 173.5 && exported.HoverResponse == 1250 &&
             exported.DownloadsFolder == "PRIVATE_24" && exported.HomeDisplayId == "PRIVATE_MONITOR",
             "Full clipboard backup uses the importable file format and preserves machine settings and extended values");
-        var defaultsCopy = Encoding.UTF8.GetString(SettingsBundle.ExportDefaults(settings, store.Root));
+        var defaultsCopyBytes = SettingsBundle.ExportDefaults(settings, store.Root);
+        var defaultsCopy = Encoding.UTF8.GetString(defaultsCopyBytes);
         check(defaultsCopy.Contains("ClipDrop.SettingsDefaults") && defaultsCopy.Contains("173.5") &&
             defaultsCopy.Contains("1250") && defaultsCopy.Contains("\"DownloadsSource\": \"Folder\"") &&
             !defaultsCopy.Contains("PRIVATE_24") && !defaultsCopy.Contains("PRIVATE_MONITOR") && !defaultsCopy.Contains("PRIVATE_SHAREX"),
             "Settings for sharing keep behavior and numeric values while stripping paths and monitor identity");
+        var decodedDefaults = SettingsBundle.Decode(defaultsCopyBytes);
+        var workstation = new ShelfSettings
+        {
+            DownloadsFolder = @"D:\MyLocalDownloads",
+            ShareXWatchFolder = @"D:\MyLocalShareX",
+            HomeDisplayId = "WORKSTATION_MONITOR",
+            DockLeft = 777,
+            DockOpacity = 100,
+            MiddleClickDeletes = true
+        };
+        SettingsBundle.ApplyPackage(decodedDefaults, workstation);
+        check(workstation.HoverIconScale == 173.5 && workstation.HoverResponse == 1250 &&
+            workstation.InactiveVisibility == 0 && workstation.DockIdleDelay == 0 &&
+            !workstation.DimInactiveLabels && !workstation.ShakeIgnoreFullscreen &&
+            workstation.DownloadsFolder == @"D:\MyLocalDownloads" &&
+            workstation.ShareXWatchFolder == @"D:\MyLocalShareX" &&
+            workstation.HomeDisplayId == "WORKSTATION_MONITOR" &&
+            workstation.DockLeft == 777,
+            "Importing ClipDrop.SettingsDefaults applies portable preferences including zero/false while retaining local folders and monitor placement");
+        workstation.DockOpacity = 0; workstation.MiddleClickDeletes = false;
+        SettingsBundle.ResetAllToDefaults(workstation, preserveMachinePaths: true);
+        check(workstation.HoverIconScale == InteractionSettings.DefaultIconZoom && workstation.MiddleClickDeletes &&
+            workstation.DockOpacity == 100 && workstation.DownloadsFolder == @"D:\MyLocalDownloads" &&
+            workstation.HomeDisplayId == "WORKSTATION_MONITOR",
+            "ResetAllToDefaults restores canonical defaults while preserving workstation paths and monitor layout");
         var longResponse = new HoverTransition(0, 0, 1) { Duration = 1.5 };
         check(longResponse.Sample(.65).Position is > 0 and < 1 && longResponse.Sample(1.5).Position == 1,
             "Long hover responses still animate beyond the old 600 ms bound");

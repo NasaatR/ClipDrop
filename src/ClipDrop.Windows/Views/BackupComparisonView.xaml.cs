@@ -27,15 +27,38 @@ public partial class BackupComparisonView : UserControl
         public BackupClipStatus Status { get; }
         public string Id { get; }
         public ChoiceOption[] Options { get; }
+        public ChoiceOption FirstOption => Options[0];
+        public ChoiceOption SecondOption => Options.Length > 1 ? Options[1] : Options[0];
+        public string GroupName { get; }
         public Visibility ChoiceVisibility => Status == BackupClipStatus.Identical ? Visibility.Collapsed : Visibility.Visible;
+        public bool IsFirstSelected
+        {
+            get => Selection == FirstOption;
+            set { if (value) Selection = FirstOption; }
+        }
+        public bool IsSecondSelected
+        {
+            get => Options.Length > 1 && Selection == SecondOption;
+            set { if (value && Options.Length > 1) Selection = SecondOption; }
+        }
         public ChoiceOption Selection {
             get => _selection;
-            set { if (value is null || value == _selection) return; _draft.Choose(Id, value.Choice); _selection = value; PropertyChanged?.Invoke(this, new(nameof(Selection))); _changed(); }
+            set
+            {
+                if (value is null || value == _selection) return;
+                _draft.Choose(Id, value.Choice);
+                _selection = value;
+                PropertyChanged?.Invoke(this, new(nameof(Selection)));
+                PropertyChanged?.Invoke(this, new(nameof(IsFirstSelected)));
+                PropertyChanged?.Invoke(this, new(nameof(IsSecondSelected)));
+                _changed();
+            }
         }
         public event PropertyChangedEventHandler? PropertyChanged;
         public Row(BackupClipComparison clip, BackupRestoreDraft draft, Action changed)
         {
             _draft = draft; _changed = changed; Id = clip.Id; Status = clip.Status;
+            GroupName = "BackupChoice_" + Id + "_" + Guid.NewGuid().ToString("N");
             Title = BackupComparisonView.Title(clip.Title); Description = Describe(clip); Identity = "Clip ID · " + clip.Id;
             Options = clip.Status switch {
                 BackupClipStatus.New => new[] { new ChoiceOption("Add from backup", BackupChoice.UseBackup), new ChoiceOption("Skip clip", BackupChoice.KeepCurrent) },

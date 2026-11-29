@@ -1,6 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {snapshot, createSync, QUERY} from "../../browser/chrome/downloads.mjs";
+import {
+  snapshot,
+  createSync,
+  QUERY,
+  DEFAULT_PREFS,
+  normalizePrefs,
+  middleTruncateFileName,
+  exportSettingsSnapshot,
+  parseSettingsSnapshot
+} from "../../browser/chrome/downloads.mjs";
 import {readFile} from "node:fs/promises";
 import {createHash} from "node:crypto";
 
@@ -76,4 +85,49 @@ test("native version, display label and release rollover stay aligned", async ()
   assert.match(native, /^[1-9][0-9]*\.[0-9]\.0$/);
   assert.equal(manifest.version, native);
   assert.equal(manifest.version_name, native.split(".").slice(0, 2).join(".") + " Preview");
+});
+
+test("companion preferences normalize explicit false/zero and respect maxItems limit", async () => {
+  const normalized = normalizePrefs({enabled: false, maxItems: 25, syncIntervalMinutes: 0});
+  assert.deepEqual(normalized, {enabled: false, maxItems: 25, syncIntervalMinutes: 0});
+  assert.deepEqual(normalizePrefs({maxItems: 999, syncIntervalMinutes: 99}), DEFAULT_PREFS);
+  const items = Array.from({length: 10}, (_, i) => file(`D:\\Downloads\\shot_${i}.png`, -i * 1000));
+  const capped = snapshot(items, id, 1, now, 3);
+  assert.equal(capped.files.length, 3);
+  assert.equal(capped.files[0].path, "D:\\Downloads\\shot_0.png");
+});
+
+test("companion settings snapshot strips paths/profileId and rejects invalid payloads", () => {
+  const snap = exportSettingsSnapshot({enabled: false, maxItems: 40, syncIntervalMinutes: 15}, "Saved");
+  const text = JSON.stringify(snap);
+  assert.equal(snap.format, "ClipDrop.ChromeCompanion");
+  assert.equal(snap.version, 1);
+  assert.equal(text.includes(id), false);
+  assert.deepEqual(parseSettingsSnapshot(text), {enabled: false, maxItems: 40, syncIntervalMinutes: 15});
+  assert.throws(() => parseSettingsSnapshot(JSON.stringify({...snap, version: 2})));
+  assert.throws(() => parseSettingsSnapshot(JSON.stringify({...snap, settings: {...snap.settings, maxItems: 0}})));
+  assert.throws(() => parseSettingsSnapshot(JSON.stringify({...snap, settings: {...snap.settings, syncIntervalMinutes: 7}})));
+});
+
+test("middleTruncateFileName preserves extension and distinguishes suffixes", () => {
+  const a = middleTruncateFileName("D:\\Projects\\Mosaic_campaign_moodboard_references_v01.webp", 28);
+  const b = middleTruncateFileName("D:\\Projects\\Mosaic_campaign_moodboard_references_v02.webp", 28);
+  assert.ok(a.endsWith(".webp") && a.includes("…") && a.length <= 28);
+  assert.notEqual(a, b);
+});
+
+test("Chrome popup uses strict R=G=B neutral monochrome and accessible controls", async () => {
+  const css = await readFile(new URL("../../browser/chrome/popup.css", import.meta.url), "utf8");
+  const html = await readFile(new URL("../../browser/chrome/popup.html", import.meta.url), "utf8");
+  assert.ok(html.includes('role="switch"') && html.includes('role="radiogroup"'));
+  assert.ok(html.includes('name="color-scheme" content="dark light"'));
+  assert.equal(html.includes("📥"), false);
+  // Check every neutral surface/text/border variable uses equal R=G=B channels
+  for (const match of css.matchAll(/--(?:canvas|surface|control|hover|selected|hairline|border|ink|muted|accent|on-accent):[^;]*;/g)) {
+    for (const hex of match[0].matchAll(/#([0-9a-f]{6})/gi)) {
+      const h = hex[1].toLowerCase();
+      assert.equal(h.slice(0, 2), h.slice(2, 4), `Expected R=G in ${hex[0]}`);
+      assert.equal(h.slice(2, 4), h.slice(4, 6), `Expected G=B in ${hex[0]}`);
+    }
+  }
 });

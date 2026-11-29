@@ -1,15 +1,27 @@
-# ClipDrop 3.7 Preview
+# ClipDrop 3.8 Preview
 
-Close ClipDrop and run ClipDrop_v3.7_windows-x64_setup.exe over the current
+Close ClipDrop and run ClipDrop_v3.8_windows-x64_setup.exe over the current
 installation. Clips, panels, settings and custom icon overrides carry forward.
 
-Since the previous GitHub release (1.7), ClipDrop adds local ShareX intake, recoverable backup restore, appearance packs, glass icons and Figma transfers.
+## Highlights in 3.8 Preview
 
-Under Settings → Icons → Save clipboard, choose Floppy disk or Bookmark. Both
-have blue light behind the glass. Keep after use uses a red-lit pushpin.
-
-To send images, install the separate Send to Figma helper (1.3.1 or later in
-the 1.x series) and open its receiver in the intended Figma Desktop file.
-Select up to 20 images in ClipDrop and use right-click → Send to Figma.
-Sending copies images to the active collection and leaves the local clips and
-clipboard intact. See Settings → Capture → Send to Figma for setup.
+- **Strict R=G=B Neutral Monochrome & DWM Window Chrome:** Pure achromatic
+  Graphite (`#111111`) and Paper (`#F5F5F5`) themes, WCAG >= 3:1 interactive
+  control borders (`ControlStroke`), theme-matched Windows 11 DWM title bars on
+  Settings/Preview/Dialogs, and themed modal dialogs replacing legacy white
+  Win32 MessageBox prompts.
+- **Control Semantics & Precision Controls:** Replaced 2–4 option dropdowns with
+  accessible segmented radio controls across Settings, Displays, and Backup
+  diff rows; kept dropdowns for dynamic/long lists; distinguished multi-select
+  square checkboxes from instant toggle switches; added inline HEX editing on
+  color rows; guarded double-click slider resets against pending input focus;
+  extended valid numeric entry beyond everyday slider rail sweet spots.
+- **Copy / Paste & Default Promotion:** Added `Paste settings` (with full
+  `ClipDrop.SettingsDefaults` decode/apply preserving local folders and display
+  coordinates), `Reset all settings…`, `Paste & set default` in Appearance, and
+  `modified` / `custom` search filtering in `Find settings (Ctrl+F)`.
+- **Upgraded Chrome Companion (MV3):** Pure R=G=B light/dark popup with a
+  `role="switch"` sharing toggle, live connection badge, recent synced files
+  list with middle-truncated names and 1-click path copy, segmented auto-sync
+  interval (`1m / 5m / 15m / Manual`), max-entries slider + exact numeric input
+  with double-click reset, and JSON snapshot copy/paste/default controls.

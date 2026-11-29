@@ -34,13 +34,19 @@ internal static class Program
         PasteProbe.PolicyChecks(Check);
         var root = Path.Combine(Path.GetTempPath(), "clipdrop-windows-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
-        var output = Path.GetFullPath(args.FirstOrDefault() ?? "artifacts/qa");
+        var output = Path.GetFullPath(args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal)) ?? "artifacts/qa");
         Directory.CreateDirectory(output);
         try
         {
             var app = new ComponentApp { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/ClipDrop;component/Theme.xaml", UriKind.Relative) });
             app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/ClipDrop;component/Icons.xaml", UriKind.Relative) });
+            if (args.Contains("--ui-audit-only"))
+            {
+                try { UiAuditProbe.Run(root, output, Check, (element, path) => RenderElement(element, path)); }
+                finally { app.Shutdown(); }
+                Console.WriteLine($"{_passed} focused UI audit checks passed."); return 0;
+            }
             if (args.Contains("--interaction24-only"))
             {
                 try { Interaction24Probe.Run(root, output, Check); }
@@ -94,6 +100,7 @@ internal static class Program
             Iteration20Probe.Run(root, output, Check);
             RestoreProbe.Run(root, output, Check);
             Settings23Probe.Run(root, output, Check);
+            UiAuditProbe.Run(root, output, Check, (element, path) => RenderElement(element, path));
             Interaction24Probe.Run(root, output, Check);
             StabilityProbe.Run(root, output, Check, (element, path) => RenderElement(element, path));
             var assets = new AssetStore(Path.Combine(root, "assets"));

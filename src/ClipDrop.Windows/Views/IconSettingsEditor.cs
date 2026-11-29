@@ -37,7 +37,7 @@ internal sealed class IconSettingsEditor
     {
         _settings = settings; _folder = Path.Combine(root, "icons"); _changed = changed;
         Toolbar.SetResourceReference(Border.BackgroundProperty, "Raised");
-        Toolbar.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+        Toolbar.SetResourceReference(Border.BorderBrushProperty, "ControlStroke");
         var toolbar = new StackPanel();
         Toolbar.Child = toolbar;
         var controls = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };

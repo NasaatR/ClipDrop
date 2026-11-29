@@ -70,8 +70,8 @@ internal static class ColorSettingsProbe
             check(UiProbe.Until(() => Clipboard.ContainsText() && Clipboard.GetText().Contains("ResolvedColors", StringComparison.Ordinal), 5000) &&
                 JsonSerializer.Deserialize<AppearancePackage>(Clipboard.GetText())!.Style.SharedBackgroundColor == currentPreview,
                 "Copy appearance flushes the latest coalesced color preview even before the pointer leaves its picker");
-            var appTheme = UiProbe.Find<ComboBox>(settings, c => AutomationProperties.GetName(c) == "App theme");
-            view.HueSlider.Value = 80; appTheme.SelectedIndex = 1; UiProbe.Pump(100);
+            var appTheme = UiProbe.Find<SegmentedControl>(settings, c => AutomationProperties.GetName(c) == "App theme");
+            view.HueSlider.Value = 80; appTheme.SelectIndex(1); UiProbe.Pump(100);
             check(state.Theme == "Light" && state.SharedBackgroundColor == "" && !state.HasColorOverrides,
                 "A queued color gesture cannot overwrite a later app-theme change");
             field.ColorPopup.IsOpen = false; UiProbe.Pump();

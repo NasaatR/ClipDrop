@@ -62,6 +62,7 @@ public sealed partial class SettingsWindow : Window
         {
             changed();
             Topmost = settings.AlwaysOnTop;
+            DwmWindowChrome.Apply(this);
             RefreshPreviews();
             foreach (var color in _colors) color.Sync();
             _syncColorScope();
@@ -72,6 +73,16 @@ public sealed partial class SettingsWindow : Window
         Topmost = settings.AlwaysOnTop; Title = "ClipDrop settings"; Width = 884; Height = 740; MinWidth = 500; MinHeight = 460;
         SetResourceReference(BackgroundProperty, "Surface");
         SetResourceReference(ForegroundProperty, "Ink");
+        DwmWindowChrome.Attach(this);
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == System.Windows.Input.Key.S && System.Windows.Input.Keyboard.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Control))
+            {
+                FlushColors();
+                _notice.Text = save() ? "Settings saved" : "Save failed · copy diagnostics";
+                e.Handled = true;
+            }
+        };
         var buttons = new Style(typeof(Button), (Style)Application.Current.FindResource(typeof(Button)));
         buttons.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension("Control")));
         buttons.Setters.Add(new Setter(Control.BorderBrushProperty, new DynamicResourceExtension("Stroke")));
@@ -208,8 +219,8 @@ public sealed partial class SettingsWindow : Window
         _syncColorScope = () => {
             var wasSync = _sync; _sync = true;
             try {
-                dockColors.SelectedIndex = Math.Max(0, Array.IndexOf(new[] { "Shared", "Dark", "Light", "Midnight" }, settings.DockPalette));
-                libraryColors.SelectedIndex = Math.Max(0, Array.IndexOf(new[] { "Shared", "Dark", "Light", "Midnight" }, settings.LibraryPalette));
+                dockColors.Select(settings.DockPalette);
+                libraryColors.Select(settings.LibraryPalette);
                 shareColors.IsEnabled = settings.HasColorOverrides;
                 advancedColors.Header = settings.HasColorOverrides ? "Per-surface colors · Custom" : "Per-surface colors";
             } finally { _sync = wasSync; }
@@ -250,7 +261,7 @@ public sealed partial class SettingsWindow : Window
         Group("Motion");
         Check("Animations", () => settings.AnimationsEnabled, value => settings.AnimationsEnabled = value, false);
         Choice("Motion", () => settings.MotionStyle, new[] { "Soft", "Spring" }, new[] { "Soft · calm easing", "Spring · gentle settle" }, value => settings.MotionStyle = value, false);
-        Range("Animation duration", () => settings.MotionDuration, 100, 600, value => settings.MotionDuration = value, false, 10, "ms");
+        Range("Animation duration", () => settings.MotionDuration, 40, 2000, value => settings.MotionDuration = value, false, 10, "ms", sliderMax: 600, sliderMin: 100);
         Hint("This duration controls panel reveal and fade. Row hover feedback stays fast.");
         Hint("Windows animation preferences are respected. Colors and changes preview live.");
         var appearanceSection = _section;
@@ -292,14 +303,14 @@ public sealed partial class SettingsWindow : Window
         };
         _syncPanelSizes();
         Group("Dock layout");
-        Choice("Expand clips", () => settings.DockDirection, new[] { "Auto", "Left", "Right" }, new[] { "Auto · toward free space", "Left", "Right" }, value => settings.DockDirection = value, false);
-        Range("Maximum panel width", () => settings.DockMaxWidth, 240, 1200, value => settings.DockMaxWidth = value, false, 20, "px");
+        Choice("Expand clips", () => settings.DockDirection, new[] { "Auto", "Left", "Right" }, new[] { "Auto", "Left", "Right" }, value => settings.DockDirection = value, false, new[] { "Auto · toward free space", "Left", "Right" });
+        Range("Maximum panel width", () => settings.DockMaxWidth, 240, 3840, value => settings.DockMaxWidth = value, false, 20, "px", sliderMax: 1200);
         Range("Spacing", () => settings.DockSpacing, 0, 24, value => settings.DockSpacing = value, true, 1, "px");
         Range("Tray corners", () => settings.DockRadius, 0, 36, value => settings.DockRadius = value, true, 1, "px");
         Range("Opacity", () => settings.DockOpacity, 0, 100, value => settings.DockOpacity = value, true, 1, "%");
         Group("Idle behavior");
-        Range("Idle delay", () => settings.DockIdleDelay, 0, 3000, value => settings.DockIdleDelay = value, false, 10, "ms", 2);
-        Range("Idle fade", () => settings.DockFadeDuration, 80, 1200, value => settings.DockFadeDuration = value, false, 10, "ms");
+        Range("Idle delay", () => settings.DockIdleDelay, 0, 3000, value => settings.DockIdleDelay = value, false, 10, "ms", 2, sliderMax: 1500);
+        Range("Idle fade", () => settings.DockFadeDuration, 80, 1200, value => settings.DockFadeDuration = value, false, 10, "ms", sliderMax: 600);
         Range("Idle visibility", () => settings.IdleDockOpacity, 5, 100, value => settings.IdleDockOpacity = value);
         Check("Collapse when idle", () => settings.CollapseWhenIdle, value => settings.CollapseWhenIdle = value, false);
         Group("Save button");
@@ -381,7 +392,7 @@ public sealed partial class SettingsWindow : Window
         Group("Hover feedback");
         Range("Icon zoom", () => settings.HoverIconScale, 0, InteractionSettings.MaximumIconZoom, value => settings.HoverIconScale = value, false, .5, "%", sliderMax: 50);
         Range("Text zoom", () => settings.HoverTextScale, 0, 15, value => settings.HoverTextScale = value, false, .1, "%");
-        Range("Hover response", () => settings.HoverResponse, InteractionSettings.MinimumHoverResponse, InteractionSettings.MaximumHoverResponse, value => settings.HoverResponse = value, false, 10, "ms");
+        Range("Hover response", () => settings.HoverResponse, InteractionSettings.MinimumHoverResponse, InteractionSettings.MaximumHoverResponse, value => settings.HoverResponse = value, false, 10, "ms", sliderMax: 900);
         Range("Inactive visibility", () => settings.InactiveVisibility, 0, 100, value => settings.InactiveVisibility = value, false, .5, "%", 2);
         Check("Dim inactive labels", () => settings.DimInactiveLabels, value => settings.DimInactiveLabels = value, false);
         Range("Dimming transition", () => settings.DimmingDuration, 0, 400, value => settings.DimmingDuration = value, false, 10, "ms", 2);
@@ -601,7 +612,7 @@ public sealed partial class SettingsWindow : Window
         _section.Children.Add(heading);
         RegisterGroup(title, heading);
     }
-    private void Row(string label, FrameworkElement control)
+    private void Row(string label, FrameworkElement control, Func<bool>? isModified = null)
     {
         var field = new Grid { Margin = new Thickness(0, 1, 0, 2), MinHeight = 32, HorizontalAlignment = HorizontalAlignment.Stretch };
         if (label.Length > 0)
@@ -610,15 +621,15 @@ public sealed partial class SettingsWindow : Window
             field.Children.Add(new TextBlock { Text = label, FontSize = 13, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) });
             Grid.SetColumn(control, 1);
         }
-        control.MinHeight = 32; field.Children.Add(control); _section.Children.Add(field); _fieldBoxes.Add(field); RegisterSearch(label, control);
+        control.MinHeight = 32; field.Children.Add(control); _section.Children.Add(field); _fieldBoxes.Add(field); RegisterSearch(label, control, isModified: isModified);
     }
-    private Button ScopedReset(string name, FrameworkElement control, Action reset, string? description = null)
+    private Button ScopedReset(string name, FrameworkElement control, Action reset, string? description = null, Func<bool>? isModified = null)
     {
         var container = new Grid(); container.ColumnDefinitions.Add(new ColumnDefinition()); container.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
         container.Children.Add(control);
         var button = ResetButton.Create(name, description);
         System.Windows.Automation.AutomationProperties.SetName(button, "Reset " + name);
-        Grid.SetColumn(button, 1); container.Children.Add(button); button.Click += (_, _) => reset(); Row(name, container); return button;
+        Grid.SetColumn(button, 1); container.Children.Add(button); button.Click += (_, _) => reset(); Row(name, container, isModified); return button;
     }
     private void Hint(string text)
     {
@@ -636,18 +647,18 @@ public sealed partial class SettingsWindow : Window
     {
         var read = expression.Compile(); var initial = SettingDefaults.Value(expression);
         var check = new CheckBox { Content = label, IsChecked = read(), Margin = new Thickness(0), Style = (Style)FindResource("SettingsToggleStyle") };
-        System.Windows.Automation.AutomationProperties.SetName(check, label); RegisterSearch(label, check);
+        System.Windows.Automation.AutomationProperties.SetName(check, label); RegisterSearch(label, check, isModified: () => read() != initial);
         Button reset = null!;
         reset = ScopedReset("", check, () => { write(initial); Change(appearance); Sync(); });
         System.Windows.Automation.AutomationProperties.SetName(reset, "Reset " + label); reset.ToolTip = "Default: " + (initial ? "On" : "Off");
         check.Click += (_, _) => { write(check.IsChecked == true); Change(appearance); check.IsChecked = read(); reset.IsEnabled = read() != initial; };
         void Sync() { check.IsChecked = read(); reset.IsEnabled = read() != initial; } _syncControls.Add(Sync); Sync();
     }
-    private ComboBox Choice(string label, Expression<Func<string>> expression, string[] values, string[] labels, Action<string> write, bool appearance = true)
+    private SegmentedControl Choice(string label, Expression<Func<string>> expression, string[] values, string[] labels, Action<string> write, bool appearance = true, string[]? tooltips = null)
     {
         var read = expression.Compile(); var initial = SettingDefaults.Value(expression);
-        var combo = new ComboBox { ItemsSource = labels, SelectedIndex = Math.Max(0, Array.IndexOf(values, read())) };
-        System.Windows.Automation.AutomationProperties.SetName(combo, label);
+        var segment = new SegmentedControl(label, values, labels, read(), tooltips);
+        bool IsModified() => label == "Source" ? _settings.DownloadsSource != "Auto" : read() != initial;
         void Restore()
         {
             if (label == "App theme") _settings.Theme = new ShelfSettings().Theme;
@@ -656,21 +667,21 @@ public sealed partial class SettingsWindow : Window
             Change(appearance); Sync();
         }
         Button reset = null!;
-        reset = ScopedReset(label, combo, Restore);
+        reset = ScopedReset(label, segment, Restore, isModified: IsModified);
         void Sync()
         {
             var wasSync = _sync; _sync = true;
-            try { combo.SelectedIndex = Math.Max(0, Array.IndexOf(values, read())); reset.IsEnabled = label == "Source" ? _settings.DownloadsSource != "Auto" : read() != initial; }
+            try { segment.Select(read()); reset.IsEnabled = IsModified(); }
             finally { _sync = wasSync; }
         }
-        combo.SelectionChanged += (_, _) =>
+        segment.SelectionChanged += value =>
         {
-            if (_sync || combo.SelectedIndex < 0) return;
-            write(values[combo.SelectedIndex]);
+            if (_sync) return;
+            write(value);
             Change(appearance);
             Sync();
         };
-        _syncControls.Add(Sync); Sync(); return combo;
+        _syncControls.Add(Sync); Sync(); return segment;
     }
     private void SaveNavigation()
     {
@@ -716,11 +727,11 @@ public sealed partial class SettingsWindow : Window
         RefreshPreviews();
         _scroll.ScrollToVerticalOffset(_pageOffsets.GetValueOrDefault(name));
     }
-    private NumberField Range(string name, Expression<Func<double>> expression, double min, double max, Action<double> write, bool appearance = true, double step = 1, string unit = "", double exponent = 1, double? sliderMax = null)
+    private NumberField Range(string name, Expression<Func<double>> expression, double min, double max, Action<double> write, bool appearance = true, double step = 1, string unit = "", double exponent = 1, double? sliderMax = null, double? sliderMin = null)
     {
         var read = expression.Compile(); var initial = SettingDefaults.Value(expression);
-        var field = new NumberField(name, read, min, max, value => { write(value); Change(appearance); }, step, unit, initial, name == "Visible rows" ? 0 : 2, exponent, sliderMax);
-        _numbers.Add(field); Row(name, field); _syncControls.Add(field.Sync);
+        var field = new NumberField(name, read, min, max, value => { write(value); Change(appearance); }, step, unit, initial, name == "Visible rows" ? 0 : 2, exponent, sliderMax, sliderMin);
+        _numbers.Add(field); Row(name, field, () => Math.Abs(read() - initial) > .00001); _syncControls.Add(field.Sync);
         return field;
     }
     private void ColorField(string name, Func<string> read, Action<string> write, FrameworkElement? surface = null)
@@ -753,6 +764,6 @@ public sealed partial class SettingsWindow : Window
         var field = new ColorFieldControl(name, read, value => { if (!_sync) { write(value); Change(); } },
             () => { var rgb = DefaultColor(); return Color.FromRgb(rgb.R, rgb.G, rgb.B); }, _copyPreferenceText,
             shared ? () => _settings.HasColorOverrides : null, DefaultColor, shared ? CaptureSharedColor : null);
-        _colors.Add(field); _syncControls.Add(() => field.Sync(true)); Row(name, field);
+        _colors.Add(field); _syncControls.Add(() => field.Sync(true)); Row(name, field, () => read().Length > 0);
     }
 }

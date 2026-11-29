@@ -27,20 +27,22 @@ public sealed class NumberField : Grid
     public System.Windows.Controls.TextBox Input => _box;
     public ScrubSlider Rail { get; }
     public Button ResetButton { get; }
-    public NumberField(string label, Func<double> read, double min, double max, Action<double> write, double step = 1, string unit = "", double? defaultValue = null, int decimals = 2, double exponent = 1, double? sliderMax = null)
+    public NumberField(string label, Func<double> read, double min, double max, Action<double> write, double step = 1, string unit = "", double? defaultValue = null, int decimals = 2, double exponent = 1, double? sliderMax = null, double? sliderMin = null)
     {
         Label = label; _unit = unit; _read = read; _write = write; _min = min; _max = max; _step = step; _decimals = decimals;
         _default = Math.Clamp(defaultValue ?? read(), min, max);
         ColumnDefinitions.Add(new ColumnDefinition()); ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(88) }); ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
         var unitSuffix = unit.Length > 0 ? " " + unit : "";
         var unitTag = unit.Length > 0 ? $" ({unit})" : "";
-        Rail = new ScrubSlider { Minimum = min, Maximum = sliderMax ?? max, SmallChange = step, LargeChange = Math.Max(step, ((sliderMax ?? max) - min) / 10), MinWidth = 48, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), ToolTip = $"{label} · double-click to reset to {_default:0.##}{unitSuffix}" };
+        Rail = new ScrubSlider { Minimum = sliderMin ?? min, Maximum = sliderMax ?? max, SmallChange = step, LargeChange = Math.Max(step, ((sliderMax ?? max) - (sliderMin ?? min)) / 10), MinWidth = 48, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), ToolTip = $"{label} · double-click to reset to {_default:0.##}{unitSuffix}" };
         _box = new PreciseNumberBox { Minimum = min, Maximum = max, SmallChange = step, LargeChange = Math.Max(step, (max - min) / 10), MaxDecimalPlaces = decimals,
             SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Hidden, ClearButtonEnabled = false, AcceptsExpression = false,
             MinHeight = 36, MinWidth = 0, Padding = new Thickness(6, 4, 6, 4), TextAlignment = TextAlignment.Right, VerticalContentAlignment = VerticalAlignment.Center,
             Style = (Style)Application.Current.FindResource("PreciseNumberBoxStyle"), ToolTip = $"{label}{unitTag} · {min:0.##}–{max:0.##}" };
-        ResetButton = global::ClipDrop.Windows.Views.ResetButton.Create(label, $"Default: {_default:0.##}{unitSuffix} · double-click to reset · Shift-drag for fine control");
-        System.Windows.Automation.AutomationProperties.SetName(Input, label + " value"); System.Windows.Automation.AutomationProperties.SetName(Rail, label + " slider");
+        ResetButton = global::ClipDrop.Windows.Views.ResetButton.Create(label, $"Default: {_default:0.##}{unitSuffix} · double-click slider to reset · Shift-drag for fine control");
+        System.Windows.Automation.AutomationProperties.SetName(Input, label + " value");
+        System.Windows.Automation.AutomationProperties.SetName(Rail, label + " slider");
+        System.Windows.Automation.AutomationProperties.SetHelpText(Rail, $"Double-click to reset to {_default:0.##}{unitSuffix}");
         System.Windows.Automation.AutomationProperties.SetName(ResetButton, "Reset " + label);
         Children.Add(Rail);
         var numeric = new Grid(); numeric.Children.Add(_box);
@@ -89,9 +91,15 @@ public sealed class NumberField : Grid
             _box.Value = current;
             var format = _decimals > 0 ? "0." + new string('#', _decimals) : "0";
             _box.Text = current.ToString(format, CultureInfo.CurrentCulture);
+            var unitSuffix = _unit.Length > 0 ? " " + _unit : "";
+            var extended = current < Rail.Minimum - .00001 || current > Rail.Maximum + .00001;
+            Rail.Tag = extended ? "extended" : null;
+            Rail.ToolTip = extended
+                ? $"{Label} · extended value {current:0.##}{unitSuffix} (rail {Rail.Minimum:0.##}–{Rail.Maximum:0.##}) · double-click to reset to {_default:0.##}{unitSuffix}"
+                : $"{Label} · double-click to reset to {_default:0.##}{unitSuffix}";
         }
         finally { _syncing = false; }
-        Input.SetResourceReference(Control.BorderBrushProperty, "Stroke");
+        Input.SetResourceReference(Control.BorderBrushProperty, "ControlStroke");
         ResetButton.IsEnabled = Math.Abs(Normalize(_read()) - Normalize(_default)) > .00001;
     }
     public void SyncPreview() { if (_pending is null && !_invalidDraft && !Rail.IsScrubbing && !Input.IsKeyboardFocusWithin) Sync(); }
@@ -112,13 +120,14 @@ public sealed class NumberField : Grid
     {
         _default = Math.Clamp(value, _min, _max);
         var unitSuffix = _unit.Length > 0 ? " " + _unit : "";
-        ResetButton.ToolTip = $"Default: {_default:0.##}{unitSuffix} · double-click to reset · Shift-drag for fine control";
-        Rail.ToolTip = $"{Label} · double-click to reset to {_default:0.##}{unitSuffix}";
-        ResetButton.IsEnabled = Math.Abs(Normalize(_read()) - Normalize(_default)) > .00001;
+        ResetButton.ToolTip = $"Default: {_default:0.##}{unitSuffix} · double-click slider to reset · Shift-drag for fine control";
+        System.Windows.Automation.AutomationProperties.SetHelpText(Rail, $"Double-click to reset to {_default:0.##}{unitSuffix}");
+        Sync();
     }
     public void ResetToDefault()
     {
-        _preview.Stop(); _pending = null; Rail.CancelScrub();
+        _preview.Stop(); _pending = null; _invalidDraft = false; Rail.CancelScrub();
+        if (Input.IsKeyboardFocusWithin) Rail.Focus();
         if (_read() != _default) _write(_default);
         Sync();
     }
@@ -127,7 +136,7 @@ public sealed class NumberField : Grid
         Input.Text = text;
         _invalidDraft = !TryDraft(out _);
         if (_invalidDraft) Input.BorderBrush = Brushes.IndianRed;
-        else Input.SetResourceReference(Control.BorderBrushProperty, "Stroke");
+        else Input.SetResourceReference(Control.BorderBrushProperty, "ControlStroke");
     }
     public bool HasDraft => !TryDraft(out var value) || Math.Abs(value - Normalize(_read())) > .00001;
     private bool TryDraft(out double value) =>

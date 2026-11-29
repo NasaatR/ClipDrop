@@ -151,7 +151,7 @@ public partial class DockWindow : Window
         FontSize = Appearance.Bound(settings.FontSize, 10, 24, 13);
         var pins = Session.DockTiles(PanelId);
         var available = Assignment is { } a ? a.Display.Width / WindowPlacement.Scale(this) : IsLoaded ? WindowPlacement.WorkArea(this).Width : SystemParameters.WorkArea.Width;
-        available = Math.Min(available, Appearance.Bound(settings.DockMaxWidth, 240, 1200, 640));
+        available = Math.Min(available, Appearance.Bound(settings.DockMaxWidth, 240, 3840, 640));
         var size = SurfaceSizing.DockButton(settings) + Appearance.Bound(settings.DockSpacing, 0, 24, 4);
         var tilesChanged = !ReferenceEquals(_renderedTiles, pins);
         if (tilesChanged) _selection.Trim(pins.Select(i => i.Key));

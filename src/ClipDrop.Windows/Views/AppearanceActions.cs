@@ -72,6 +72,7 @@ public sealed class AppearanceActions : StackPanel
         var defaults = new WrapPanel();
         panel.Children.Add(defaults);
         Add(defaults, "Use as my default", "Save this appearance, including icons, as your personal default", (_, _) => SaveDefault());
+        Add(defaults, "Paste & set default", "Apply an appearance pack from the clipboard and save it as your personal default", async (_, _) => await Import(false, promoteDefault: true));
         Add(defaults, "Restore my default", "Apply your saved appearance and icons", (_, _) => Reset(false));
         Add(defaults, "Factory appearance", "Restore the built-in appearance", (_, _) => Reset(true));
         var undo = Add(defaults, "Undo appearance change", "Restore your previous appearance", (_, _) => Undo());
@@ -146,7 +147,7 @@ public sealed class AppearanceActions : StackPanel
         foreach (var command in _commands) command.IsEnabled = !busy;
     }
 
-    private async Task Import(bool file)
+    private async Task Import(bool file, bool promoteDefault = false)
     {
         if (_busy) return;
         string? path = null;
@@ -163,7 +164,12 @@ public sealed class AppearanceActions : StackPanel
             _prepare?.Invoke();
             var before = Snapshot();
             var json = path is null ? Clipboard.GetText() : null;
-            if (json == "") throw new InvalidDataException("Copy a ClipDrop appearance pack first.");
+            if (string.IsNullOrWhiteSpace(json) && path is null)
+            {
+                json = ThemedDialog.PromptText(Window.GetWindow(this), "Paste ClipDrop appearance",
+                    "Clipboard had no appearance JSON. Paste a ClipDrop.Appearance snapshot below.", "Apply appearance");
+                if (string.IsNullOrWhiteSpace(json)) { _status.Text = "Import cancelled"; return; }
+            }
             var package = await Task.Run(() =>
             {
                 var bytes = path is not null
@@ -180,7 +186,15 @@ public sealed class AppearanceActions : StackPanel
             if (!SameAs(before)) { _status.Text = "Appearance changed while importing · paste again to apply"; return; }
             IconAssets.Refresh();
             package.Style.CopyTo(_settings); package.Layout.Apply(_settings);
-            Commit(before, "Appearance and icons applied");
+            if (promoteDefault)
+            {
+                AppearanceBundle.SaveDefault(_settings);
+                Commit(before, "Appearance applied and saved as your personal default");
+            }
+            else
+            {
+                Commit(before, "Appearance and icons applied");
+            }
         }
         catch (ExternalException) { _status.Text = "Clipboard busy · click Paste again"; }
         catch (Exception ex) when (ex is not OutOfMemoryException) { _status.Text = "Could not import appearance · " + ex.Message; }
@@ -224,10 +238,8 @@ public sealed class AppearanceActions : StackPanel
                 catch (ExternalException)
                 {
                     _status.Text = "Clipboard busy · copy the JSON below or export a file";
-                    var text = new TextBox { Text = json, IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
-                    var fallback = new Window { Title = "Copy appearance · Ctrl+A, Ctrl+C", Owner = Window.GetWindow(this), Width = 560, Height = 360, Content = text, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-                    fallback.SetResourceReference(Window.BackgroundProperty, "Surface"); fallback.SetResourceReference(Control.ForegroundProperty, "Ink");
-                    fallback.Loaded += (_, _) => { text.Focus(); text.SelectAll(); }; fallback.ShowDialog();
+                    ThemedDialog.ShowText(Window.GetWindow(this), "Copy appearance · Ctrl+A, Ctrl+C",
+                        "Clipboard access was busy. Copy the appearance pack JSON below.", json);
                 }
             }
         }

@@ -4,7 +4,7 @@
  <StackPanel>
   <WrapPanel>
    <TextBlock Text="Clip differences" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,14,0"/>
-   <CheckBox x:Name="IncludeIdentical" Content="Include identical" FontSize="11" Margin="0,4" Click="OnFilter"/>
+   <CheckBox x:Name="IncludeIdentical" Content="Include identical" Style="{StaticResource SquareCheckBoxStyle}" FontSize="11" Margin="0,4" Click="OnFilter"/>
   </WrapPanel>
   <TextBlock x:Name="PlanSummary" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,2,0,4"/>
   <TextBlock x:Name="Empty" Text="All active clips match the captured library." FontSize="11" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,6"/>
@@ -13,7 +13,12 @@
    <ListBox.ItemTemplate><DataTemplate><StackPanel ToolTip="{Binding Identity}">
     <TextBlock Text="{Binding Title}" FontSize="12" TextTrimming="CharacterEllipsis"/>
     <TextBlock Text="{Binding Description}" FontSize="11" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-    <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding Selection, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" DisplayMemberPath="Label" Visibility="{Binding ChoiceVisibility}" MinHeight="27" FontSize="11" Margin="0,5,0,0" AutomationProperties.Name="Preview restore choice"/>
+    <Border Visibility="{Binding ChoiceVisibility}" Background="{DynamicResource Control}" BorderBrush="{DynamicResource ControlStroke}" BorderThickness="1" CornerRadius="6" Padding="2" Margin="0,5,0,0" HorizontalAlignment="Left" AutomationProperties.Name="Preview restore choice">
+     <StackPanel Orientation="Horizontal">
+      <RadioButton Style="{StaticResource SegmentedRadioStyle}" GroupName="{Binding GroupName}" Content="{Binding FirstOption.Label}" IsChecked="{Binding IsFirstSelected, Mode=TwoWay}" FontSize="11" MinHeight="24" Padding="8,2"/>
+      <RadioButton Style="{StaticResource SegmentedRadioStyle}" GroupName="{Binding GroupName}" Content="{Binding SecondOption.Label}" IsChecked="{Binding IsSecondSelected, Mode=TwoWay}" FontSize="11" MinHeight="24" Padding="8,2"/>
+     </StackPanel>
+    </Border>
    </StackPanel></DataTemplate></ListBox.ItemTemplate>
   </ListBox>
   <TextBlock Text="Choices apply only when you press Restore selected clips. Current appearance and panels are preserved. New clips appear in Library, ready to pin." FontSize="10.5" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,4,0,6"/>

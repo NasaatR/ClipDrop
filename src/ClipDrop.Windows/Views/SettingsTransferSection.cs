@@ -1,7 +1,7 @@
 using System;
 using System.IO;
-using System.Text;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -18,28 +18,42 @@ public sealed class SettingsTransferSection : StackPanel
     private readonly Func<bool> _save;
     private readonly Action<string> _copyText;
     private readonly Action? _prepare;
-    private readonly Button _copy = new() { Content = "Copy settings", ToolTip = "Copy settings for sharing defaults without folder paths and display coordinates" };
+    private readonly Button _copy = new() { Content = "Copy settings", ToolTip = "Copy portable defaults without folder paths and display coordinates" };
+    private readonly Button _paste = new() { Content = "Paste settings", ToolTip = "Apply copied ClipDrop settings or portable defaults from clipboard or pasted JSON" };
     private readonly Button _copyBackup = new() { Content = "Copy full backup", ToolTip = "Same JSON as Export settings, including paths and screen positions" };
     private readonly Button _export = new() { Content = "Export settings…" };
     private readonly Button _import = new() { Content = "Import settings…" };
+    private readonly Button _resetAll = new() { Content = "Reset all settings…", ToolTip = "Restore factory defaults while keeping local folders, displays, clips, and panels" };
     private readonly Button _undo = new() { Content = "Undo import", Visibility = Visibility.Collapsed };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(0, 5, 0, 4) };
     private ShelfSettings? _before;
     private byte[]? _afterImport;
+
     public SettingsTransferSection(ShelfSettings settings, string root, Action changed, Func<bool> save, Action<string>? copyText = null, Action? prepare = null)
     {
         _settings = settings; _root = root; _changed = changed; _save = save; _copyText = copyText ?? Clipboard.SetText; _prepare = prepare;
-        var actions = new WrapPanel(); actions.Children.Add(_copy); actions.Children.Add(_copyBackup); actions.Children.Add(_export); actions.Children.Add(_import); actions.Children.Add(_undo); Children.Add(actions);
+        var actions = new WrapPanel();
+        actions.Children.Add(_copy);
+        actions.Children.Add(_paste);
+        actions.Children.Add(_copyBackup);
+        actions.Children.Add(_export);
+        actions.Children.Add(_import);
+        actions.Children.Add(_resetAll);
+        actions.Children.Add(_undo);
+        Children.Add(actions);
         Children.Add(new TextBlock { Text = "All preferences, presets and icons. Clips stay unchanged.", TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 4, 0, 2) });
-        var privacy = new TextBlock { Text = "Full backup and file export include folder paths and screen positions.", TextWrapping = TextWrapping.Wrap, FontSize = 11 };
+        var privacy = new TextBlock { Text = "Copy settings shares portable defaults without paths or screen positions. Full backup and file export include them.", TextWrapping = TextWrapping.Wrap, FontSize = 11 };
         privacy.SetResourceReference(TextBlock.ForegroundProperty, "Muted"); Children.Add(privacy);
         _status.SetResourceReference(TextBlock.ForegroundProperty, "Muted"); Children.Add(_status);
         System.Windows.Automation.AutomationProperties.SetLiveSetting(_status, System.Windows.Automation.AutomationLiveSetting.Polite);
         _copy.Click += async (_, _) => await Copy(false);
+        _paste.Click += async (_, _) => await PasteFromClipboardOrDialog();
         _copyBackup.Click += async (_, _) => await Copy(true);
         _export.Click += async (_, _) => await Export();
         _import.Click += async (_, _) => await Import();
-        _undo.Click += (_, _) => {
+        _resetAll.Click += (_, _) => ResetAll();
+        _undo.Click += (_, _) =>
+        {
             if (_before is null) return;
             _prepare?.Invoke();
             if (_afterImport is not null && !System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(_settings).AsSpan().SequenceEqual(_afterImport))
@@ -53,7 +67,10 @@ public sealed class SettingsTransferSection : StackPanel
             _before = null; _afterImport = null; _undo.Visibility = Visibility.Collapsed;
         };
     }
-    private void Busy(bool value) => _copy.IsEnabled = _copyBackup.IsEnabled = _export.IsEnabled = _import.IsEnabled = _undo.IsEnabled = !value;
+
+    private void Busy(bool value) =>
+        _copy.IsEnabled = _paste.IsEnabled = _copyBackup.IsEnabled = _export.IsEnabled = _import.IsEnabled = _resetAll.IsEnabled = _undo.IsEnabled = !value;
+
     private async Task Copy(bool fullBackup)
     {
         Busy(true);
@@ -69,13 +86,37 @@ public sealed class SettingsTransferSection : StackPanel
             if (!IsLoaded || !IsVisible) { _status.Text = ""; return; }
             if (NativeClipboard.GetClipboardSequenceNumber() != sequence)
             { _status.Text = "Clipboard changed · click Copy again"; return; }
-            _copyText(json);
-            _status.Text = fullBackup ? "Full settings backup copied · includes paths and positions" : "Settings copied · paste into chat to share these defaults";
+            try
+            {
+                _copyText(json);
+                _status.Text = fullBackup ? "Full settings backup copied · includes paths and positions" : "Portable settings copied · zero local paths or positions";
+            }
+            catch (ExternalException)
+            {
+                _status.Text = "Clipboard busy · copy the JSON from the dialog or export a file";
+                ThemedDialog.ShowText(Window.GetWindow(this),
+                    fullBackup ? "Copy full backup · Ctrl+A, Ctrl+C" : "Copy settings · Ctrl+A, Ctrl+C",
+                    "Clipboard access was busy. Copy the JSON snapshot below.", json);
+            }
         }
-        catch (ExternalException) { _status.Text = "Clipboard busy · retry Copy"; }
         catch (Exception ex) when (ex is not OutOfMemoryException) { _status.Text = "Could not copy settings · " + ex.Message; }
         finally { Busy(false); }
     }
+
+    private async Task PasteFromClipboardOrDialog()
+    {
+        string? json = null;
+        try { if (Clipboard.ContainsText()) json = Clipboard.GetText(); }
+        catch (ExternalException) { }
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            json = ThemedDialog.PromptText(Window.GetWindow(this), "Paste ClipDrop settings",
+                "Paste a ClipDrop.SettingsDefaults or ClipDrop.Settings JSON snapshot below.", "Inspect & apply");
+            if (string.IsNullOrWhiteSpace(json)) return;
+        }
+        await ApplyEncodedBytes(Encoding.UTF8.GetBytes(json));
+    }
+
     private async Task Export()
     {
         var picker = new Microsoft.Win32.SaveFileDialog { Title = "Export all ClipDrop settings", Filter = "ClipDrop settings (*.clipdrop-settings.json)|*.clipdrop-settings.json", DefaultExt = ".clipdrop-settings.json", FileName = "ClipDrop-settings-" + DateTime.Now.ToString("yyyy-MM-dd-HHmmss"), AddExtension = true, OverwritePrompt = true };
@@ -91,33 +132,76 @@ public sealed class SettingsTransferSection : StackPanel
         catch (Exception ex) { _status.Text = "Settings export failed · " + ex.Message; }
         finally { Busy(false); }
     }
+
     private async Task Import()
     {
-        var picker = new Microsoft.Win32.OpenFileDialog { Title = "Import ClipDrop settings", Filter = "ClipDrop settings (*.clipdrop-settings.json)|*.clipdrop-settings.json", CheckFileExists = true };
+        var picker = new Microsoft.Win32.OpenFileDialog { Title = "Import ClipDrop settings", Filter = "ClipDrop settings (*.clipdrop-settings.json;*.json)|*.clipdrop-settings.json;*.json", CheckFileExists = true };
         if (picker.ShowDialog(Window.GetWindow(this)) != true) return;
+        await ApplyFromPath(picker.FileName);
+    }
+
+    private Task ApplyFromPath(string path) => ApplyCore(() => SettingsBundle.Read(path));
+
+    private Task ApplyEncodedBytes(byte[] bytes)
+    {
+        if (bytes.Length > SettingsBundle.MaximumBytes)
+        {
+            _status.Text = "Settings snapshot exceeds 64 MB.";
+            return Task.CompletedTask;
+        }
+        return ApplyCore(() => SettingsBundle.Decode(bytes));
+    }
+
+    private async Task ApplyCore(Func<SettingsPackage> loadPackage)
+    {
         Busy(true); _status.Text = "Checking settings…";
         try
         {
-            var package = await Task.Run(() => {
-                var imported = SettingsBundle.Read(picker.FileName);
+            var package = await Task.Run(() =>
+            {
+                var imported = loadPackage();
                 foreach (var bytes in imported.Icons.Values) IconAssets.ValidatePng(bytes);
                 return imported;
             });
             if (!IsLoaded) return;
-            var summary = $"Apply all preferences from this file?\n\nTheme: {package.Settings.Theme}\nSaved styles: {package.Settings.SavedStyles.Count}\nCustom icons: {package.Icons.Count}\nClipboard auto-save: {(package.Settings.AutoSaveClipboard ? "on" : "off")}\nShareX: {(package.Settings.ShareXEnabled ? "on" : "off")}\n\nIncludes folders and screen positions. Clips remain unchanged. Undo import stays available here until Settings closes.";
-            if (MessageBox.Show(Window.GetWindow(this), summary, "Import settings", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK)
+            var isPortableDefaults = SettingsBundle.IsDefaultsFormat(package.Format);
+            var scopeNote = isPortableDefaults
+                ? "Portable defaults snapshot · preserves your local folders and monitor positions."
+                : "Full workstation snapshot · updates folders and screen positions too.";
+            var summary =
+                $"Apply settings from this {(isPortableDefaults ? "portable defaults snapshot" : "full settings backup")}?\n\n" +
+                $"Theme: {package.Settings.Theme}\n" +
+                $"Saved styles: {package.Settings.SavedStyles.Count}\n" +
+                $"Custom icons: {package.Icons.Count}\n" +
+                $"Clipboard auto-save: {(package.Settings.AutoSaveClipboard ? "on" : "off")}\n" +
+                $"ShareX: {(package.Settings.ShareXEnabled ? "on" : "off")}\n\n" +
+                $"{scopeNote}\nClips remain unchanged. Undo stays available until Settings closes.";
+            if (!ThemedDialog.Confirm(Window.GetWindow(this), "Import settings", summary, "Apply settings"))
             { _status.Text = "Import cancelled"; return; }
             await Task.Run(() => SettingsBundle.InstallIcons(package, _root));
             if (!IsLoaded) return;
             _prepare?.Invoke();
             _before = SettingsBundle.Clone(_settings);
             IconAssets.Refresh();
-            SettingsBundle.Apply(package.Settings, _settings); _changed();
+            SettingsBundle.ApplyPackage(package, _settings); _changed();
             _afterImport = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(_settings);
             _undo.Visibility = Visibility.Visible;
-            _status.Text = _save() ? "Settings imported and saved" : "Settings applied · save failed; changes remain open";
+            _status.Text = _save() ? "Settings applied and saved" : "Settings applied · save failed; changes remain open";
         }
         catch (Exception ex) { _status.Text = "Settings import failed · " + ex.Message; }
         finally { Busy(false); }
+    }
+
+    private void ResetAll()
+    {
+        var summary = "Restore factory default preferences across all ClipDrop sections?\n\nYour saved clips, Trash, panels, local watch folders, and monitor layouts are preserved. Undo stays available until Settings closes.";
+        if (!ThemedDialog.Confirm(Window.GetWindow(this), "Reset all settings", summary, "Reset all")) return;
+        _prepare?.Invoke();
+        _before = SettingsBundle.Clone(_settings);
+        SettingsBundle.ResetAllToDefaults(_settings, preserveMachinePaths: true);
+        _changed();
+        _afterImport = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(_settings);
+        _undo.Visibility = Visibility.Visible;
+        _status.Text = _save() ? "All settings reset to factory defaults and saved" : "Settings reset · save failed; changes remain open";
     }
 }

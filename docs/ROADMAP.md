@@ -1063,3 +1063,15 @@ and a destination switch while the batch is being sent.
 Decoded-pixel reconciliation of re-encoded screenshots and richer restore scope
 remain separate work. Preserve originals, opaque clipboard formats and live
 preferences during import/restore.
+
+## 3.8 Preview — UI/UX & companion status
+
+Strict `R=G=B` Graphite (`#111111`) and Paper (`#F5F5F5`) palettes, Windows 11
+DWM title bars, themed confirmation/prompt dialogs, segmented 2–4 choice groups,
+square multi-select/filter checkboxes, inline HEX editing with safe reset/focus
+guards, slider double-click resets with extended numeric bounds, `modified`
+settings search, `Ctrl+S` save, full `ClipDrop.Settings` / `ClipDrop.SettingsDefaults`
+paste/promote flows, and the upgraded `R=G=B` Chrome MV3 popup with recent
+synced files peek, segmented sync cadence, and `ClipDrop.ChromeCompanion` packs
+are implemented.
+

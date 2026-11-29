@@ -35,7 +35,14 @@ public sealed class ScrubSlider : Slider
     protected override void OnPreviewMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         if (!IsEnabled) return;
-        if (e.ClickCount == 2 && ResetRequested is not null) { CancelScrub(); ResetRequested(); e.Handled = true; return; }
+        if (e.ClickCount >= 2 && e.ClickCount % 2 == 0 && ResetRequested is not null)
+        {
+            if (!IsKeyboardFocused) Focus();
+            CancelScrub();
+            ResetRequested();
+            e.Handled = true;
+            return;
+        }
         Focus(); ApplyTemplate();
         if (GetTemplateChild("PART_Track") is not Track track) { base.OnPreviewMouseLeftButtonDown(e); return; }
         _startValue = Value; _grabOffset = 0; var point = e.GetPosition(track);

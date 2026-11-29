@@ -25,24 +25,28 @@ internal static class ColorModelChecks
             ColorValues.FromHsv(new(720, 2, 2)).Hex == "#FF0000", "Color conversion handles nonfinite or out-of-domain coordinates without invalid channels");
         var fresh = new ShelfSettings();
         check(ThemeColors.Resolve(fresh)["SharedBackground"] == "#111111" && ThemeColors.Resolve(fresh)["DownloadsBackground"] == "#111111" &&
-            !ThemeColors.IsLight("#111111") && ThemeColors.IsLight("#F5F5F7"), "Fresh Graphite uses near-black consistently while Paper retains its light background");
+            !ThemeColors.IsLight("#111111") && ThemeColors.IsLight("#F5F5F5"), "Fresh Graphite uses near-black consistently while Paper retains its pure neutral light background");
         fresh.SharedBackgroundColor = "#1E1E1E"; fresh.DockColor = "#224466"; fresh.LibraryPalette = "Light";
         var store = new StateStore(Path.Combine(root, "theme21")); var state = store.Load(); state.Settings = fresh; store.Save(state);
         var old = new StateStore(store.Root).Load().Settings;
         check(old.SharedBackgroundColor == "#1E1E1E" && old.DockColor == "#224466" && old.LibraryPalette == "Light" && old.HasColorOverrides,
             "A new default palette never rewrites explicit existing background or surface overrides");
         var resolved = ThemeColors.Resolve(old);
-        check(resolved["DockBackground"] == "#224466" && resolved["DownloadsBackground"] == "#224466" && resolved["LibraryBackground"] == "#F5F5F7",
+        check(resolved["DockBackground"] == "#224466" && resolved["DownloadsBackground"] == "#224466" && resolved["LibraryBackground"] == "#F5F5F5",
             "Resolved appearance copies describe the actually inherited and overridden surface colors");
         old.DockTop = 133; old.ShareXEnabled = true; old.SetSharedBackground("#123456");
         check(!old.HasColorOverrides && ThemeColors.Resolve(old).Where(p => p.Key.EndsWith("Background", StringComparison.Ordinal)).All(p => p.Value == "#123456") && old.DockTop == 133 && old.ShareXEnabled,
             "Editing a global background links all surfaces while preserving positions and capture policy");
-        old.DockPalette = "Midnight"; old.LibraryColor = "#F5F5F7"; old.SetSharedAccent("#2563EB");
+        old.DockPalette = "Midnight"; old.LibraryColor = "#F5F5F5"; old.SetSharedAccent("#2563EB");
         check(!old.HasColorOverrides && ThemeColors.Resolve(old).Where(p => p.Key.Contains("Accent", StringComparison.Ordinal)).All(p => p.Value == "#2563EB"), "Editing a global accent restores shared color scope for every surface");
         old.SetSharedTheme("Light");
-        check(!old.HasColorOverrides && old.SharedBackgroundColor == "" && ThemeColors.Resolve(old)["SharedBackground"] == "#F5F5F7", "App theme changes clear background overrides and restore linked inheritance");
+        check(!old.HasColorOverrides && old.SharedBackgroundColor == "" && ThemeColors.Resolve(old)["SharedBackground"] == "#F5F5F5", "App theme changes clear background overrides and restore linked inheritance");
         old.AccentColor = ""; old.SharedBackgroundColor = "#FFFFFF"; old.Theme = "Dark";
-        check(ThemeColors.Resolve(old)["Accent"] == "#25252D", "Auto accent resolves from the effective background luminance rather than the theme name");
+        check(ThemeColors.Resolve(old)["Accent"] == "#242424", "Auto accent resolves from the effective background luminance as strict R=G=B neutral");
+        check(ColorValues.TryParse(ThemeColors.Background("Dark"), out var darkRgb) && darkRgb.R == darkRgb.G && darkRgb.G == darkRgb.B &&
+            ColorValues.TryParse(ThemeColors.Background("Light"), out var lightRgb) && lightRgb.R == lightRgb.G && lightRgb.G == lightRgb.B &&
+            ColorValues.TryParse(ThemeColors.LightAutoAccent, out var accentRgb) && accentRgb.R == accentRgb.G && accentRgb.G == accentRgb.B,
+            "Graphite and Paper default palettes enforce strict R=G=B monochrome");
         var bytes = AppearanceBundle.Export(old, store.Root, "2.1 Preview", false);
         var package = JsonSerializer.Deserialize<AppearancePackage>(bytes)!;
         check(package.ResolvedColors["DownloadsBackground"] == "#FFFFFF" && package.Style.SharedBackgroundColor == "#FFFFFF" &&

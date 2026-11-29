@@ -96,10 +96,10 @@ public static class Appearance
         if (AppearanceStyle.TryColor(custom, out var normalized) && normalized.Length > 0) bg = Read(normalized);
         var light = Luminance(bg) > .179;
         var ink = Read(light ? "#000000" : "#FFFFFF");
-        var accent = Read(light ? "#25252D" : "#FFFFFF");
+        var accent = Read(light ? ThemeColors.LightAutoAccent : "#FFFFFF");
         if (AppearanceStyle.TryColor(settings.AccentColor, out normalized) && normalized.Length > 0) accent = Read(normalized);
         // A custom accent always keeps a readable foreground on its own button.
-        var onAccent = Read(Luminance(accent) > .179 ? "#101115" : "#FFFFFF");
+        var onAccent = Read(Luminance(accent) > .179 ? "#111111" : "#FFFFFF");
         Color Background(Color value)
         {
             var away = Read(light ? "#FFFFFF" : "#000000");
@@ -109,12 +109,15 @@ public static class Appearance
         var raised = Background(Mix(bg, ink, .055));
         var muted = Mix(bg, ink, .70);
         for (var i = 0; i < 20 && (Contrast(muted, bg) < 4.5 || Contrast(muted, raised) < 4.5); i++) muted = Mix(muted, ink, .12);
+        var controlStroke = Mix(bg, ink, light ? .46 : .42);
+        for (var i = 0; i < 20 && (Contrast(controlStroke, bg) < 3.05 || Contrast(controlStroke, raised) < 3.05); i++) controlStroke = Mix(controlStroke, ink, .12);
         applied.Raised = raised;
         applied.Ink = ink;
         applied.Muted = muted;
         foreach (var pair in new Dictionary<string, Color> {
             ["Surface"] = bg, ["Raised"] = raised, ["Hover"] = Background(Mix(bg, ink, light ? .12 : .13)),
-            ["Control"] = Background(Mix(raised, ink, .06)), ["Stroke"] = Mix(bg, ink, .16), ["Ink"] = ink, ["Muted"] = muted,
+            ["Control"] = Background(Mix(raised, ink, .06)), ["Stroke"] = Mix(bg, ink, .16), ["ControlStroke"] = controlStroke,
+            ["Ink"] = ink, ["Muted"] = muted,
             ["Selected"] = Background(Mix(raised, accent, .22)), ["Accent"] = accent, ["OnAccent"] = onAccent })
         {
             if (resources[pair.Key] is SolidColorBrush existing && existing.Color == pair.Value) continue;

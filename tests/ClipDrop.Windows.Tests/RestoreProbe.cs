@@ -47,7 +47,9 @@ internal static class RestoreProbe
             var inspected = section.InspectFrom(path);
             check(UiProbe.Until(() => inspected.IsCompleted, 10000) && inspected.Result is not null, "Restore UI inspects a real archive before exposing selected restoration");
             var restore = UiProbe.Find<Button>(section, b => b.Content as string == "Restore selected clips");
-            check(restore.IsVisible && UiProbe.Find<ComboBox>(section, _ => true).SelectedIndex == 0,
+            section.UpdateLayout(); UiProbe.Pump();
+            var firstChoice = UiProbe.Find<RadioButton>(section, r => Equals(r.Content, "Keep current"));
+            check(restore.IsVisible && firstChoice.IsChecked == true,
                 "Restore action is reachable and existing conflicts default to keeping the current clip");
             UiProbe.CaptureWindow(host, Path.Combine(output, "restore-selected-ready.png"));
             UiProbe.Click(restore); var responsive = false; host.Dispatcher.BeginInvoke(() => responsive = true);
@@ -66,7 +68,8 @@ internal static class RestoreProbe
                 File.ReadAllBytes(Path.Combine(store.Root, "shelf.json")).SequenceEqual(before),
                 "Undo restoration recovers exact prior metadata in memory and on disk");
             var recheck = section.InspectFrom(path); check(UiProbe.Until(() => recheck.IsCompleted, 10000), "Restore can be inspected again after Undo");
-            var choice = UiProbe.Find<ComboBox>(section, _ => true); choice.SelectedIndex = 1;
+            section.UpdateLayout(); UiProbe.Pump();
+            UiProbe.Find<RadioButton>(section, r => Equals(r.Content, "Use backup")).IsChecked = true;
             var apply = section.RestoreSelected();
             check(UiProbe.Until(() => apply.IsCompleted, 10000) && apply.Result is { Replace: 1 } && state.Items.Single(i => i.Id == conflict.Id).Content == conflict.Content,
                 "Explicit backup choice replaces only the selected conflicting clip");
@@ -86,7 +89,8 @@ internal static class RestoreProbe
             var stale = false; try { pending.GetAwaiter().GetResult(); } catch (InvalidOperationException ex) { stale = ex.Message.Contains("Library changed"); }
             check(stale && state.Items.Any(i => i.Content == "Arrived during restore"), "Live changes during preparation prevent stale commit and preserve incoming clips");
             var finalInspect = section.InspectFrom(path); check(UiProbe.Until(() => finalInspect.IsCompleted, 10000), "Fresh comparison remains available after stale restore refusal");
-            UiProbe.Find<ComboBox>(section, _ => true).SelectedIndex = 1;
+            section.UpdateLayout(); UiProbe.Pump();
+            UiProbe.Find<RadioButton>(section, r => Equals(r.Content, "Use backup")).IsChecked = true;
             var cancelled = section.RestoreSelected(); section.Cancel();
             check(UiProbe.Until(() => cancelled.IsCompleted, 10000) && cancelled.Result is null && section.StatusText.Contains("cancelled"),
                 "Restore cancellation releases controls without committing the selected changes");

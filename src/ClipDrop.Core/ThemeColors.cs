@@ -5,7 +5,9 @@ namespace ClipDrop.Core;
 public static class ThemeColors
 {
     public const string DarkBackground = "#111111";
-    public static string Background(string theme) => theme == "Light" ? "#F5F5F7" : theme == "Midnight" ? "#141C2B" : DarkBackground;
+    public const string LightBackground = "#F5F5F5";
+    public const string LightAutoAccent = "#242424";
+    public static string Background(string theme) => theme == "Light" ? LightBackground : theme == "Midnight" ? "#141C2B" : DarkBackground;
     public static string ResolvedBackground(AppearanceStyle style, bool? dock = null)
     {
         var custom = style.BackgroundFor(dock);
@@ -20,7 +22,7 @@ public static class ThemeColors
     }
     public static Dictionary<string, string> Resolve(AppearanceStyle style)
     {
-        string Accent(string background) => AppearanceStyle.TryColor(style.AccentColor, out var value) && value.Length > 0 ? value : IsLight(background) ? "#25252D" : "#FFFFFF";
+        string Accent(string background) => AppearanceStyle.TryColor(style.AccentColor, out var value) && value.Length > 0 ? value : IsLight(background) ? LightAutoAccent : "#FFFFFF";
         var shared = ResolvedBackground(style); var dock = ResolvedBackground(style, true); var library = ResolvedBackground(style, false);
         return new() { ["SharedBackground"] = shared, ["DockBackground"] = dock, ["DownloadsBackground"] = dock,
             ["LibraryBackground"] = library, ["Accent"] = Accent(shared), ["DockAccent"] = Accent(dock),

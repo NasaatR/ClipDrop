@@ -12,7 +12,7 @@ namespace ClipDrop.Windows.Views;
 public partial class ColorPickerView : UserControl
 {
     public sealed record Draft(string Hex, string Red, string Green, string Blue, string? Hue = null, string? Saturation = null, string? Brightness = null);
-    public static readonly string[] Palette = { "#111111", "#1E1E1E", "#F5F5F7", "#141C2B", "#334155", "#2563EB", "#7C3AED", "#E11D48", "#F59E0B", "#16A34A", "#06B6D4", "#FFFFFF" };
+    public static readonly string[] Palette = { "#111111", "#1E1E1E", "#F5F5F5", "#141C2B", "#334155", "#2563EB", "#7C3AED", "#E11D48", "#F59E0B", "#16A34A", "#06B6D4", "#FFFFFF" };
     private readonly List<(Button Button, string Color)> _swatches = new();
     private readonly Action<string> _copy;
     private readonly NumberField _hue, _saturation, _brightness;

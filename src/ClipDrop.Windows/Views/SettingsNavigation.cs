@@ -13,9 +13,9 @@ namespace ClipDrop.Windows.Views;
 
 public sealed partial class SettingsWindow
 {
-    private sealed record SearchTarget(string Name, string Section, string Group, FrameworkElement Element, string Keywords)
+    private sealed record SearchTarget(string Name, string Section, string Group, FrameworkElement Element, string Keywords, Func<bool>? IsModified = null)
     {
-        public string Context => Section + (Group.Length > 0 && Group != Name ? " · " + Group : "");
+        public string Context => Section + (Group.Length > 0 && Group != Name ? " · " + Group : "") + (IsModified?.Invoke() == true ? " · customized" : "");
         public string SearchText { get; } = string.Join(" ", Name, Section, Group, Keywords);
         public override string ToString() => Name;
     }
@@ -61,13 +61,13 @@ public sealed partial class SettingsWindow
         var search = new Grid(); Grid.SetColumn(search, 2); heading.Children.Add(search);
         AutomationProperties.SetName(_find, "Find settings"); _find.ToolTip = "Find a setting · Ctrl+F";
         search.Children.Add(_find);
-        var prompt = new TextBlock { Text = "Find settings  Ctrl+F", Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, FontSize = 11, IsHitTestVisible = false };
+        var prompt = new TextBlock { Text = "Find settings  Ctrl+F", Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, FontSize = 11, IsHitTestVisible = false };
         prompt.SetResourceReference(TextBlock.ForegroundProperty, "Muted"); search.Children.Add(prompt);
         var resultBody = new StackPanel(); resultBody.Children.Add(_results);
         var empty = new TextBlock { Text = "No matching settings", Margin = new Thickness(10, 9, 10, 9), Visibility = Visibility.Collapsed }; empty.SetResourceReference(TextBlock.ForegroundProperty, "Muted"); resultBody.Children.Add(empty);
         var resultFace = new Border { Child = resultBody, Padding = new Thickness(4), CornerRadius = new CornerRadius(7), BorderThickness = new Thickness(1), MinWidth = 300, MaxWidth = 430 };
-        resultFace.SetResourceReference(Border.BackgroundProperty, "Surface"); resultFace.SetResourceReference(Border.BorderBrushProperty, "Stroke");
-        _results.SetResourceReference(Control.BackgroundProperty, "Surface"); _results.SetResourceReference(Control.ForegroundProperty, "Ink");
+        resultFace.SetResourceReference(Border.BackgroundProperty, "Raised"); resultFace.SetResourceReference(Border.BorderBrushProperty, "ControlStroke");
+        _results.SetResourceReference(Control.BackgroundProperty, "Raised"); _results.SetResourceReference(Control.ForegroundProperty, "Ink");
         var line = new FrameworkElementFactory(typeof(StackPanel)); line.SetValue(MarginProperty, new Thickness(7, 5, 7, 5));
         var label = new FrameworkElementFactory(typeof(TextBlock)); label.SetBinding(TextBlock.TextProperty, new Binding(nameof(SearchTarget.Name))); line.AppendChild(label);
         var context = new FrameworkElementFactory(typeof(TextBlock)); context.SetBinding(TextBlock.TextProperty, new Binding(nameof(SearchTarget.Context))); context.SetValue(TextBlock.FontSizeProperty, 11d); context.SetResourceReference(TextBlock.ForegroundProperty, "Muted"); line.AppendChild(context);
@@ -78,11 +78,14 @@ public sealed partial class SettingsWindow
             prompt.Visibility = _find.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             var query = _find.Text.Trim();
             var words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var filterModified = words.Any(w => w.Equals("modified", StringComparison.OrdinalIgnoreCase) || w.Equals("custom", StringComparison.OrdinalIgnoreCase) || w.Equals("changed", StringComparison.OrdinalIgnoreCase) || w.Equals("изменено", StringComparison.OrdinalIgnoreCase));
+            var textWords = filterModified ? words.Where(w => !w.Equals("modified", StringComparison.OrdinalIgnoreCase) && !w.Equals("custom", StringComparison.OrdinalIgnoreCase) && !w.Equals("changed", StringComparison.OrdinalIgnoreCase) && !w.Equals("изменено", StringComparison.OrdinalIgnoreCase)).ToArray() : words;
             var matches = words.Length == 0 ? Array.Empty<SearchTarget>() : _searchTargets
-                .Where(t => words.All(w => Contains(t.SearchText, w)))
+                .Where(t => (!filterModified || t.IsModified?.Invoke() == true) && textWords.All(w => Contains(t.SearchText, w)))
                 .OrderByDescending(t => string.Equals(t.Name, query, StringComparison.OrdinalIgnoreCase))
                 .ThenByDescending(t => t.Name.StartsWith(query, StringComparison.OrdinalIgnoreCase))
                 .ThenByDescending(t => Contains(t.Name, query))
+                .ThenByDescending(t => t.IsModified?.Invoke() == true)
                 .ThenByDescending(t => t.Section == SelectedSection)
                 .Take(16).ToArray();
             _results.ItemsSource = matches; _results.SelectedIndex = matches.Length > 0 ? 0 : -1;
@@ -121,10 +124,10 @@ public sealed partial class SettingsWindow
     }
     private void SearchSection(string name) { _buildingSection = _aliases.GetValueOrDefault(name, name); _searchGroup = ""; }
     private static bool Contains(string text, string value) => text.Contains(value, StringComparison.OrdinalIgnoreCase);
-    private void RegisterSearch(string name, FrameworkElement element, string keywords = "")
+    private void RegisterSearch(string name, FrameworkElement element, string keywords = "", Func<bool>? isModified = null)
     {
         if (!string.IsNullOrWhiteSpace(name))
-            _searchTargets.Add(new(name, _buildingSection, _searchGroup, element, keywords + " " + SearchKeywords(name) + " " + SearchKeywords(_searchGroup)));
+            _searchTargets.Add(new(name, _buildingSection, _searchGroup, element, keywords + " " + SearchKeywords(name) + " " + SearchKeywords(_searchGroup), isModified));
     }
 
     private static string SearchKeywords(string name) => name switch

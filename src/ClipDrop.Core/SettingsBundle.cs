@@ -27,6 +27,8 @@ public static class SettingsBundle
     public static ShelfSettings Clone(ShelfSettings settings) =>
         JsonSerializer.Deserialize<ShelfSettings>(JsonSerializer.SerializeToUtf8Bytes(settings, Json), Json)!;
 
+    public static bool IsDefaultsFormat(string? format) => format == "ClipDrop.SettingsDefaults";
+
     public static void Apply(ShelfSettings source, ShelfSettings target)
     {
         ValidateFinite(source);
@@ -35,6 +37,50 @@ public static class SettingsBundle
         foreach (var property in typeof(ShelfSettings).GetProperties().Where(p => p.CanWrite))
             property.SetValue(target, property.GetValue(copy));
     }
+
+    // Apply portable settings defaults while retaining workstation-local paths,
+    // display assignments, and window coordinates.
+    public static void ApplyDefaults(ShelfSettings source, ShelfSettings target)
+    {
+        var left = target.Left; var top = target.Top;
+        var dockLeft = target.DockLeft; var dockTop = target.DockTop;
+        var homeDisplayId = target.HomeDisplayId;
+        var docks = target.Docks.Select(CloneLayout).ToList();
+        var downloadsLayout = CloneLayout(target.DownloadsLayout);
+        var downloadsLayouts = target.DownloadsLayouts.Select(CloneLayout).ToList();
+        var downloadsFolder = target.DownloadsFolder;
+        var shareXFolder = target.ShareXWatchFolder;
+        var shareXSince = target.ShareXWatchSinceUtc;
+        Apply(source, target);
+        target.Left = left; target.Top = top;
+        target.DockLeft = dockLeft; target.DockTop = dockTop;
+        target.HomeDisplayId = homeDisplayId;
+        target.Docks = docks;
+        target.DownloadsLayout = downloadsLayout;
+        target.DownloadsLayouts = downloadsLayouts;
+        target.DownloadsFolder = downloadsFolder;
+        target.ShareXWatchFolder = shareXFolder;
+        target.ShareXWatchSinceUtc = shareXSince;
+    }
+
+    public static void ApplyPackage(SettingsPackage package, ShelfSettings target)
+    {
+        if (IsDefaultsFormat(package.Format)) ApplyDefaults(package.Settings, target);
+        else Apply(package.Settings, target);
+    }
+
+    public static void ResetAllToDefaults(ShelfSettings target, bool preserveMachinePaths = true)
+    {
+        var defaults = new ShelfSettings();
+        if (preserveMachinePaths) ApplyDefaults(defaults, target);
+        else Apply(defaults, target);
+    }
+
+    private static DockLayout CloneLayout(DockLayout layout) => new()
+    {
+        DisplayId = layout.DisplayId, OffsetX = layout.OffsetX, OffsetY = layout.OffsetY,
+        AnchorX = layout.AnchorX, AnchorY = layout.AnchorY, Enabled = layout.Enabled, Visible = layout.Visible
+    };
     // A settings-only copy for choosing defaults, without workstation details.
     public static byte[] ExportDefaults(ShelfSettings snapshot, string dataRoot)
     {
@@ -76,7 +122,8 @@ public static class SettingsBundle
             throw new InvalidDataException("Settings file is incomplete.");
         if (format.ValueKind != JsonValueKind.String || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out var versionNumber))
             throw new InvalidDataException("Settings file is incomplete.");
-        if (format.GetString() != "ClipDrop.Settings" || versionNumber != 1)
+        var formatName = format.GetString();
+        if (formatName is not ("ClipDrop.Settings" or "ClipDrop.SettingsDefaults") || versionNumber != 1)
             throw new NotSupportedException("Unsupported settings file. Use a matching ClipDrop version.");
         if (preferences.ValueKind != JsonValueKind.Object || typeof(ShelfSettings).GetProperties()
             .Where(p => p.CanWrite && !InteractionSettings.AdditiveFields.Contains(p.Name) && p.Name is not (nameof(ShelfSettings.ShareXWatchFolder) or nameof(ShelfSettings.ShareXWatchSinceUtc) or nameof(ShelfSettings.DockDirection) or nameof(ShelfSettings.MatchDownloadsDockSize) or nameof(ShelfSettings.UseDownloadsFolderIcon) or nameof(ShelfSettings.UseSaveBookmarkIcon)))
@@ -120,7 +167,7 @@ public static class SettingsBundle
     }
     public static void InstallIcons(SettingsPackage package, string dataRoot)
     {
-        if (package.Format != "ClipDrop.Settings" || package.Version != 1)
+        if (package.Format is not ("ClipDrop.Settings" or "ClipDrop.SettingsDefaults") || package.Version != 1)
             throw new NotSupportedException("Unsupported settings file. Use a matching ClipDrop version.");
         ValidateSettings(package.Settings);
         ValidateIconPayloads(IconHashes(package.Settings), package.Icons);

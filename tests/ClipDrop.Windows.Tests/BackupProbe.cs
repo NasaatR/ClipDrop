@@ -60,25 +60,23 @@ internal static class BackupProbe
             check(UiProbe.Find<TextBlock>(comparisons, t => t.Text == "Changed metadata · Text").IsVisible,
                 "Inspection names the changed clip and exact metadata field without mutating the live text");
             check(state.Items[1].Content == "Changed after archive", "Read-only conflict details preserve the current edited clip");
-            var choice = UiProbe.Find<ComboBox>(comparisons, _ => true);
-            check(choice.SelectedIndex == 0 && UiProbe.Find<TextBlock>(section, t => t.Name == "PlanSummary").Text.Contains("0 replace"),
+            var keepBtn = UiProbe.Find<RadioButton>(comparisons, r => Equals(r.Content, "Keep current"));
+            var backupBtn = UiProbe.Find<RadioButton>(comparisons, r => Equals(r.Content, "Use backup"));
+            check(keepBtn.IsChecked == true && UiProbe.Find<TextBlock>(section, t => t.Name == "PlanSummary").Text.Contains("0 replace"),
                 "A conflicting clip defaults to keeping the current library version");
-            UiProbe.Click(choice); UiProbe.CaptureWindow(host, Path.Combine(output, "backup-choice-open.png"));
-            UiProbe.PressKey(0x23); UiProbe.PressKey(0x0D);
-            check(choice.SelectedIndex == 1 && UiProbe.Find<TextBlock>(section, t => t.Name == "PlanSummary").Text.Contains("1 replace") && state.Items[1].Content == "Changed after archive",
-                "Choosing the backup version updates only the preview plan through the real dropdown");
-            check(UiProbe.Find<TextBlock>(choice, t => t.Text == "Use backup").IsVisible,
-                "The closed restore selector displays its user-facing label instead of record implementation details");
+            UiProbe.Click(backupBtn); UiProbe.CaptureWindow(host, Path.Combine(output, "backup-choice-open.png"));
+            check(backupBtn.IsChecked == true && UiProbe.Find<TextBlock>(section, t => t.Name == "PlanSummary").Text.Contains("1 replace") && state.Items[1].Content == "Changed after archive",
+                "Choosing the backup version updates only the preview plan through the real segmented control");
             UiProbe.Click(include); UiProbe.Click(include);
-            check(UiProbe.Find<ComboBox>(comparisons, _ => true).SelectedIndex == 1,
+            check(UiProbe.Find<RadioButton>(comparisons, r => Equals(r.Content, "Use backup")).IsChecked == true,
                 "Filtering identical clips preserves the current preview choices");
             var checkPlanButton = UiProbe.Find<Button>(section, b => b.Content as string == "Check restore plan");
             UiProbe.Click(checkPlanButton);
             check(UiProbe.Until(() => !section.IsExporting, 10000) && section.StatusText.Contains("Plan checked") && state.Items[1].Content == "Changed after archive",
                 "The real Check restore plan action verifies choices in the background without changing current content");
             UiProbe.CaptureWindow(host, Path.Combine(output, "backup-inspected-screen.png"));
-            var currentChoice = UiProbe.Find<ComboBox>(comparisons, _ => true);
-            afterSnapshot = () => host.Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(() => currentChoice.SelectedIndex = 0));
+            var currentKeep = UiProbe.Find<RadioButton>(comparisons, r => Equals(r.Content, "Keep current"));
+            afterSnapshot = () => host.Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(() => currentKeep.IsChecked = true));
             var changedChoices = section.CheckPlan();
             check(UiProbe.Until(() => changedChoices.IsCompleted, 10000) && changedChoices.GetAwaiter().GetResult() is null && section.StatusText.Contains("Choices changed"),
                 "Changing choices during archive IO discards the obsolete successful plan result");
@@ -101,7 +99,7 @@ internal static class BackupProbe
             check(UiProbe.Until(() => fresh.IsCompleted, 10000) && fresh.GetAwaiter().GetResult() is not null,
                 "Another verified inspection creates a new session-only restore draft");
             UiProbe.Pump();
-            check(UiProbe.Find<ComboBox>(comparisons, _ => true).SelectedIndex == 0 && UiProbe.Find<TextBlock>(section, t => t.Name == "PlanSummary").Text.Contains("0 replace"),
+            check(UiProbe.Find<RadioButton>(comparisons, r => Equals(r.Content, "Keep current")).IsChecked == true && UiProbe.Find<TextBlock>(section, t => t.Name == "PlanSummary").Text.Contains("0 replace"),
                 "Reinspection cannot silently reuse a prior archive's overwrite choice");
             var original = System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path));
             var cancelledPath = Path.Combine(root, "ui-backup-cancelled.clipdrop.zip");

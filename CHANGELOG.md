@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.8 Preview
+
+- Enforce strict `R=G=B` neutral monochrome across Graphite (`#111111`), Paper (`#F5F5F5`), interactive control boundaries (`ControlStroke` >= 3:1 contrast), themed modal dialogs (`ThemedDialog`), Windows 11 DWM dark/light window chrome (`DwmWindowChrome`), and the Chrome MV3 companion popup.
+- Upgrade control semantics across Settings, Display mirroring, and Backup comparison views: segmented `RadioButton` controls for 2–4 mutually exclusive choices, square checkboxes for multi-select/filter items, inline HEX input on `ColorFieldControl`, and extended numeric input ranges (`MotionDuration` up to 2000 ms, `DockMaxWidth` up to 3840 px) with extended-rail visual feedback.
+- Harden double-click slider reset focus/timer ordering (`ScrubSlider` + `NumberField`), add `SettingsBundle.Decode` support for `ClipDrop.SettingsDefaults` + path-preserving `ApplyDefaults`, add `Paste settings`, `Reset all settings…`, `Paste & set default`, `Ctrl+S` save, and `modified` search filtering in `Find settings`.
+- Upgrade the Chrome MV3 companion (`browser/chrome/`): switch toggle, status badge, recent synced files preview with middle-truncated names and path copy, segmented auto-sync cadence (`1m / 5m / 15m / Manual`), max-entries slider + numeric input with double-click reset, and portable JSON settings copy/paste/default actions.
+- Refactor `README.md` and `README.ru.md` into concise landing guides and archive detailed release notes in `docs/HISTORY.md` and `docs/HISTORY.ru.md`.
+
 ## 3.7 Preview
 
 - First GitHub preview of the combined ShareX, backup recovery, appearance and Figma changes developed since 1.7.

@@ -47,11 +47,15 @@ public sealed class MonitorSettings : StackPanel, IDisposable
                 Children.Add(map);
             }
             Children.Add(new TextBlock { Text = "Clip panel", Margin = new Thickness(0, 0, 0, 4) });
-            var mode = new ComboBox { ItemsSource = new[] { "One movable panel", "Duplicate on every display", "Duplicate on selected displays" }, SelectedIndex = !_settings.MirrorDocks ? 0 : _settings.AllDockDisplays ? 1 : 2, MinHeight = 32 };
-            System.Windows.Automation.AutomationProperties.SetName(mode, "Clip panel mode"); ResetRow(mode, "Clip panel mode", () => { _settings.MirrorDocks = false; _settings.AllDockDisplays = false; Commit(); }, _settings.MirrorDocks);
-            mode.SelectionChanged += (_, _) => {
-                _settings.MirrorDocks = mode.SelectedIndex > 0;
-                _settings.AllDockDisplays = mode.SelectedIndex == 1;
+            var modeValues = new[] { "Single", "All", "Selected" };
+            var modeLabels = new[] { "One panel", "Every display", "Selected displays" };
+            var currentMode = !_settings.MirrorDocks ? "Single" : _settings.AllDockDisplays ? "All" : "Selected";
+            var mode = new SegmentedControl("Clip panel mode", modeValues, modeLabels, currentMode, new[] { "One movable panel", "Duplicate on every display", "Duplicate on selected displays" });
+            ResetRow(mode, "Clip panel mode", () => { _settings.MirrorDocks = false; _settings.AllDockDisplays = false; Commit(); }, _settings.MirrorDocks);
+            mode.SelectionChanged += value =>
+            {
+                _settings.MirrorDocks = value != "Single";
+                _settings.AllDockDisplays = value == "All";
                 if (_settings.AllDockDisplays) foreach (var layout in _settings.Docks) layout.Visible = true;
                 Commit();
             };
@@ -64,14 +68,15 @@ public sealed class MonitorSettings : StackPanel, IDisposable
                 var record = _settings.Docks.FirstOrDefault(d => DockPlanning.Same(d.DisplayId, selected.Id)); if (record is not null) { record.Enabled = true; record.Visible = true; }
                 Commit();
             };
+            var squareStyle = (Style)Application.Current.FindResource("SquareCheckBoxStyle");
             foreach (var display in displays.Where(_ => _settings.MirrorDocks && !_settings.AllDockDisplays))
             {
                 var record = _settings.Docks.FirstOrDefault(d => DockPlanning.Same(d.DisplayId, display.Id)); if (record is null) continue;
                 var isHome = DockPlanning.Same(display.Id, _settings.HomeDisplayId);
-                var check = new CheckBox { Content = display.Label + $" · {display.Width:N0} × {display.Height:N0}", IsChecked = isHome || record.Enabled, IsEnabled = _settings.MirrorDocks && !isHome, Margin = new Thickness(0, 4, 0, 4) };
+                var check = new CheckBox { Style = squareStyle, Content = display.Label + $" · {display.Width:N0} × {display.Height:N0}", IsChecked = isHome || record.Enabled, IsEnabled = _settings.MirrorDocks && !isHome, Margin = new Thickness(0, 4, 0, 4) };
                 ResetRow(check, display.Label, () => { record.Enabled = false; Commit(); }, record.Enabled && !isHome); check.Click += (_, _) => { record.Enabled = check.IsChecked == true; if (record.Enabled) record.Visible = true; Commit(); };
             }
-            var downloads = new CheckBox { Content = "Downloads on every display", IsChecked = _settings.MirrorDownloads, Margin = new Thickness(0, 14, 0, 6) };
+            var downloads = new CheckBox { Content = "Downloads on every display", IsChecked = _settings.MirrorDownloads, Margin = new Thickness(0, 14, 0, 6), Style = (Style)Application.Current.FindResource("SettingsToggleStyle") };
             System.Windows.Automation.AutomationProperties.SetName(downloads, "Duplicate Downloads on every display"); ResetRow(downloads, "Downloads duplication", () => { _settings.MirrorDownloads = true; Commit(); }, !_settings.MirrorDownloads);
             downloads.Click += (_, _) => { _settings.MirrorDownloads = downloads.IsChecked == true; Commit(); };
             if (!_settings.MirrorDownloads)

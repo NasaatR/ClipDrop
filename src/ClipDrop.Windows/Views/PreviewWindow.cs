@@ -18,6 +18,9 @@ public sealed class PreviewWindow : Window
         if (validOwner) Owner = owner;
         WindowStartupLocation = validOwner && owner is not DockWindow ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen;
         Loaded += (_, _) => WindowPlacement.Clamp(this);
+        SetResourceReference(BackgroundProperty, "Surface");
+        SetResourceReference(ForegroundProperty, "Ink");
+        DwmWindowChrome.Attach(this);
         if (MediaFiles.IsVideo(item.FilePath) && item.FilePath is string video)
         {
             MinWidth = 520;

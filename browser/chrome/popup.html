@@ -1,7 +1,142 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ClipDrop Downloads</title><link rel="stylesheet" href="popup.css"></head>
-<body><header><strong>📥 ClipDrop Downloads</strong><label><input id="enabled" type="checkbox"> Share recent downloads</label></header>
-<p id="status" role="status">Checking connection…</p><button id="sync" type="button">Sync now</button>
-<p>Any save folder · up to 200 recent completed downloads per Chrome profile. Open Downloads in ClipDrop and drag a file directly to another app.</p>
-<details><summary>Connect once</summary><ol><li>In ClipDrop: Settings → Downloads → Connect Chrome.</li><li>In Chrome: <code>chrome://extensions</code> → Developer mode → Load unpacked → select the <code>chrome</code> folder opened by ClipDrop.</li><li>Return here and choose Sync now. Enable this companion in each Chrome profile you use.</li></ol></details>
-<footer>Paths and completion times stay on this PC. No page access or browsing history. Incognito is excluded.<br><span>Made by Nasaat</span></footer><script src="popup.mjs" type="module"></script></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>ClipDrop Downloads</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="7 10 12 15 17 10"/>
+        <line x1="12" y1="15" x2="12" y2="3"/>
+      </svg>
+      <strong>ClipDrop Downloads</strong>
+    </div>
+    <label class="switch-row" title="Share completed downloads with ClipDrop on this PC">
+      <span class="switch-text">Share</span>
+      <input id="enabled" type="checkbox" role="switch" aria-label="Share recent downloads">
+      <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+    </label>
+  </header>
+
+  <section class="status-card">
+    <div class="status-head">
+      <span id="stateBadge" class="badge" data-state="checking">
+        <span class="badge-dot" aria-hidden="true"></span>
+        <span id="stateLabel">Checking</span>
+      </span>
+      <button id="sync" class="primary-btn" type="button">
+        <svg class="icon-sm" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+          <path d="M3 3v5h5"/>
+          <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+          <path d="M16 16h5v5"/>
+        </svg>
+        <span>Sync now</span>
+      </button>
+    </div>
+    <p id="status" class="status-text" role="status" aria-live="polite">Checking connection…</p>
+  </section>
+
+  <section class="recent-section" aria-label="Recent synced downloads">
+    <div class="section-head">
+      <span class="section-title">Recent synced files</span>
+      <span id="recentCount" class="section-meta"></span>
+    </div>
+    <ul id="recentList" class="recent-list"></ul>
+    <p id="recentEmpty" class="empty-hint">Completed files from any save folder appear here after sync.</p>
+  </section>
+
+  <details id="prefsDetails" class="panel">
+    <summary>
+      <span class="summary-left">
+        <svg class="icon-sm" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>
+          <line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>
+          <line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>
+          <line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/>
+          <line x1="18" y1="16" x2="22" y2="16"/>
+        </svg>
+        <span>Preferences &amp; snapshots</span>
+      </span>
+      <span id="saveState" class="save-state">Saved</span>
+    </summary>
+    <div class="panel-body">
+      <div class="setting-block">
+        <div class="setting-head">
+          <label id="cadenceLabel">Auto-sync interval</label>
+          <button id="resetCadence" class="icon-btn" type="button" title="Reset interval to 5 min" aria-label="Reset auto-sync interval">
+            <svg class="icon-sm" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>
+            </svg>
+          </button>
+        </div>
+        <div id="cadenceGroup" class="segmented" role="radiogroup" aria-labelledby="cadenceLabel">
+          <button type="button" role="radio" class="seg-btn" data-interval="1" aria-checked="false">1 min</button>
+          <button type="button" role="radio" class="seg-btn" data-interval="5" aria-checked="true">5 min</button>
+          <button type="button" role="radio" class="seg-btn" data-interval="15" aria-checked="false">15 min</button>
+          <button type="button" role="radio" class="seg-btn" data-interval="0" aria-checked="false">Manual</button>
+        </div>
+      </div>
+
+      <div class="setting-block">
+        <div class="setting-head">
+          <label for="maxItemsInput">Max entries per sync</label>
+          <span class="hint-tag">Double-click slider to reset</span>
+        </div>
+        <div class="slider-row">
+          <input id="maxItemsSlider" type="range" min="10" max="200" step="5" value="200"
+                 title="Max entries per sync · double-click to reset to 200 files"
+                 aria-label="Max entries slider">
+          <div class="num-wrap">
+            <input id="maxItemsInput" type="number" min="1" max="200" step="1" value="200" aria-label="Max entries value">
+            <span class="unit">files</span>
+          </div>
+          <button id="resetMaxItems" class="icon-btn" type="button" title="Reset max entries to 200 files" aria-label="Reset max entries">
+            <svg class="icon-sm" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="setting-block">
+        <div class="snapshot-actions">
+          <button id="copyPrefs" type="button" title="Copy portable profile preferences JSON">Copy settings</button>
+          <button id="pastePrefs" type="button" title="Apply companion settings JSON from clipboard or box">Paste settings</button>
+          <button id="saveDefault" type="button" title="Save current preferences as your profile default">Set default</button>
+          <button id="restoreDefault" type="button" title="Restore saved profile default or factory defaults">Reset defaults</button>
+        </div>
+        <div id="jsonBoxWrap" class="json-wrap" hidden>
+          <textarea id="jsonBox" rows="4" spellcheck="false" aria-label="Companion settings JSON"></textarea>
+          <div class="json-actions">
+            <button id="applyJson" type="button">Apply JSON</button>
+            <button id="closeJson" type="button">Close</button>
+          </div>
+        </div>
+        <p id="prefsFeedback" class="feedback" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+  </details>
+
+  <details class="panel">
+    <summary>Connect once</summary>
+    <ol class="steps">
+      <li>In ClipDrop: <strong>Settings → Downloads → Connect Chrome</strong>.</li>
+      <li>In Chrome: <code>chrome://extensions</code> → Developer mode → Load unpacked → select the opened <code>chrome</code> folder.</li>
+      <li>Return here and click <strong>Sync now</strong>. Enable in each Chrome profile you use.</li>
+    </ol>
+  </details>
+
+  <footer>
+    <span>Paths and times stay local on this PC. No page access or Incognito.</span>
+    <span class="credit">Made by Nasaat</span>
+  </footer>
+  <script src="popup.mjs" type="module"></script>
+</body>
+</html>
