@@ -124,10 +124,19 @@ internal static class DownloadsAnchorProbe
                 "Disabling animation immediately removes active row clocks and restores exact icon size");
             UiProbe.CaptureWindow(stack, Path.Combine(output, "downloads-anchor-top.png"));
             var screens = new MonitorSettings(state.Settings, coordinator, session.ChangeSettings);
-            var screenEditor = new Window { Content = screens, Width = 540, Height = 480, ShowInTaskbar = false };
+            var scale = WindowPlacement.Scale(stack);
+            var screenEditor = new Window
+            {
+                Content = screens, Width = 540, Height = 480, ShowInTaskbar = false, Topmost = true,
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                Left = area.Left / scale + Math.Max(20, area.Width / scale - 560),
+                Top = area.Top / scale + 40
+            };
             try
             {
-                screenEditor.Show(); UiProbe.Pump(); UiProbe.Click(UiProbe.Find<Button>(screens, b => System.Windows.Automation.AutomationProperties.GetName(b) == "Reset positions"));
+                screenEditor.Show(); screenEditor.Activate(); UiProbe.Pump();
+                UiProbe.Click(UiProbe.Find<Button>(screens, b => System.Windows.Automation.AutomationProperties.GetName(b) == "Reset positions"));
+                UiProbe.Pump();
                 check((stack.CapsuleCenterPixels() - top).Length > 50 && state.Settings.DownloadsLayout.AnchorY is not null,
                     "Reset positions discards capsule anchors as well as legacy window offsets");
             }
