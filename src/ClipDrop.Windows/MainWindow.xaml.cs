@@ -109,15 +109,23 @@ public partial class MainWindow : Window
         Session.Paster?.CaptureTarget(); var opening = !IsVisible; Show(); Refresh(); PositionNearDock(); Activate();
         if (opening) Motion.Reveal(LibrarySurface);
     }
-    public void OpenSettings()
+    public void OpenSettings() => OpenSettings(null);
+    public void OpenSettings(string? section)
     {
         var existing = Application.Current.Windows.OfType<SettingsWindow>().FirstOrDefault();
-        if (existing is not null) { existing.Activate(); return; }
+        if (existing is not null)
+        {
+            if (section is not null) existing.ShowSection(section);
+            existing.Activate();
+            return;
+        }
         Session.Paster?.CaptureTarget();
-        var settings = new SettingsWindow(Session.State.Settings, Session.ChangeSettings, () => TrySave(), Session.Report, Session.Root, Docks, Session.BackupSnapshot) { Owner = IsVisible ? this : null, WindowStartupLocation = IsVisible ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen };
+        var settings = new SettingsWindow(Session.State.Settings, Session.ChangeSettings, () => TrySave(), Session.Report, Session.Root, Docks, Session.BackupSnapshot, Session.CopyPreferenceText, Session, (Application.Current as App)?.DesktopCommands) { Owner = IsVisible ? this : null, WindowStartupLocation = IsVisible ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen };
         void StorageStatus(string _) => settings.SetStorageStatus(Session.StorageStatus);
         Session.StatusChanged += StorageStatus; settings.Closed += (_, _) => Session.StatusChanged -= StorageStatus;
-        settings.SetStorageStatus(Session.StorageStatus); settings.Show();
+        settings.SetStorageStatus(Session.StorageStatus);
+        if (section is not null) settings.ShowSection(section);
+        settings.Show();
     }
     public void OpenPanels(System.Collections.Generic.IReadOnlyList<ShelfItem>? clips = null)
     {
@@ -169,7 +177,7 @@ public partial class MainWindow : Window
         var available = Session.State.Items.Concat(Session.State.Trash.Select(t => t.Item)).Select(i => i.Id).ToHashSet();
         foreach (var id in _rowCache.Keys.Where(id => !available.Contains(id)).ToArray()) _rowCache.Remove(id);
         var next = new System.Collections.Generic.List<ItemRow>();
-        foreach (var item in source.Where(i => (_filter != "Pinned" || inPanel.Contains(i.Id)) && (group == "All groups" || i.Group == group)).OrderByDescending(i => _filter != "History" && inPanel.Contains(i.Id)).ThenByDescending(i => _filter == "History" ? i.LastSavedUtc ?? i.CreatedUtc : i.CreatedUtc))
+        foreach (var item in source.Where(i => (_filter != "History" || HistorySource.SelectedIndex != 1 || i.CaptureOrigin == "ShareX") && (_filter != "Pinned" || inPanel.Contains(i.Id)) && (group == "All groups" || i.Group == group)).OrderByDescending(i => _filter != "History" && inPanel.Contains(i.Id)).ThenByDescending(i => _filter == "History" ? i.LastSavedUtc ?? i.CreatedUtc : i.CreatedUtc))
             if (query.Length == 0 || item.Title.Contains(query, StringComparison.OrdinalIgnoreCase) || item.Content.Contains(query, StringComparison.OrdinalIgnoreCase) || item.Group.Contains(query, StringComparison.OrdinalIgnoreCase))
             {
                 if (!_rowCache.TryGetValue(item.Id, out var row)) _rowCache[item.Id] = row = new ItemRow(item);
@@ -186,14 +194,14 @@ public partial class MainWindow : Window
         EmptyState.Visibility = _rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         EmptyTitle.Text = _filter == "History" ? (query.Length > 0 ? "No matching history" : "History is empty") : _filter == "Trash" ? "Trash is empty" : query.Length > 0 ? "No matching items" : "Your library is ready";
         HistoryTools.Visibility = _filter == "History" ? Visibility.Visible : Visibility.Collapsed;
-        HistoryCapture.IsChecked = Session.State.Settings.AutoSaveClipboard; ClearHistoryButton.IsEnabled = history.Length > 0;
+        HistoryCapture.IsChecked = Session.State.Settings.AutoSaveClipboard; ClearHistoryButton.IsEnabled = history.Any(InHistorySource);
         HistoryFilter.ToolTip = history.Length + " saved clips · used clips stay here";
         AddHistoryButton.Visibility = _filter == "History" ? Visibility.Visible : Visibility.Collapsed;
         TrashFilter.Content = "Trash " + Session.State.Trash.Count;
         foreach (var button in new[] { AllFilter, PinnedFilter, HistoryFilter, TrashFilter }) button.SetResourceReference(BackgroundProperty, (string)button.Tag == _filter ? "Selected" : "Raised");
         RestoreButton.Visibility = _filter == "Trash" ? Visibility.Visible : Visibility.Collapsed;
         if (_editing is not null && Session.State.Items.All(i => i.Id != _editing.Id)) { EditPanel.Visibility = Visibility.Collapsed; _editing = null; }
-        CountLabel.Text = (_filter == "History" ? history.Length : Session.State.Items.Count(i => !i.HistoryOnly)).ToString(); UpdateSelection();
+        CountLabel.Text = (_filter == "History" ? _rows.Count : Session.State.Items.Count(i => !i.HistoryOnly)).ToString(); UpdateSelection();
     }
     private System.Collections.Generic.List<ShelfItem> Selected() => ItemList?.SelectedItems.Cast<ItemRow>().Select(r => r.Item).ToList() ?? new();
     private void UpdateSelection()
@@ -262,6 +270,16 @@ public partial class MainWindow : Window
     {
         while (node is not null && node is not ListBoxItem) node = node is Visual ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node);
         return node as ListBoxItem;
+    }
+    private void OnItemAuxDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Middle || !Session.State.Settings.MiddleClickDeletes ||
+            Container(e.OriginalSource as DependencyObject) is not { DataContext: ItemRow row }) return;
+        e.Handled = true; _origin = null; _pendingSingle = null;
+        if (_filter == "Trash") return;
+        PopupDismiss.CloseAll();
+        if (_filter == "History") Session.ForgetHistory(new[] { row.Item.Id });
+        else Session.Remove(new System.Collections.Generic.List<ShelfItem> { row.Item });
     }
     private void OnItemDown(object sender, MouseButtonEventArgs e)
     {
@@ -356,6 +374,7 @@ public partial class MainWindow : Window
         }
         Add("Copy", "Copy", () => Session.Copy(selected));
         Add("Paste", "Paste", () => Session.Paste(selected));
+        if (selected.Any(ShelfSession.CanSendToFigma)) Add("Send to Figma", "SendToFigma", () => Session.SendToFigma(selected));
         Add("Add to panel", "HistoryPin", () => Session.AddHistoryToPanel(selected, PanelContext));
         menu.Items.Add(new Separator());
         Add(selected.Length > 1 ? $"Remove {selected.Length} from History" : "Remove from History", "ForgetHistory", () => Session.ForgetHistory(selected.Select(i => i.Id)));
@@ -367,14 +386,16 @@ public partial class MainWindow : Window
         Session.State.Settings.AutoSaveClipboard = HistoryCapture.IsChecked == true; Session.ChangeSettings();
         Session.SetStatus(Session.State.Settings.AutoSaveClipboard ? "Auto-save on · new copies stay in History" : "Auto-save paused · saved clips stay in History");
     }
+    private bool InHistorySource(ShelfItem item) => HistorySource.SelectedIndex != 1 || item.CaptureOrigin == "ShareX";
+    private void OnHistorySource(object sender, SelectionChangedEventArgs e) { if (ItemList is not null) Refresh(); }
     private void OnClearHistory(object sender, RoutedEventArgs e)
     {
-        var count = ClipHistory.Entries(Session.State).Count(); if (count == 0) return;
+        var count = ClipHistory.Entries(Session.State).Count(InHistorySource); if (count == 0) return;
         var menu = new ContextMenu { FontSize = 11.5, MaxWidth = 300 }; Appearance.Apply(Session.State.Settings, menu); PopupDismiss.Attach(menu, this);
-        var action = new MenuItem { Header = $"Clear all {count} history entries", Tag = "ClearHistory", Padding = new Thickness(7, 4, 7, 4), ToolTip = "Saved Library, Trash and panel clips stay available. Unused auto-captures are removed." };
+        var action = new MenuItem { Header = HistorySource.SelectedIndex == 1 ? $"Clear {count} ShareX history entries" : $"Clear all {count} history entries", Tag = "ClearHistory", Padding = new Thickness(7, 4, 7, 4), ToolTip = "Saved Library, Trash and panel clips stay available. Unused auto-captures are removed." };
         // Recompute at the click boundary; capture events between open and confirm
         // must not silently delete copies the user never saw in this confirmation.
-        var versions = ClipHistory.Entries(Session.State).ToDictionary(i => i.Id, i => i.LastSavedUtc);
+        var versions = ClipHistory.Entries(Session.State).Where(InHistorySource).ToDictionary(i => i.Id, i => i.LastSavedUtc);
         action.Click += (_, _) => {
             menu.IsOpen = false;
             Session.ForgetHistory(ClipHistory.Entries(Session.State).Where(i => versions.TryGetValue(i.Id, out var saved) && saved == i.LastSavedUtc).Select(i => i.Id).ToArray());

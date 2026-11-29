@@ -16,6 +16,6 @@
     <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding Selection, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" DisplayMemberPath="Label" Visibility="{Binding ChoiceVisibility}" MinHeight="27" FontSize="11" Margin="0,5,0,0" AutomationProperties.Name="Preview restore choice"/>
    </StackPanel></DataTemplate></ListBox.ItemTemplate>
   </ListBox>
-  <TextBlock Text="Preview choices only · nothing is restored. Restore execution is a separate next stage." FontSize="10.5" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,4,0,6"/>
+  <TextBlock Text="Choices apply only when you press Restore selected clips. Current appearance and panels are preserved. New clips appear in Library, ready to pin." FontSize="10.5" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,4,0,6"/>
  </StackPanel>
 </UserControl>

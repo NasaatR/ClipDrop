@@ -14,19 +14,19 @@ internal static class LayoutChecks
         check(settings.DownloadsWidth == 272,
             "Downloads starts with a compact configurable 272-DIP width");
         var compact = SurfaceSizing.Downloads(settings);
-        check(compact.Width == 272 && compact.Rows == 10 && compact.RowHeight == 34 && compact.IconSize == 44 && compact.Height == 514,
-            "Default Downloads geometry uses one 44-DIP icon and a ten-row compact list");
-        check(compact.RowSpacing == 4 && compact.RowStride == 38 && settings.DownloadsShowTime && !settings.DownloadsAlwaysShowFolder && settings.DownloadsRevealMode == "Default",
-            "Downloads defaults separate rows and use hover folder actions with the system default manager");
+        check(compact.Width == 272 && compact.Rows == 5 && compact.RowHeight == 45 && compact.IconSize == 36 && compact.Height == 351,
+            "Default Downloads geometry uses a linked 36-DIP icon and a five-row compact list");
+        check(compact.RowSpacing == 0 && compact.RowStride == 45 && settings.DownloadsShowTime && !settings.DownloadsAlwaysShowFolder && settings.DownloadsRevealMode == "Default",
+            "Downloads defaults have zero row gap and use hover folder actions with the system default manager");
         var zeroGap = new ShelfSettings { DownloadsRowSpacing = 0, DownloadsShowTime = false, DownloadsAlwaysShowFolder = true, DownloadsRevealMode = "WindowsExplorer" };
         var gapCopy = StateStore.ReadSnapshot(JsonSerializer.SerializeToUtf8Bytes(new ShelfState { Settings = zeroGap })).Settings;
         check(SurfaceSizing.Downloads(gapCopy).RowSpacing == 0 && !gapCopy.DownloadsShowTime && gapCopy.DownloadsAlwaysShowFolder && gapCopy.DownloadsRevealMode == "WindowsExplorer",
             "Explicit zero row spacing, hidden time and file-manager preference survive persistence");
         AppearanceStyle.BuiltIns[0].Style.CopyTo(gapCopy);
         check(gapCopy.DownloadsRowSpacing == 0 && !gapCopy.DownloadsShowTime && gapCopy.DownloadsRevealMode == "WindowsExplorer", "Appearance presets preserve Downloads visibility and file-manager choices");
-        check(SurfaceSizing.Downloads(new ShelfSettings { DownloadsRowSpacing = double.NaN }).RowSpacing == 4 && SurfaceSizing.Downloads(new ShelfSettings { DownloadsRowSpacing = 100 }).RowSpacing == 12 && SurfaceSizing.Downloads(new ShelfSettings { DownloadsRowSpacing = -1 }).RowSpacing == 0,
+        check(SurfaceSizing.Downloads(new ShelfSettings { DownloadsRowSpacing = double.NaN }).RowSpacing == 0 && SurfaceSizing.Downloads(new ShelfSettings { DownloadsRowSpacing = 100 }).RowSpacing == 12 && SurfaceSizing.Downloads(new ShelfSettings { DownloadsRowSpacing = -1 }).RowSpacing == 0,
             "Nonfinite and extreme Downloads row gaps are bounded before calculating geometry");
-        var customLayout = new ShelfState(); customLayout.Settings.DownloadsWidth = 240; customLayout.Settings.DownloadsRows = 6;
+        var customLayout = new ShelfState(); customLayout.Settings.MatchDownloadsDockSize = false; customLayout.Settings.DownloadsWidth = 240; customLayout.Settings.DownloadsRows = 6;
         customLayout.Settings.DownloadsRowHeight = 28; customLayout.Settings.DownloadsIconSize = 32;
         customLayout.Settings.MotionDuration = 350; customLayout.Settings.MotionStyle = "Soft";
         customLayout.Settings.DockMaxWidth = 480;
@@ -38,7 +38,7 @@ internal static class LayoutChecks
         AppearanceStyle.BuiltIns[0].Style.CopyTo(customCopy.Settings);
         check(SurfaceSizing.Downloads(customCopy.Settings) == savedSize && customCopy.Settings.MotionStyle == "Soft" && customCopy.Settings.DockMaxWidth == 480,
             "Appearance presets preserve custom Downloads geometry and motion choices");
-        var unusual = new ShelfSettings { DownloadsWidth = double.NaN, DownloadsRows = 999, DownloadsRowHeight = -1, DownloadsIconSize = double.PositiveInfinity };
+        var unusual = new ShelfSettings { MatchDownloadsDockSize = false, DownloadsWidth = double.NaN, DownloadsRows = 999, DownloadsRowHeight = -1, DownloadsIconSize = double.PositiveInfinity };
         var boundedSize = SurfaceSizing.Downloads(unusual);
         check(boundedSize.Width == 272 && boundedSize.Rows == 20 && boundedSize.RowHeight == 28 && boundedSize.IconSize == 44,
             "Nonfinite and out-of-range layout values produce bounded finite geometry");
@@ -129,7 +129,7 @@ internal static class LayoutChecks
             legacyJson["Settings"]!.AsObject().Remove(field);
         var compactUpgrade = StateStore.ReadSnapshot(System.Text.Encoding.UTF8.GetBytes(legacyJson.ToJsonString()));
         check(SurfaceSizing.Downloads(compactUpgrade.Settings).Width == 272 && compactUpgrade.Settings.MotionDuration == 240 &&
-            compactUpgrade.Settings.DownloadsRowSpacing == 4 && compactUpgrade.Settings.DownloadsShowTime && !compactUpgrade.Settings.DownloadsAlwaysShowFolder && compactUpgrade.Settings.DownloadsRevealMode == "Default" && compactUpgrade.Settings.MotionStyle == "Spring" && compactUpgrade.Settings.DockMaxWidth == 640 && compactUpgrade.Settings.DownloadsLayout.DisplayId == b.Id,
+            compactUpgrade.Settings.DownloadsRowSpacing == 0 && compactUpgrade.Settings.DownloadsShowTime && !compactUpgrade.Settings.DownloadsAlwaysShowFolder && compactUpgrade.Settings.DownloadsRevealMode == "Default" && compactUpgrade.Settings.MotionStyle == "Spring" && compactUpgrade.Settings.DockMaxWidth == 640 && compactUpgrade.Settings.DownloadsLayout.DisplayId == b.Id,
             "Older schema-7 snapshots gain compact motion/layout defaults without replacing existing display anchors");
         foreach (var bad in new[] { "null", "[{\"DisplayId\":\"x\"},{\"DisplayId\":\"X\"}]", "[{\"DisplayId\":\"x\",\"OffsetX\":100001}]" })
         {

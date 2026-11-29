@@ -6,10 +6,10 @@ internal static class HoverTransitionChecks
     public static void Run(Action<bool, string> check)
     {
         var entering = new HoverTransition(0, 0, 1);
-        check(entering.Sample(0) == new MotionSample(0, 0) && entering.Sample(.016).Position is > .04 and < .16,
+        check(entering.Sample(0) == new MotionSample(0, 0) && entering.Sample(.016).Position is > .12 and < .2,
             "Hover starts immediately with a small first-frame movement instead of a near-instant scale jump");
-        check(entering.Sample(.08).Position is > .65 and < .85 && entering.Sample(.2).Position > .98 && entering.Sample(.32) == new MotionSample(1, 0),
-            "Hover provides visible early feedback, a soft settling tail and an exact idle endpoint");
+        check(entering.Sample(.04).Position > .5 && entering.Sample(.09).Position > .9 && entering.Sample(.17).Position > .99 && entering.Sample(.24) == new MotionSample(1, 0),
+            "Fast hover reaches half strength by40ms and90percent by90ms while retaining a soft exact endpoint");
         var sample = entering.Sample(.047); var reversed = entering.Retarget(.047, 0);
         check(reversed.Sample(0) == sample && reversed.Sample(.001).Position > sample.Position,
             "Reversal preserves both position and forward momentum before smoothly turning back");

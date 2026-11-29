@@ -38,26 +38,7 @@ public sealed class TransferService
                 return new() { imageSource };
             return result;
         }
-        // Prefer original encoded PNG bytes; the Bitmap fallback can lose alpha in some source apps.
-        if (data.GetDataPresent("PNG", false))
-        {
-            try
-            {
-                var value = data.GetData("PNG", false);
-                var bytes = value switch { byte[] b => b, Stream s => ImageFiles.ReadStream(s), _ => null };
-                if (bytes is not null)
-                {
-                    ImageFiles.Load(bytes);
-                    return new List<ShelfItem> { CacheImage(bytes) };
-                }
-            }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or ArgumentException or FormatException or System.Runtime.InteropServices.COMException) { }
-        }
-        if (data.GetDataPresent(DataFormats.Bitmap))
-        {
-            try { if (data.GetData(DataFormats.Bitmap) is BitmapSource bitmap) return new() { CacheImage(ImageFiles.Encode(bitmap)) }; }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or ArgumentException or FormatException or System.Runtime.InteropServices.COMException) { }
-        }
+        if (ImportClipboardImage(data) is { } image) return new() { image };
 
         var sourceImage = BrowserImageData.Read(data);
         try
@@ -73,6 +54,48 @@ public sealed class TransferService
         var text = BrowserImageData.Text(data);
         if (!string.IsNullOrEmpty(text)) result.Add(ShelfItem.FromText(text));
         return result;
+    }
+
+    internal ShelfItem? ImportClipboardImage(IDataObject data)
+    {
+        // Prefer original encoded PNG bytes; the Bitmap fallback can lose alpha in some source apps.
+        if (data.GetDataPresent("PNG", false))
+        {
+            try
+            {
+                var value = data.GetData("PNG", false);
+                var bytes = value switch { byte[] b => b, Stream s => ImageFiles.ReadStream(s), _ => null };
+                if (bytes is not null)
+                {
+                    ImageFiles.Load(bytes);
+                    return CacheImage(bytes);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or ArgumentException or FormatException or System.Runtime.InteropServices.COMException) { }
+        }
+        if (data.GetDataPresent(DataFormats.Bitmap))
+        {
+            try { if (data.GetData(DataFormats.Bitmap) is BitmapSource bitmap) return CacheImage(ImageFiles.Encode(bitmap)); }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or ArgumentException or FormatException or System.Runtime.InteropServices.COMException) { }
+        }
+        return null;
+    }
+
+    internal ShelfItem CacheFigmaPng(byte[] bytes)
+    {
+        if (bytes.Length > ImageFiles.MaximumBytes)
+            throw new InvalidDataException("The Figma image exceeds the 64 MB import limit.");
+        using var input = new MemoryStream(bytes, false);
+        using var codec = SkiaSharp.SKCodec.Create(input);
+        if (codec?.EncodedFormat != SkiaSharp.SKEncodedImageFormat.Png)
+            throw new InvalidDataException("Figma did not provide a valid PNG.");
+        if ((long)codec.Info.Width * codec.Info.Height > 64_000_000)
+            throw new InvalidDataException("The Figma image exceeds the 64 megapixel limit.");
+        return new ShelfItem
+        {
+            Kind = ItemKind.Image, Title = "Figma · " + DateTime.Now.ToString("HH-mm-ss"),
+            FilePath = _assets.WriteFigmaPng(bytes), OwnedAsset = true, KeepAfterUse = true
+        };
     }
 
     private static bool IsShortcut(ShelfItem item) => item.Kind == ItemKind.File &&

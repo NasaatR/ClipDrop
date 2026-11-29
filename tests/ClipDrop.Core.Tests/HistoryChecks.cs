@@ -42,8 +42,8 @@ internal static class HistoryChecks
         old["Settings"]!.AsObject().Remove("AutoSaveClipboard");
         var oldBytes = Encoding.UTF8.GetBytes(old.ToJsonString()); File.WriteAllBytes(Path.Combine(folder, "shelf.json"), oldBytes);
         var upgradeStore = new StateStore(folder); var upgraded = upgradeStore.Load(); upgradeStore.Save(upgraded); upgradeStore.Save(upgraded);
-        check(upgraded.SchemaVersion == 8 && upgraded.Items.All(i => i.InHistory && !i.HistoryOnly) && !upgraded.Settings.AutoSaveClipboard &&
-            File.ReadAllBytes(Path.Combine(folder, "shelf.json.schema-7-before-v8.bak")).SequenceEqual(oldBytes),
+        check(upgraded.SchemaVersion == ShelfState.CurrentSchema && upgraded.Items.All(i => i.InHistory && !i.HistoryOnly) && !upgraded.Settings.AutoSaveClipboard &&
+            File.ReadAllBytes(Path.Combine(folder, "shelf.json.schema-7-before-v" + ShelfState.CurrentSchema + ".bak")).SequenceEqual(oldBytes),
             "Schema-7 upgrade includes old clips in History, keeps auto capture off and preserves immutable original bytes");
         var bad = JsonNode.Parse(upgradeStore.CaptureSnapshot(upgraded))!; bad["Items"]![0]!.AsObject().Remove("InHistory");
         var rejected = false; try { StateStore.ReadSnapshot(Encoding.UTF8.GetBytes(bad.ToJsonString())); } catch (InvalidDataException) { rejected = true; }

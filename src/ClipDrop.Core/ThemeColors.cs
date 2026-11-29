@@ -1,0 +1,29 @@
+using System.Collections.Generic;
+
+namespace ClipDrop.Core;
+
+public static class ThemeColors
+{
+    public const string DarkBackground = "#111111";
+    public static string Background(string theme) => theme == "Light" ? "#F5F5F7" : theme == "Midnight" ? "#141C2B" : DarkBackground;
+    public static string ResolvedBackground(AppearanceStyle style, bool? dock = null)
+    {
+        var custom = style.BackgroundFor(dock);
+        var palette = dock is null ? style.Theme : dock.Value ? style.DockPalette : style.LibraryPalette;
+        return AppearanceStyle.TryColor(custom, out var normalized) && normalized.Length > 0 ? normalized : Background(palette == "Shared" ? style.Theme : palette);
+    }
+    public static bool IsLight(string hex)
+    {
+        if (!ColorValues.TryParse(hex, out var rgb)) return false;
+        static double Channel(byte value) { var c = value / 255d; return c <= .04045 ? c / 12.92 : System.Math.Pow((c + .055) / 1.055, 2.4); }
+        return .2126 * Channel(rgb.R) + .7152 * Channel(rgb.G) + .0722 * Channel(rgb.B) > .179;
+    }
+    public static Dictionary<string, string> Resolve(AppearanceStyle style)
+    {
+        string Accent(string background) => AppearanceStyle.TryColor(style.AccentColor, out var value) && value.Length > 0 ? value : IsLight(background) ? "#25252D" : "#FFFFFF";
+        var shared = ResolvedBackground(style); var dock = ResolvedBackground(style, true); var library = ResolvedBackground(style, false);
+        return new() { ["SharedBackground"] = shared, ["DockBackground"] = dock, ["DownloadsBackground"] = dock,
+            ["LibraryBackground"] = library, ["Accent"] = Accent(shared), ["DockAccent"] = Accent(dock),
+            ["DownloadsAccent"] = Accent(dock), ["LibraryAccent"] = Accent(library) };
+    }
+}

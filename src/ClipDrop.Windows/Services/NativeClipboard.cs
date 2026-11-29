@@ -23,6 +23,10 @@ public sealed class NativeClipboard : IDisposable
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClipboardFormatName(uint format, StringBuilder name, int size);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern uint RegisterClipboardFormat(string name);
     [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32.dll")] internal static extern IntPtr GetClipboardOwner();
+    [DllImport("user32.dll")] private static extern bool IsClipboardFormatAvailable(uint format);
+    [DllImport("user32.dll")] private static extern bool AddClipboardFormatListener(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool RemoveClipboardFormatListener(IntPtr window);
     [DllImport("kernel32.dll")] private static extern UIntPtr GlobalSize(IntPtr handle);
     [DllImport("kernel32.dll")] private static extern IntPtr GlobalLock(IntPtr handle);
     [DllImport("kernel32.dll")] private static extern bool GlobalUnlock(IntPtr handle);
@@ -30,6 +34,62 @@ public sealed class NativeClipboard : IDisposable
     [DllImport("kernel32.dll")] private static extern IntPtr GlobalFree(IntPtr handle);
     private readonly AssetStore _assets;
     private readonly HwndSource _owner = new(new HwndSourceParameters("ClipDrop clipboard") { ParentWindow = new IntPtr(-3), Width = 0, Height = 0, WindowStyle = 0 });
+    private static readonly uint Png = RegisterClipboardFormat("PNG");
+    private static readonly uint MimePng = RegisterClipboardFormat("image/png");
+    private long _imageUpdates;
+    private bool _watchingImages;
+
+    internal void StartImageWatch()
+    {
+        _owner.AddHook(WatchClipboard);
+        _watchingImages = AddClipboardFormatListener(_owner.Handle);
+        if (!_watchingImages) _owner.RemoveHook(WatchClipboard);
+    }
+    internal void StopImageWatch()
+    {
+        if (!_watchingImages) return;
+        _watchingImages = false;
+        RemoveClipboardFormatListener(_owner.Handle);
+        _owner.RemoveHook(WatchClipboard);
+    }
+    private IntPtr WatchClipboard(IntPtr hwnd, int message, IntPtr w, IntPtr l, ref bool handled)
+    {
+        if (message == 0x031D) _imageUpdates++;
+        return IntPtr.Zero;
+    }
+    internal ClipboardImageStamp ImageStamp() => new(GetClipboardSequenceNumber(), GetClipboardOwner(), _imageUpdates);
+    internal static bool HasEncodedPng => IsClipboardFormatAvailable(Png) || IsClipboardFormatAvailable(MimePng);
+    internal static bool HasBitmap => IsClipboardFormatAvailable(2) || IsClipboardFormatAvailable(8) || IsClipboardFormatAvailable(17);
+
+    internal static (byte[]? Bytes, uint Sequence) ReadEncodedPng(ClipboardImageStamp expected, ClipboardImageStamp before)
+    {
+        // Read-only Win32 access can run on a worker. The UI thread owns OLE and WPF data objects.
+        if (!OpenClipboard(IntPtr.Zero)) return default;
+        try
+        {
+            if (GetClipboardOwner() != expected.Owner || GetClipboardSequenceNumber() != expected.Sequence) return default;
+            foreach (var format in new[] { Png, MimePng })
+            {
+                if (!IsClipboardFormatAvailable(format)) continue;
+                var handle = GetClipboardData(format);
+                var sequence = GetClipboardSequenceNumber();
+                if (sequence == 0 || sequence == before.Sequence || GetClipboardOwner() != expected.Owner) continue;
+                var size = handle == IntPtr.Zero ? 0 : GlobalSize(handle).ToUInt64();
+                if (size is 0 or > ImageFiles.MaximumBytes) continue;
+                var pointer = GlobalLock(handle);
+                if (pointer == IntPtr.Zero) continue;
+                try
+                {
+                    var bytes = new byte[(int)size];
+                    Marshal.Copy(pointer, bytes, 0, bytes.Length);
+                    return (bytes, sequence);
+                }
+                finally { GlobalUnlock(handle); }
+            }
+            return default;
+        }
+        finally { CloseClipboard(); }
+    }
     private const long Limit = 64L * 1024 * 1024;
     private static readonly HashSet<string> Infrastructure = new(StringComparer.OrdinalIgnoreCase) {
         "Ole Private Data", "DataObject", "Preferred DropEffect", "Performed DropEffect", "Logical Performed DropEffect", "Paste Succeeded", "InShellDragLoop", "DragWindow", "FileGroupDescriptorW", "FileGroupDescriptor", "FileContents"
@@ -127,5 +187,5 @@ public sealed class NativeClipboard : IDisposable
         }
         finally { foreach (var part in prepared) if (part.Memory != IntPtr.Zero) GlobalFree(part.Memory); }
     }
-    public void Dispose() => _owner.Dispose();
+    public void Dispose() { StopImageWatch(); _owner.Dispose(); }
 }

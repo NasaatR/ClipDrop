@@ -36,7 +36,7 @@ public sealed class DockPresence : IDisposable
         Refresh();
     }
     private bool CollapseWhenIdle => _transient || _settings().CollapseWhenIdle;
-    private bool Active => !_dismissed && (_window.IsMouseOver || _window.IsMouseCaptureWithin || _busy || _pulse || PopupDismiss.IsOpenFor(_window));
+    private bool Active => !_dismissed && (_window.IsMouseOver || _window.IsMouseCaptureWithin || _settle.IsEnabled || _busy || _pulse || PopupDismiss.IsOpenFor(_window));
     private void SetCompact(bool compact)
     { if (_isCompact == compact) return; _isCompact = compact; _compact(compact); }
     private void Enter(object sender, MouseEventArgs e) { _dismissed = false; _pulse = false; _reveal.Stop(); _settle.Stop(); Refresh(); }
@@ -61,6 +61,7 @@ public sealed class DockPresence : IDisposable
     public void Refresh()
     {
         if (_disposed) return;
+        if (!_transient) _settle.Interval = TimeSpan.FromMilliseconds(Appearance.Bound(_settings().DockIdleDelay, 0, 3000, 80));
         var active = Active;
         if (_dismissed && _window.IsVisible) { _collapse.Stop(); SetCompact(true); }
         else if (!_window.IsVisible || active || !CollapseWhenIdle) { _collapse.Stop(); SetCompact(false); }
@@ -75,7 +76,7 @@ public sealed class DockPresence : IDisposable
         }
         // Keep the current base value until the held animation reaches its end.
         // Clearing the old clock / setting the target first flashes HWND opacity.
-        var duration = next == 1 ? Math.Clamp(Motion.DurationMs * .6, 90, 260) : Math.Clamp(Motion.DurationMs * 1.5, 240, 900);
+        var duration = next == 1 ? Math.Clamp(Motion.DurationMs * .6, 90, 260) : Appearance.Bound(_settings().DockFadeDuration, 80, 1200, 360);
         var fade = new DoubleAnimation(from, next, TimeSpan.FromMilliseconds(duration)) {
             FillBehavior = FillBehavior.HoldEnd, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
         };

@@ -38,7 +38,7 @@ internal static class DownloadUiProbe
             UiProbe.Hover(stack.StackButton); stack.UpdateLayout();
             var row = UiProbe.Find<ListBoxItem>(stack.DownloadList, _ => true);
             var button = UiProbe.Find<Button>(row, b => b.Name == "FolderButton");
-            var title = UiProbe.Find<TextBlock>(row, t => t.Text == Path.GetFileName(path)); var titleWidth = title.ActualWidth;
+            var title = UiProbe.Find<FileNameText>(row, t => t.FullText == Path.GetFileName(path)); var titleWidth = title.ActualWidth;
             UiProbe.Hover(UiProbe.Find<TextBlock>(stack, t => t.Text == "Downloads"));
             check(button.Opacity == 0 && !button.IsHitTestVisible && row.Margin.Bottom == 4, "Unhovered downloads keep the folder action hidden and use the new row spacing");
             UiProbe.Hover(row);
@@ -98,11 +98,11 @@ internal static class DownloadUiProbe
                 "The synthetic preview button gives feedback without reading sample paths or launching applications");
             UiProbe.CaptureWindow(settings, Path.Combine(output, "downloads-settings-preview-dark.png"));
             settings.Width = 560; settings.Height = 600; state.Settings.Theme = "Light"; state.Settings.DockPalette = "Light";
-            state.Settings.DownloadsWidth = 480; state.Settings.DownloadsRowHeight = 52; state.Settings.DownloadsIconSize = 64;
+            state.Settings.DownloadsWidth = 480; state.Settings.DownloadsRowHeight = 52; state.Settings.DownloadsIconSize = 64; state.Settings.MatchDownloadsDockSize = false;
             state.Settings.DownloadsAlwaysShowFolder = true; session.ChangeSettings(); preview.Apply(state.Settings); UiProbe.Pump();
             UiProbe.CaptureWindow(settings, Path.Combine(output, "downloads-settings-preview-narrow-light.png"));
             var narrowRow = UiProbe.Find<ListBoxItem>(preview.Files, r => r.IsVisible && r.ActualHeight == 52);
-            check(preview.IsVisible && preview.Files.ActualHeight == 64 && UiProbe.Find<ScrollViewer>(preview, s => s.Name == "DownloadsSampleViewport").ScrollableHeight == 0 && UiProbe.Find<Button>(narrowRow, b => b.Name == "FolderButton").ActualHeight == 28,
+            check(preview.IsVisible && preview.Files.ActualHeight == 64 && UiProbe.Find<ScrollViewer>(preview, s => s.Name == "DownloadsSampleViewport").ScrollableHeight == 0 && UiProbe.Find<Button>(narrowRow, b => b.Name == "FolderButton").ActualHeight == 30,
                 "The narrow extreme preview fits a complete row, capsule and usable folder action without clipping");
             settings.Height = 480; UiProbe.Pump();
             check(rootScroll.ViewportHeight >= 100 && preview.IsVisible,
@@ -110,7 +110,7 @@ internal static class DownloadUiProbe
             UiProbe.CaptureWindow(settings, Path.Combine(output, "downloads-settings-preview-minimum.png"));
             settings.Height = 600; UiProbe.Pump();
             state.Settings.DownloadsRevealMode = "WindowsExplorer"; session.ChangeSettings();
-            var reset = UiProbe.Find<Button>(settings, b => b.Content as string == "Reset Downloads layout"); reset.BringIntoView(); UiProbe.Pump(); UiProbe.Click(reset);
+            var reset = UiProbe.Find<Button>(settings, b => System.Windows.Automation.AutomationProperties.GetName(b) == "Reset Downloads layout"); reset.BringIntoView(); UiProbe.Pump(); UiProbe.Click(reset);
             check(state.Settings.DownloadsRowSpacing == 4 && state.Settings.DownloadsShowTime && !state.Settings.DownloadsAlwaysShowFolder && state.Settings.DownloadsRevealMode == "WindowsExplorer",
                 "Reset restores row presentation while preserving the explicit file-manager preference");
             settings.ShowSection("Style"); check(!preview.IsVisible, "Downloads preview only occupies Settings space in its own section");

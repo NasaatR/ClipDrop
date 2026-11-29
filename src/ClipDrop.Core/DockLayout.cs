@@ -11,7 +11,7 @@ public sealed class DockLayout
     public bool Visible { get; set; } = true;
     public double? OffsetX { get; set; }
     public double? OffsetY { get; set; }
-    // Downloads capsule center, work-area-relative DIPs. Legacy offsets remain
+    // Clip Save / Downloads capsule center, work-area-relative DIPs. Legacy offsets remain
     // whole-window positions for migration and older readers.
     public double? AnchorX { get; set; }
     public double? AnchorY { get; set; }
@@ -46,7 +46,7 @@ public static class DockPlanning
                 var layout = settings.Docks.FirstOrDefault(l => Same(l.DisplayId, d.Id));
                 return new DockAssignment(d, layout ?? new DockLayout { DisplayId = d.Id, Enabled = true, Visible = visible }, layout is null);
             })
-            .Where(a => settings.MirrorDocks ? a.Layout.Enabled || Same(a.Display.Id, settings.HomeDisplayId) : Same(a.Display.Id, settings.HomeDisplayId)).ToArray();
+            .Where(a => settings.MirrorDocks ? settings.AllDockDisplays || a.Layout.Enabled || Same(a.Display.Id, settings.HomeDisplayId) : Same(a.Display.Id, settings.HomeDisplayId)).ToArray();
         // A temporary fallback never overwrites the missing monitor's offsets/visibility.
         return result.Length > 0 ? result : new[] { new DockAssignment(primary, new DockLayout { DisplayId = primary.Id, Visible = visible }, true) };
     }

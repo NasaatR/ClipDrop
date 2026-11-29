@@ -18,6 +18,23 @@ public sealed class AssetStore
         file.Write(png);
         return path;
     }
+    public string WriteFigmaPng(byte[] bytes)
+    {
+        var hash = Convert.ToHexString(SHA256.HashData(bytes));
+        var path = Path.Combine(Root, "figma-" + hash + ".png");
+        if (File.Exists(path)) return path;
+
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllBytes(temporary, bytes);
+            try { File.Move(temporary, path); }
+            catch (IOException) when (File.Exists(path)) { }
+        }
+        finally { File.Delete(temporary); }
+        return path;
+    }
+
     public string WriteBlob(byte[] bytes)
     {
         var hash = Convert.ToHexString(SHA256.HashData(bytes));

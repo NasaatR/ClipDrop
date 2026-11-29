@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows;
+using System.Threading;
 using System.Windows.Threading;
 using System.Threading.Tasks;
 using ClipDrop.Core;
@@ -16,6 +17,9 @@ public sealed partial class ShelfSession : IDisposable
     private readonly DispatcherTimer _save;
     private readonly NativeClipboard _clipboard;
     private bool _dirty;
+    private DockClearUndo? _dockClearUndo;
+    private string? _figmaDestination;
+    private CancellationTokenSource? _figmaCapture;
     private ClipboardHistoryMonitor? _historyMonitor;
     private uint _ownClipboardSequence;
     private bool _disposed;
@@ -162,6 +166,52 @@ public sealed partial class ShelfSession : IDisposable
 
     public void SaveClipboard() => SaveClipboard(true);
     public void SaveClipboard(bool pin, string? panelId = null) => CaptureClipboard(pin, panelId, false, false);
+    public async Task SaveToDock(string? panelId)
+    {
+        if (_disposed) return;
+        var target = FigmaPngCapture.ForegroundTarget();
+        if (target is null) { SaveClipboard(true, panelId); return; }
+        if (_figmaCapture is not null) { Notify("Figma is still preparing the PNG…"); return; }
+
+        var destination = panelId ?? State.ActivePanelId;
+        using var capture = new CancellationTokenSource();
+        _figmaDestination = destination;
+        _figmaCapture = capture;
+        try
+        {
+            Notify("Waiting for Figma PNG…");
+            var result = await FigmaPngCapture.Copy(target, _clipboard, capture.Token);
+            capture.Token.ThrowIfCancellationRequested();
+            if (result is not { } png)
+            {
+                Notify("No PNG received from Figma in 45 seconds · check the selection and retry");
+                return;
+            }
+            var image = await Task.Run(() => Transfer.CacheFigmaPng(png.Bytes), capture.Token);
+            capture.Token.ThrowIfCancellationRequested();
+            if (_disposed) return;
+            if (!State.Panels.Any(panel => panel.Id == destination && panel.ClosedUtc is null))
+            { Notify("Destination dock is closed"); return; }
+
+            var existing = State.Items.FirstOrDefault(item => item.SameContent(image));
+            if (existing is not null) existing.KeepAfterUse = true;
+            Add(new[] { image }, true, destination);
+            if (Pins(destination).Any(item => ReferenceEquals(item, existing ?? image)))
+            {
+                _ownClipboardSequence = png.Sequence;
+                Notify("Figma PNG pinned · kept after use");
+            }
+        }
+        catch (OperationCanceledException) when (capture.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (_disposed) return;
+            if (ex is InvalidDataException) { Diagnostics.Record("Save Figma selection", ex); Notify(ex.Message); }
+            else Error("Save Figma selection", ex);
+        }
+        finally { _figmaDestination = null; _figmaCapture = null; }
+    }
+
     public void AppendClipboard(string? panelId = null) => CaptureClipboard(true, panelId, true, false);
     private bool CaptureClipboard(bool pin, string? panelId, bool append, bool automatic)
     {
@@ -266,6 +316,32 @@ public sealed partial class ShelfSession : IDisposable
         catch (Exception ex) { Error("Panel membership", ex); }
     }
 
+    public bool CanUndoClearDock(string? panelId) => _dockClearUndo?.PanelId == (panelId ?? State.ActivePanelId);
+
+    public void ClearDock(string? panelId)
+    {
+        try
+        {
+            var destination = panelId ?? State.ActivePanelId;
+            if (_figmaDestination == destination) _figmaCapture?.Cancel();
+            var undo = PanelSets.ClearDock(State, destination);
+            if (undo is null) { Notify("Dock is already empty"); return; }
+            _dockClearUndo = undo;
+            Change();
+            Notify("Dock cleared · clips kept in Library · Undo in dock menu");
+        }
+        catch (InvalidOperationException ex) { Error("Clear dock", ex); }
+    }
+
+    public void UndoClearDock(string? panelId)
+    {
+        if (!CanUndoClearDock(panelId) || _dockClearUndo is not { } undo) return;
+        _dockClearUndo = null;
+        if (!PanelSets.RestoreDock(State, undo)) { Notify("Dock changed since clearing · clips are in Library"); return; }
+        Change();
+        Notify("Dock restored");
+    }
+
     public void Remove(List<ShelfItem> items)
     {
         if (items.Count == 0) return;
@@ -308,6 +384,14 @@ public sealed partial class ShelfSession : IDisposable
         catch (Exception ex) { Error("Copy", ex); return false; }
     }
 
+    // Preference/diagnostic copy is still our own clipboard write. It must not
+    // create an automatic History clip or mutate library membership.
+    public void CopyPreferenceText(string text)
+    {
+        Clipboard.SetText(text);
+        _ownClipboardSequence = NativeClipboard.GetClipboardSequenceNumber();
+    }
+
     public async void Paste(IReadOnlyList<ShelfItem> items) => await PasteAsync(items);
     public async System.Threading.Tasks.Task PasteAsync(IReadOnlyList<ShelfItem> items)
     {
@@ -345,6 +429,8 @@ public sealed partial class ShelfSession : IDisposable
     public void Dispose()
     {
         if (_disposed) return;
+        _figmaCapture?.Cancel();
+        _figmaDelivery?.Cancel();
         _imageStop.Cancel();
         _historyMonitor?.Dispose(); _save.Stop(); if (_dirty) TrySave(); _disposed = true; _clipboard.Dispose();
     }

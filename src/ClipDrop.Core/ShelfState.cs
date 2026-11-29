@@ -23,6 +23,8 @@ public sealed class ShelfItem
     public DateTimeOffset? LastSavedUtc { get; set; }
     public ClipboardSnapshot? Clipboard { get; set; }
     public string? SourceUrl { get; set; }
+    public string CaptureOrigin { get; set; } = "";
+    public string CaptureReceiptId { get; set; } = "";
     public DateTimeOffset CreatedUtc { get; set; } = DateTimeOffset.UtcNow;
 
     public static ShelfItem FromPath(string path)
@@ -55,7 +57,7 @@ public sealed class ShelfItem
         && Clipboard?.Identity == other.Clipboard?.Identity;
 }
 
-public sealed class ShelfSettings : AppearanceStyle
+public sealed partial class ShelfSettings : AppearanceStyle
 {
     public bool AlwaysOnTop { get; set; } = true;
     public bool StartHidden { get; set; }
@@ -72,15 +74,17 @@ public sealed class ShelfSettings : AppearanceStyle
     public bool AnimationsEnabled { get; set; } = true;
     public double MotionDuration { get; set; } = 240;
     public double DockMaxWidth { get; set; } = 640;
+    public string DockDirection { get; set; } = "Auto";
     public string MotionStyle { get; set; } = "Spring";
     public bool CollapseWhenIdle { get; set; } = true;
     public bool FetchDroppedImages { get; set; } = true;
     public bool DownloadsEnabled { get; set; }
     public double DownloadsWidth { get; set; } = 272;
-    public double DownloadsRows { get; set; } = 10;
-    public double DownloadsRowHeight { get; set; } = 34;
+    public double DownloadsRows { get; set; } = SurfaceSizing.DefaultRows;
+    public double DownloadsRowHeight { get; set; } = SurfaceSizing.DefaultRowHeight;
     public double DownloadsIconSize { get; set; } = 44;
-    public double DownloadsRowSpacing { get; set; } = 4;
+    public bool MatchDownloadsDockSize { get; set; } = true;
+    public double DownloadsRowSpacing { get; set; } = SurfaceSizing.DefaultRowSpacing;
     public bool DownloadsShowTime { get; set; } = true;
     public bool DownloadsAlwaysShowFolder { get; set; }
     public string DownloadsRevealMode { get; set; } = "Default";
@@ -93,6 +97,12 @@ public sealed class ShelfSettings : AppearanceStyle
     public bool MirrorDownloads { get; set; } = true;
     public List<DockLayout> DownloadsLayouts { get; set; } = new();
     public bool MirrorDocks { get; set; }
+    public bool AllDockDisplays { get; set; }
+    public bool MiddleClickDeletes { get; set; } = true;
+    public bool ShareXEnabled { get; set; }
+    public bool ShareXHistoryOnly { get; set; }
+    public string ShareXWatchFolder { get; set; } = "";
+    public DateTimeOffset? ShareXWatchSinceUtc { get; set; }
     public string HomeDisplayId { get; set; } = "";
     public List<DockLayout> Docks { get; set; } = new();
     public List<SavedStyle> SavedStyles { get; set; } = new();
@@ -100,7 +110,7 @@ public sealed class ShelfSettings : AppearanceStyle
 
 public sealed class ShelfState
 {
-    public const int CurrentSchema = 8;
+    public const int CurrentSchema = 15;
     public int SchemaVersion { get; set; } = CurrentSchema;
     public List<ShelfItem> Items { get; set; } = new();
     public List<TrashEntry> Trash { get; set; } = new();

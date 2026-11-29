@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 
 namespace ClipDrop.Core;
 
-public sealed class StateStore
+public sealed partial class StateStore
 {
     private readonly string _path;
     private bool _recovered;
@@ -99,9 +99,17 @@ public sealed class StateStore
         originalVersion = state.SchemaVersion;
         if (state.SchemaVersion == 1) state.SchemaVersion = ShelfState.CurrentSchema;
         else if (!document.RootElement.TryGetProperty("Trash", out _)) throw new InvalidDataException("The saved trash structure is incomplete.");
-        if (originalVersion is 1 or 2 or 3 or 4 or 5 or 6 or 7) state.SchemaVersion = ShelfState.CurrentSchema;
+        if (originalVersion is >= 1 and < ShelfState.CurrentSchema) state.SchemaVersion = ShelfState.CurrentSchema;
         if (state.SchemaVersion != ShelfState.CurrentSchema || state.Settings is null || state.Items is null || state.Trash is null)
             throw new InvalidDataException("Invalid shelf structure.");
+        if (state.Settings.DockDirection is not ("Auto" or "Left" or "Right")) throw new InvalidDataException("Invalid clip panel direction.");
+        if (originalVersion < 15 && document.RootElement.TryGetProperty("Settings", out var preferences) && preferences.ValueKind == JsonValueKind.Object)
+        {
+            // Older shelves without the preference were unlinked, even though new installs link by default.
+            if (!preferences.TryGetProperty(nameof(ShelfSettings.MatchDownloadsDockSize), out _))
+                state.Settings.MatchDownloadsDockSize = false;
+        }
+        InteractionSettings.Validate(state.Settings);
         if (state.Trash.Any(t => t is null || t.Item is null || !Guid.TryParse(t.Batch, out _))) throw new InvalidDataException("Invalid trash entry.");
         var all = state.Items.Concat(state.Trash.Select(t => t.Item)).ToArray();
         if (all.Any(i => i is null || !Guid.TryParse(i.Id, out _) || i.Title is null || i.Group is null || i.Group.Length > 40 || i.Content is null || !Enum.IsDefined(i.Kind)))
@@ -112,12 +120,22 @@ public sealed class StateStore
             throw new InvalidDataException("The saved history structure is incomplete.");
         if (originalVersion is 1 or 2) PinOrdering.Migrate(state);
         if (all.Select(i => i.Id).Distinct().Count() != all.Length) throw new InvalidDataException("Duplicate shelf identities.");
+        if (originalVersion >= 9 && document.RootElement.GetProperty("Items").EnumerateArray()
+            .Concat(document.RootElement.GetProperty("Trash").EnumerateArray().Select(t => t.GetProperty("Item")))
+            .Any(i => !i.TryGetProperty("CaptureOrigin", out _) || !i.TryGetProperty("CaptureReceiptId", out _)))
+            throw new InvalidDataException("The screenshot origin structure is incomplete.");
         foreach (var item in all)
         {
+            if (item.CaptureOrigin is not ("" or "ShareX") || item.CaptureReceiptId is null ||
+                (item.CaptureOrigin == "ShareX" ? !Guid.TryParseExact(item.CaptureReceiptId, "N", out _) : item.CaptureReceiptId.Length != 0))
+                throw new InvalidDataException("Invalid screenshot origin.");
             if (item.SourceUrl is not null && (item.SourceUrl.Length > 8192 || !Uri.TryCreate(item.SourceUrl, UriKind.Absolute, out var source) || source.Scheme is not ("http" or "https")))
                 throw new InvalidDataException("Invalid image source URL.");
             if (item.Kind == ItemKind.File && MediaFiles.IsImage(item.FilePath)) item.Kind = ItemKind.Image;
         }
+        var receiptIds = all.Where(i => i.CaptureOrigin == "ShareX").Select(i => i.CaptureReceiptId).ToArray();
+        if (receiptIds.Distinct(StringComparer.OrdinalIgnoreCase).Count() != receiptIds.Length)
+            throw new InvalidDataException("Duplicate screenshot receipt identities.");
         if (originalVersion < 5) PanelSets.Migrate(state);
         else if (!document.RootElement.TryGetProperty("Panels", out _) || !document.RootElement.TryGetProperty("ActivePanelId", out _))
             throw new InvalidDataException("The saved panel structure is incomplete.");
@@ -158,8 +176,13 @@ public sealed class StateStore
         }
         if (state.Settings.SavedStyles is null || state.Settings.SavedStyles.Count > 20 ||
             state.Settings.SavedStyles.Any(s => s is null || !Guid.TryParse(s.Id, out _) || string.IsNullOrWhiteSpace(s.Name) || s.Name.Length > 40 || s.Style is null) ||
-            state.Settings.SavedStyles.Select(s => s.Id).Distinct().Count() != state.Settings.SavedStyles.Count)
+            state.Settings.SavedStyles.Select(s => s.Id).Distinct().Count() != state.Settings.SavedStyles.Count ||
+            state.Settings.SavedStyles.Count(s => s.IsDefault) > 1)
             throw new InvalidDataException("Invalid saved styles.");
+        foreach (var style in state.Settings.SavedStyles) style.Layout?.Validate();
+        if (state.Settings.ShareXWatchFolder is null || state.Settings.ShareXWatchFolder.Length > 32767 ||
+            state.Settings.ShareXWatchFolder.IndexOf('\0') >= 0)
+            throw new InvalidDataException("Invalid ShareX screenshots folder.");
         if (state.Settings.DownloadsLayouts is null || state.Settings.DownloadsLayouts.Count > 64 ||
             state.Settings.DownloadsLayouts.Any(d => d is null || string.IsNullOrWhiteSpace(d.DisplayId) || d.DisplayId.Length > 1024 ||
                 d.OffsetX is double x && (!double.IsFinite(x) || Math.Abs(x) > 100000) || d.OffsetY is double y && (!double.IsFinite(y) || Math.Abs(y) > 100000) ||
@@ -194,6 +217,10 @@ public sealed class StateStore
     public byte[] CaptureSnapshot(ShelfState state)
     {
         if (!_loaded) throw new InvalidOperationException("Load the shelf before capturing it.");
+        return EncodeSnapshot(state);
+    }
+    internal static byte[] EncodeSnapshot(ShelfState state)
+    {
         PanelSets.CaptureActive(state);
         return JsonSerializer.SerializeToUtf8Bytes(state, Json);
     }

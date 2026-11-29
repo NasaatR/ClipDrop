@@ -15,72 +15,172 @@ namespace ClipDrop.Windows.Views;
 // The exact same dock surface renders in the floating window and Settings preview.
 public partial class DockStrip : UserControl
 {
-    public event RoutedEventHandler? SaveRequested, LibraryRequested, PinRequested, PinLoaded, ImageLoaded, KeepRequested, SelectionRequested, DoneRequested;
-    public event MouseButtonEventHandler? PinDown, PinUp, PinMenu, AppendRequested;
+    public event RoutedEventHandler? SaveRequested, ClearRequested, LibraryRequested, PinRequested, PinLoaded, ImageLoaded, KeepRequested, SelectionRequested, DoneRequested;
+    public event MouseButtonEventHandler? PinDown, PinUp, PinMenu, PinAuxDown, AppendRequested;
     public event MouseEventHandler? PinMove;
     private readonly ObservableCollection<ItemRow> _rows = new();
     private double _slot = 40;
+    private int _capacity;
     private ItemRow? _cue;
     private long _lastScroll;
     private string _surfaceSignature = "";
+    private static readonly Brush ExpandedHitArea = CreateHitArea();
+    private static Brush CreateHitArea()
+    {
+        var brush = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
+        brush.Freeze();
+        return brush;
+    }
+    private readonly RectangleGeometry _revealClip = new();
     private int _surfaceRevision;
+    private Rect _surfaceTarget = Rect.Empty;
+    private double _radiusTarget;
+    private bool _measuringPreview;
+    private bool _softMotion;
+    private bool _middleSavePressed;
+    public bool FitCompactPreview { get; set; }
     public bool IsCompact { get; private set; }
+    public bool OpensLeft { get; private set; }
+    public double SaveCenter => SaveButton.TranslatePoint(new Point(SaveButton.ActualWidth / 2, 0), this).X;
+    public void SetOpensLeft(bool left)
+    {
+        if (OpensLeft == left) return;
+        OpensLeft = left;
+        // Reorder controls, never mirror text/thumbnails or the logical pin list.
+        DockLine.Children.Clear();
+        if (left) { DockLine.Children.Add(Details); DockLine.Children.Add(SaveButton); }
+        else { DockLine.Children.Add(SaveButton); DockLine.Children.Add(Details); }
+        var children = Details.Children.Cast<UIElement>().Reverse().ToArray();
+        Details.Children.Clear(); foreach (var child in children) Details.Children.Add(child);
+        UpdateLayout(); SurfaceSize(false);
+    }
     public DockStrip()
     {
         InitializeComponent(); PinnedItems.ItemsSource = _rows;
-        Body.SizeChanged += (_, _) => SurfaceSize(false);
+        Stage.SizeChanged += (_, _) => SurfaceSize(false);
+        SaveButton.SizeChanged += (_, _) => SurfaceSize(false);
+        Loaded += (_, _) => SurfaceSize(false);
     }
-    private double CompactWidth => (double)Resources["DockSize"] + ((Thickness)Resources["DockGap"]).Left * 2 + Body.Padding.Left + Body.Padding.Right + 2;
+
     private void SurfaceSize(bool animate)
     {
-        if (!Resources.Contains("DockSize")) return;
-        var width = IsCompact ? CompactWidth : Body.ActualWidth;
-        if (width <= 0) return;
-        var previous = double.IsNaN(Surface.Width) ? Surface.ActualWidth : Surface.Width;
-        var revision = ++_surfaceRevision; Surface.Height = Body.ActualHeight;
-        if (animate && Motion.Allowed && Math.Abs(previous - width) > 1)
+        if (_measuringPreview || SaveButton.ActualWidth <= 0 || Stage.ActualWidth <= 0) return;
+        var full = new Rect(Stage.RenderSize);
+        var center = SaveButton.TranslatePoint(new Point(SaveButton.ActualWidth / 2, SaveButton.ActualHeight / 2), Stage);
+        var tile = new Rect(center.X - SaveButton.ActualWidth / 2, center.Y - SaveButton.ActualHeight / 2,
+            SaveButton.ActualWidth, SaveButton.ActualHeight);
+        var target = IsCompact ? tile : full;
+        var trayRadius = Surface.CornerRadius.TopLeft;
+        var tileRadius = TryFindResource("DockTileCorners") is CornerRadius corners ? corners.TopLeft : 0;
+        var radius = Math.Min(IsCompact ? tileRadius : trayRadius, target.Height / 2);
+        var moving = _revealClip.HasAnimatedProperties;
+        if (!animate && moving && Motion.Allowed && _surfaceTarget == target && _radiusTarget == radius) return;
+
+        var from = Stage.Clip == _revealClip ? _revealClip.Rect : full;
+        var radiusFrom = Stage.Clip == _revealClip ? _revealClip.RadiusX : trayRadius;
+        var trayOpacity = Surface.IsVisible ? Surface.Opacity : 0;
+        var detailsOpacity = Details.IsVisible ? Details.Opacity : 0;
+        var opacity = IsCompact ? 0d : 1d;
+        var revision = ++_surfaceRevision;
+        _surfaceTarget = target;
+        _radiusTarget = radius;
+        Stage.Clip = _revealClip;
+
+        void Settle()
         {
-            var resize = new DoubleAnimation(previous, width, TimeSpan.FromMilliseconds(Motion.DurationMs)) {
-                FillBehavior = FillBehavior.HoldEnd, EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
-            };
-            resize.Completed += (_, _) => { if (revision == _surfaceRevision) { Surface.Width = width; Surface.BeginAnimation(WidthProperty, null); } };
-            Surface.BeginAnimation(WidthProperty, resize, HandoffBehavior.SnapshotAndReplace);
+            if (revision != _surfaceRevision) return;
+            _revealClip.Rect = target;
+            _revealClip.RadiusX = _revealClip.RadiusY = radius;
+            _revealClip.BeginAnimation(RectangleGeometry.RectProperty, null);
+            _revealClip.BeginAnimation(RectangleGeometry.RadiusXProperty, null);
+            _revealClip.BeginAnimation(RectangleGeometry.RadiusYProperty, null);
+            Surface.Opacity = Details.Opacity = opacity;
+            Surface.BeginAnimation(OpacityProperty, null);
+            Details.BeginAnimation(OpacityProperty, null);
+            Surface.Visibility = IsCompact ? Visibility.Hidden : Visibility.Visible;
+            Details.Visibility = IsCompact
+                ? (FitCompactPreview ? Visibility.Collapsed : Visibility.Hidden)
+                : Visibility.Visible;
+            Stage.Clip = IsCompact ? _revealClip : null;
         }
-        else { Surface.Width = width; Surface.BeginAnimation(WidthProperty, null); }
+
+        if ((!animate && !moving) || !Motion.Allowed ||
+            (from == target && radiusFrom == radius && trayOpacity == opacity && detailsOpacity == opacity))
+        {
+            Settle();
+            return;
+        }
+
+        Surface.Visibility = Details.Visibility = Visibility.Visible;
+        var duration = TimeSpan.FromMilliseconds(Motion.DurationMs * (IsCompact ? .82 : 1));
+        KeySpline Curve()
+        {
+            if (_softMotion) return new KeySpline(.32, .08, .34, 1);
+            return IsCompact ? new KeySpline(.34, 0, .48, 1) : new KeySpline(.16, .82, .26, 1);
+        }
+        DoubleAnimationUsingKeyFrames Blend(double start, double end)
+        {
+            var animation = new DoubleAnimationUsingKeyFrames { Duration = duration };
+            animation.KeyFrames.Add(new DiscreteDoubleKeyFrame(start, KeyTime.FromPercent(0)));
+            animation.KeyFrames.Add(new SplineDoubleKeyFrame(end, KeyTime.FromPercent(1), Curve()));
+            return animation;
+        }
+
+        // Start at the currently painted frame so changing direction keeps both
+        // the Save anchor and the rounded edge continuous.
+        var reveal = new RectAnimationUsingKeyFrames { Duration = duration };
+        reveal.KeyFrames.Add(new DiscreteRectKeyFrame(from, KeyTime.FromPercent(0)));
+        reveal.KeyFrames.Add(new SplineRectKeyFrame(target, KeyTime.FromPercent(1), Curve()));
+        reveal.Completed += (_, _) => Settle();
+        _revealClip.BeginAnimation(RectangleGeometry.RectProperty, reveal);
+        _revealClip.BeginAnimation(RectangleGeometry.RadiusXProperty, Blend(radiusFrom, radius));
+        _revealClip.BeginAnimation(RectangleGeometry.RadiusYProperty, Blend(radiusFrom, radius));
+        Surface.BeginAnimation(OpacityProperty, Blend(trayOpacity, opacity));
+        Details.BeginAnimation(OpacityProperty, Blend(detailsOpacity, opacity));
     }
+
     public void SetCompact(bool compact)
     {
         if (IsCompact == compact) return;
         IsCompact = compact;
-        Stage.Background = compact ? null : new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
+        Stage.Background = compact ? null : ExpandedHitArea;
+        SaveButton.SetResourceReference(BackgroundProperty, compact ? "Surface" : "Selected");
         Details.IsHitTestVisible = !compact;
-        if (compact)
-            Motion.Conceal(Details, () => { if (IsCompact) { Details.Visibility = Visibility.Hidden; SurfaceSize(true); } });
-        else
+        if (!compact && Details.Visibility == Visibility.Collapsed)
         {
-            SurfaceSize(true); Motion.Disclose(Details, new Point(0, .5));
             Details.Visibility = Visibility.Visible;
+            _measuringPreview = true;
+            try { UpdateLayout(); }
+            finally { _measuringPreview = false; }
         }
+        SurfaceSize(true);
     }
 
     public void Apply(ShelfSettings settings)
     {
         Appearance.Apply(settings, this, true);
-        if (!Motion.Allowed && Surface.HasAnimatedProperties) SurfaceSize(false);
-        var signature = string.Join("|", settings.DockButtonSize, settings.DockSpacing, settings.DockRadius, settings.DockOpacity,
+        _softMotion = settings.MotionStyle == "Soft";
+        if (!Motion.Allowed && _revealClip.HasAnimatedProperties) SurfaceSize(false);
+        var signature = string.Join("|", settings.DockButtonSize, settings.DockSpacing, settings.DockRadius, settings.DockTileRadius, settings.IconArtworkRadius, settings.DockOpacity,
             ((SolidColorBrush)FindResource("Surface")).Color, ((SolidColorBrush)FindResource("Ink")).Color);
         if (_surfaceSignature == signature) return;
         _surfaceSignature = signature;
-        Resources["DockSize"] = Appearance.Bound(settings.DockButtonSize, 24, 72, 36);
+        var buttonSize = SurfaceSizing.DockButton(settings);
+        Resources["DockSize"] = buttonSize;
+        Resources["DockGlyphSize"] = SurfaceSizing.PanelGlyph(buttonSize);
+        Resources["DockThumbnailSize"] = SurfaceSizing.ClipThumbnail(buttonSize);
         _slot = (double)Resources["DockSize"] + Appearance.Bound(settings.DockSpacing, 0, 24, 4);
         Resources["DockSlot"] = _slot;
         Resources["DockGap"] = new Thickness(Appearance.Bound(settings.DockSpacing, 0, 24, 4) / 2);
-        Resources["DockRadius"] = new CornerRadius(Appearance.Bound(settings.DockRadius, 0, 36, 11));
+        Resources["DockTileCorners"] = new CornerRadius(SurfaceSizing.DockCorner(settings));
+        Resources["ArtworkCorners"] = settings.IconArtworkRadius;
+        Resources["DockRadius"] = new CornerRadius(Appearance.Bound(settings.DockRadius, 0, 36, SurfaceSizing.DefaultTrayRadius));
         var bg = ((SolidColorBrush)FindResource("Surface")).Color;
         bg.A = (byte)Math.Round(255 * Appearance.Bound(settings.DockOpacity, 0, 100, 100) / 100);
         var background = new SolidColorBrush(bg); background.Freeze(); Resources["DockBackground"] = background;
         var ink = ((SolidColorBrush)FindResource("Ink")).Color; ink.A = 28;
         var outline = new SolidColorBrush(ink); outline.Freeze(); Resources["DockOutline"] = outline;
+        SetCapacity(_capacity);
         SurfaceSize(false);
     }
     public void SetPins(IEnumerable<ShelfItem> pins, int capacity)
@@ -99,14 +199,19 @@ public partial class DockStrip : UserControl
             if (existing is not null) { existing.SetTile(all[i]); _rows.Move(_rows.IndexOf(existing), i); }
             else { var row = new ItemRow(all[i].Items[0]); row.SetTile(all[i]); _rows.Insert(i, row); inserted = true; }
         }
-        PinnedItems.Width = Math.Min(all.Length, capacity) * _slot;
-        PinnedItems.Height = _slot + 2;
+        SetCapacity(capacity);
         if (inserted && _rows.Count > capacity)
             Dispatcher.BeginInvoke(() => { if (_rows.Count > 0) PinnedItems.ScrollIntoView(_rows[^1]); }, DispatcherPriority.Loaded);
         EmptyHint.Visibility = all.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Divider.Visibility = all.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        OverflowButton.Visibility = all.Length > capacity ? Visibility.Visible : Visibility.Collapsed;
-        OverflowButton.Content = "+" + (all.Length - capacity);
+    }
+    public void SetCapacity(int capacity)
+    {
+        _capacity = capacity;
+        PinnedItems.Width = Math.Min(_rows.Count, capacity) * _slot;
+        PinnedItems.Height = _slot + 2;
+        var extra = _rows.Count - capacity;
+        OverflowButton.Visibility = extra > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (extra > 0) OverflowButton.Content = "+" + extra;
     }
     public void SetSelection(IReadOnlySet<string> selected, bool mode)
     {
@@ -181,12 +286,26 @@ public partial class DockStrip : UserControl
         if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) return;
         if (AppendRequested is not null) { e.Handled = true; AppendRequested.Invoke(sender, e); }
     }
+    private void OnSaveAuxDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Middle || ClearRequested is null) return;
+        _middleSavePressed = true;
+        e.Handled = true;
+    }
+    private void OnSaveLeave(object sender, MouseEventArgs e) => _middleSavePressed = false;
+    private void OnSaveAuxUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Middle || !_middleSavePressed) return;
+        _middleSavePressed = false;
+        e.Handled = true;
+        ClearRequested?.Invoke(sender, e);
+    }
     private void OnSave(object sender, RoutedEventArgs e) => SaveRequested?.Invoke(sender, e);
     private void OnLibrary(object sender, RoutedEventArgs e) => LibraryRequested?.Invoke(sender, e);
     public void SetPanelName(string name, bool independent = false)
     {
         Body.ToolTip = name + " · double-click free space for Library · right-click for options · drag free space or Save to move";
-        SaveButton.ToolTip = "Save to " + name + " · click to save · drag to move · right-click for options";
+        SaveButton.ToolTip = "Save to " + name + "\nClick: save clipboard or Figma selection · Middle-click: clear dock\nDrag: move · Right-click: add to last stack";
         PanelTitle.Text = name; PanelTitle.ToolTip = name;
         PanelTitle.Visibility = independent ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -194,6 +313,7 @@ public partial class DockStrip : UserControl
     private void OnPinLoaded(object sender, RoutedEventArgs e) => PinLoaded?.Invoke(sender, e);
     private void OnImageContext(object sender, DependencyPropertyChangedEventArgs e) { if (sender is Image { IsLoaded: true }) ImageLoaded?.Invoke(sender, new RoutedEventArgs()); }
     private void OnImageLoaded(object sender, RoutedEventArgs e) => ImageLoaded?.Invoke(sender, e);
+    private void OnPinAuxDown(object sender, MouseButtonEventArgs e) => PinAuxDown?.Invoke(sender, e);
     private void OnPinMenu(object sender, MouseButtonEventArgs e) => PinMenu?.Invoke(sender, e);
     private void OnPinDown(object sender, MouseButtonEventArgs e) => PinDown?.Invoke(sender, e);
     private void OnPinUp(object sender, MouseButtonEventArgs e) => PinUp?.Invoke(sender, e);

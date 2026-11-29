@@ -1,24 +1,24 @@
-# ClipDrop project state
+# ClipDrop 3.7 Preview
 
-- Source: NasaatR/ClipDrop, default main. This continuation observed ce2edd7ed9da498f4eee37957979f3f370c44b02 after initial1.7 source and its follow-up docs. Delivered native1.7.0/display1.7 Preview/tagv1.7 from checked source5463fef2fd87a61e736bbc44d023a10beb3d4cfa. The next feature release is1.8; preserve1.7 assets. Never replace issued bytes. Version source Directory.Build.props.
-- Goal: every explicit save remains accessible after use; History search/selection/clear/reuse; right Save collects into last stack and left Save stays normal. User requested finishing the Windows installer. Roadmap docs/ROADMAP.md,1.7 section; restore staging and Send to Figma remain future work.
-- History uses canonical Items+Trash with InHistory/HistoryOnly/LastSavedUtc, without image/blob copies or expiry. Clear retains Library/Trash/panel references and removes unused auto-only metadata. Confirmation preserves new/recaptured records. Auto-only entries stay out of All/dock until promoted. Originals/export payloads are never deleted.
-- Clipboard capture: explicit enable/pause in History, default off. One event-driven STA message-only listener,180ms coalescing and three bounded busy attempts; own writes/private Windows clipboard flags skipped. No startup copy or foreign COM on workers. The existing5,000 active-item limit pauses capture; rapid intermediate copies may be superseded.
-- Right Save merges with the last visible target-panel tile/stack and inherits its keep flag. Shift-right Save/free-space right click retains options. Left drag/click and double-click Library retained. CorePanelStacks stays flat; History restore/drop reuses canonical identity.
-- Persistence schema8 migrates1–7 with immutable pre-upgrade bytes and strict current history fields. Legacy archive manifests validate original schema before migration. Reset appearance preserves behavior/history. Newer schemas refuse downgrade.
-- Final evidence: exact push5463fef2fd87a61e736bbc44d023a10beb3d4cfa, run42074160405/attempt1: verify127409756790 and release127413211841 both success. Core236+Windows450+Node8=694 checks, plus real Chrome download/native host protocol, packaging, app startup/shutdown and historical/recent1.6 upgrades/uninstaller passed. Native tests cover right/left collect, inherited keep flag, used History persistence, capture/private/self suppression, pause, selected deletion, scoped clear/search and restart.
-- QA artifact13437533273 SHA256ec18ba48a04d04fbca0aaae40c3c916d9bf18b8556bdc67aa9afd27551aa4d14 validated for checksum/safe paths; History dark and320DIP light captures visually inspected. Tagv1.7 resolves to the checked source. Release435510383 contains setup57,754,772 bytes SHA256b7ba09fd06f8b0feedef912b8616a293f759bcb5d265d01365579230fd52d1f0 and portable82,345,461 bytes SHA256fa6c75f038057582ecb946827bee86c11e4525d6f39e1472e2940de61152cccc (published GitHub digests; installer ran in CI).
-- Failure lessons: initial1.7 Core failure was a hard-coded schema7 migration test, now uses CurrentSchema while retaining exact backup-byte checks. An unrelated manual-publication condition caused startup failure and was reverted to the known working workflow. Connector job logs were sufficient; browser sign-in was unnecessary.
-- Native input: initial padding probe used x=3 in a transparent10DIP outer margin. Final native preflight measured opacity0.2 and outerMarginHitsDock=False. Actual visible padding x=16 hit the dock and moved28DIP with receiverFocused=True. Keep native hit, movement and external-focus assertions; do not target transparent margins as panel padding. Downloads capsule probes are unchanged.
-- Workflow/current checks: use exact push SHA/event/attempt jobs and relevant failure logs. No local dotnet after workspace maintenance; the Windows CI supplies the target toolchain. Published source is tested; this final state-only update does not change code/package inputs and skips duplicate CI. Do not overwrite issued1.7 binaries.
-- Next: collect user feedback on History/collect UX; continue roadmap5a2b2b2b2 asset destination validation/rebasing and cancellable staging, then recoverable restore execution. Per-app exclusions/type/source filters and Send to Figma remain future work. Physical mixed-DPI/FilePilot/editor gestures still need user hardware feedback; native CI does not claim those host-specific scenarios.
-- Guidance: AGENTS and user v3.1.1 sections1,3,7,8; English UI/docs, Russian README, Made by Nasaat. No delegation requested; self-review only. Resume actual HEAD/diff and run state, then complete native verification and installer delivery.
+ClipDrop is a local Windows dock for storing and transferring files, images,
+text and clipboard formats. This release builds on public 1.7 (main baseline
+152ed1d16c102f7ce5a164c56baccce90dbc99e7) and retains the per-user application
+identity, saved panels, library and appearance overrides. Current data schema: 15.
 
-## ShareX integration research (2026-11-06)
+- ShareX: folder intake or direct Action, with source filtering in History.
+- Backups: inspect, restore selected clips and undo the last restoration.
+- Appearance: glass icons, editable presets and appearance packs. Save offers
+  Floppy disk or Bookmark; Keep after use has a red accent.
+- Figma: capture fresh selection PNGs from Figma Desktop; send up to 20 images
+  through the installed Send to Figma 1.3.1+ helper. Its receiver owns insertion
+  and sends acknowledgements. Local clips and clipboard contents stay available.
+- Distribution: NSIS retains the installation directory and app identity when
+  upgrading from Inno. The Windows workflow builds and checks the exact commit.
 
-- Owner asks how to automatically bring ShareX screenshots into clips and a dedicated History folder. This turn is research/planning only: no receiver, app behavior or ShareX settings have been changed; installed1.7 remains the delivered version.
-- Selected path: built-in ShareX capture Actions pass the saved file to a short-lived ClipDrop receiver, then background handoff to the single session. Verified released v22.2.0 source, older v18.0.1 ExternalProgram and official Actions docs. See the new ShareX section in docs/ROADMAP.md for exact sources, boundaries and staged acceptance.
-- Critical finding: ExternalProgram.Run calls WaitForExit, so a normal long-running desktop startup must NOT be used as the action receiver. Current ClipDrop secondary starts only wake the dock and discard unrecognized file arguments. Proposed CLI is not implemented yet. Existing auto-clipboard mode provides general History only, not source tagging or automatic pinning.
-- Additional boundaries: use source metadata distinct from Group/SourceUrl; owned bytes preserve shots if originals disappear; clipboard copy can arrive before Actions, and current GUID asset paths/native identity will not deduplicate automatically. Actions can run on file uploads too; target screenshot workflows, preserve task overrides and test real ShareX before release.
-- Planned UX: History → Screenshots → ShareX source collection; default dock+History, optional History only; one-time setup/status/pause in Settings. Next implementation slice proves durable, bounded short-lived handoff and app-open/app-closed delivery before extending UI. Other restore/Send to Figma roadmap remains intact.
-- Validation of this update: documentation/source inspection only. Previous694 checks remain evidence for unchanged1.7 app inputs, not proof of ShareX integration. Plan-only commit skips duplicate binary CI; no new release or version bump.
+Verification commands are in AGENTS.md and README.md. Core 491 and Chrome 8
+checks passed locally; the application and Windows probes cross-compiled.
+See GitHub Actions for native checks and release status. A Windows build or
+simulated acknowledgement does not verify the Figma Desktop canvas.
+
+Next: exercise both Figma directions on a real editable document, including a
+slow PNG capture and a destination change during delivery. See docs/ROADMAP.md.

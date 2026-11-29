@@ -8,6 +8,10 @@ namespace ClipDrop.Core;
 public class AppearanceStyle
 {
     public Dictionary<string, string> PngIcons { get; set; } = new();
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UseDownloadsFolderIcon { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UseSaveBookmarkIcon { get; set; }
     public string Theme { get; set; } = "Dark";
     public string DockPalette { get; set; } = "Shared";
     public string LibraryPalette { get; set; } = "Shared";
@@ -25,12 +29,17 @@ public class AppearanceStyle
     }
     public void UseSharedColors()
     { DockPalette = LibraryPalette = "Shared"; DockColor = LibraryColor = ""; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasColorOverrides => DockPalette != "Shared" || LibraryPalette != "Shared" || DockColor.Length > 0 || LibraryColor.Length > 0;
+    public void SetSharedBackground(string color) { SharedBackgroundColor = color; UseSharedColors(); }
+    public void SetSharedAccent(string color) { AccentColor = color; UseSharedColors(); }
+    public void SetSharedTheme(string theme) { Theme = theme; SharedBackgroundColor = ""; UseSharedColors(); }
     public double FontSize { get; set; } = 13;
     public double RowSpacing { get; set; } = 4;
     public double CornerRadius { get; set; } = 8;
     public double DockButtonSize { get; set; } = 36;
     public double DockSpacing { get; set; } = 4;
-    public double DockRadius { get; set; } = 11;
+    public double DockRadius { get; set; } = SurfaceSizing.DefaultTrayRadius;
     public double DockOpacity { get; set; } = 100;
     public double IdleDockOpacity { get; set; } = 20;
 
@@ -41,6 +50,8 @@ public class AppearanceStyle
     public void CopyTo(AppearanceStyle target)
     {
         target.PngIcons = new Dictionary<string, string>(PngIcons);
+        target.UseDownloadsFolderIcon = UseDownloadsFolderIcon;
+        target.UseSaveBookmarkIcon = UseSaveBookmarkIcon;
         target.Theme = Theme; target.DockPalette = DockPalette; target.LibraryPalette = LibraryPalette;
         target.DockColor = DockColor; target.LibraryColor = LibraryColor; target.AccentColor = AccentColor;
         target.SharedBackgroundColor = SharedBackgroundColor;
@@ -49,6 +60,7 @@ public class AppearanceStyle
         target.DockRadius = DockRadius; target.DockOpacity = DockOpacity; target.IdleDockOpacity = IdleDockOpacity;
     }
     public bool EquivalentTo(AppearanceStyle other) =>
+        UseDownloadsFolderIcon == other.UseDownloadsFolderIcon && UseSaveBookmarkIcon == other.UseSaveBookmarkIcon &&
         PngIcons.Count == other.PngIcons.Count && PngIcons.All(p => other.PngIcons.TryGetValue(p.Key, out var hash) && hash == p.Value) &&
         (Theme, DockPalette, LibraryPalette, DockColor, LibraryColor, AccentColor, SharedBackgroundColor, FontSize, RowSpacing, CornerRadius, DockButtonSize, DockSpacing, DockRadius, DockOpacity, IdleDockOpacity) ==
         (other.Theme, other.DockPalette, other.LibraryPalette, other.DockColor, other.LibraryColor, other.AccentColor, other.SharedBackgroundColor, other.FontSize, other.RowSpacing, other.CornerRadius, other.DockButtonSize, other.DockSpacing, other.DockRadius, other.DockOpacity, other.IdleDockOpacity);
@@ -73,4 +85,8 @@ public sealed class SavedStyle
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "";
     public AppearanceStyle Style { get; set; } = new();
+    // Null keeps the historical color/spacing-only semantics of pre-2.0 styles.
+    public AppearanceLayout? Layout { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsDefault { get; set; }
 }

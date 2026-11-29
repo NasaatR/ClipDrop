@@ -15,9 +15,17 @@ public sealed class MonitorSettings : StackPanel, IDisposable
     public MonitorSettings(ShelfSettings settings, DockCoordinator docks, Action changed)
     { _settings = settings; _docks = docks; _changed = changed; docks.DisplaysChanged += Refresh; Refresh(); }
     private void Commit() { _changed(); Refresh(); }
+    public void RefreshPreferences() => Refresh();
     private void Refresh()
     {
         Children.Clear(); var displays = _docks.Displays;
+        void ResetRow(FrameworkElement control, string name, Action reset, bool changed)
+        {
+            var row = new Grid { Margin = new Thickness(0, 3, 0, 3) }; row.ColumnDefinitions.Add(new ColumnDefinition()); row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
+            row.Children.Add(control);
+            var button = ResetButton.Create(name); button.IsEnabled = changed && control.IsEnabled;
+            System.Windows.Automation.AutomationProperties.SetName(button, "Reset " + name); button.Click += (_, _) => reset(); Grid.SetColumn(button, 1); row.Children.Add(button); Children.Add(row);
+        }
         if (displays.Count == 0) { Children.Add(new TextBlock { Text = "No attached display detected. Use Refresh displays." }); }
         else
         {
@@ -34,37 +42,39 @@ public sealed class MonitorSettings : StackPanel, IDisposable
             }
             Children.Add(map);
             Children.Add(new TextBlock { Text = "Clip panel", Margin = new Thickness(0, 0, 0, 4) });
-            var mode = new ComboBox { ItemsSource = new[] { "One movable panel", "Duplicate on selected displays" }, SelectedIndex = _settings.MirrorDocks ? 1 : 0, MinHeight = 32 };
-            System.Windows.Automation.AutomationProperties.SetName(mode, "Clip panel mode"); Children.Add(mode);
+            var mode = new ComboBox { ItemsSource = new[] { "One movable panel", "Duplicate on every display", "Duplicate on selected displays" }, SelectedIndex = !_settings.MirrorDocks ? 0 : _settings.AllDockDisplays ? 1 : 2, MinHeight = 32 };
+            System.Windows.Automation.AutomationProperties.SetName(mode, "Clip panel mode"); ResetRow(mode, "Clip panel mode", () => { _settings.MirrorDocks = false; _settings.AllDockDisplays = false; Commit(); }, _settings.MirrorDocks);
             mode.SelectionChanged += (_, _) => {
-                _settings.MirrorDocks = mode.SelectedIndex == 1;
+                _settings.MirrorDocks = mode.SelectedIndex > 0;
+                _settings.AllDockDisplays = mode.SelectedIndex == 1;
+                if (_settings.AllDockDisplays) foreach (var layout in _settings.Docks) layout.Visible = true;
                 Commit();
             };
             Children.Add(new TextBlock { Text = "Main panel on", Margin = new Thickness(0, 8, 0, 4) });
             var home = new ComboBox { ItemsSource = displays, DisplayMemberPath = nameof(DisplayArea.Label), SelectedItem = displays.FirstOrDefault(d => DockPlanning.Same(d.Id, _settings.HomeDisplayId)), MinHeight = 32 };
-            System.Windows.Automation.AutomationProperties.SetName(home, "Main dock display"); Children.Add(home);
+            System.Windows.Automation.AutomationProperties.SetName(home, "Main dock display"); ResetRow(home, "Main dock display", () => { _settings.HomeDisplayId = (displays.FirstOrDefault(d => d.Primary) ?? displays[0]).Id; var target = _settings.Docks.FirstOrDefault(d => DockPlanning.Same(d.DisplayId, _settings.HomeDisplayId)); if (target is not null) { target.Enabled = true; target.Visible = true; } Commit(); }, !DockPlanning.Same(_settings.HomeDisplayId, (displays.FirstOrDefault(d => d.Primary) ?? displays[0]).Id));
             home.SelectionChanged += (_, _) => {
                 if (home.SelectedItem is not DisplayArea selected) return;
                 _settings.HomeDisplayId = selected.Id;
                 var record = _settings.Docks.FirstOrDefault(d => DockPlanning.Same(d.DisplayId, selected.Id)); if (record is not null) { record.Enabled = true; record.Visible = true; }
                 Commit();
             };
-            foreach (var display in displays.Where(_ => _settings.MirrorDocks))
+            foreach (var display in displays.Where(_ => _settings.MirrorDocks && !_settings.AllDockDisplays))
             {
                 var record = _settings.Docks.FirstOrDefault(d => DockPlanning.Same(d.DisplayId, display.Id)); if (record is null) continue;
                 var isHome = DockPlanning.Same(display.Id, _settings.HomeDisplayId);
                 var check = new CheckBox { Content = display.Label + $" · {display.Width:N0} × {display.Height:N0}", IsChecked = isHome || record.Enabled, IsEnabled = _settings.MirrorDocks && !isHome, Margin = new Thickness(0, 4, 0, 4) };
-                Children.Add(check); check.Click += (_, _) => { record.Enabled = check.IsChecked == true; if (record.Enabled) record.Visible = true; Commit(); };
+                ResetRow(check, display.Label, () => { record.Enabled = false; Commit(); }, record.Enabled && !isHome); check.Click += (_, _) => { record.Enabled = check.IsChecked == true; if (record.Enabled) record.Visible = true; Commit(); };
             }
             var downloads = new CheckBox { Content = "Downloads on every display", IsChecked = _settings.MirrorDownloads, Margin = new Thickness(0, 14, 0, 6) };
-            System.Windows.Automation.AutomationProperties.SetName(downloads, "Duplicate Downloads on every display"); Children.Add(downloads);
+            System.Windows.Automation.AutomationProperties.SetName(downloads, "Duplicate Downloads on every display"); ResetRow(downloads, "Downloads duplication", () => { _settings.MirrorDownloads = true; Commit(); }, !_settings.MirrorDownloads);
             downloads.Click += (_, _) => { _settings.MirrorDownloads = downloads.IsChecked == true; Commit(); };
             if (!_settings.MirrorDownloads)
             {
                 Children.Add(new TextBlock { Text = "Downloads on", Margin = new Thickness(0, 4, 0, 4) });
                 var location = new ComboBox { ItemsSource = displays, DisplayMemberPath = nameof(DisplayArea.Label),
                     SelectedItem = displays.FirstOrDefault(d => DockPlanning.Same(d.Id, _settings.DownloadsLayout.DisplayId)), MinHeight = 32 };
-                System.Windows.Automation.AutomationProperties.SetName(location, "Downloads display"); Children.Add(location);
+                System.Windows.Automation.AutomationProperties.SetName(location, "Downloads display"); ResetRow(location, "Downloads display", () => { location.SelectedItem = displays.FirstOrDefault(d => d.Primary) ?? displays[0]; }, !DockPlanning.Same(_settings.DownloadsLayout.DisplayId, (displays.FirstOrDefault(d => d.Primary) ?? displays[0]).Id));
                 location.SelectionChanged += (_, _) => {
                     if (location.SelectedItem is not DisplayArea selected) return;
                     var record = _settings.DownloadsLayouts.FirstOrDefault(l => DockPlanning.Same(l.DisplayId, selected.Id));
@@ -75,14 +85,14 @@ public sealed class MonitorSettings : StackPanel, IDisposable
             }
         }
         var actions = new WrapPanel { Margin = new Thickness(0, 8, 0, 4) }; Children.Add(actions);
-        void ActionButton(string label, Action action) { var button = new Button { Content = label }; button.Click += (_, _) => action(); actions.Children.Add(button); }
+        void ActionButton(string label, Action action) { var button = label.StartsWith("Reset ", StringComparison.Ordinal) ? ResetButton.Create(label[6..]) : new Button { Content = label }; button.Click += (_, _) => action(); actions.Children.Add(button); }
         ActionButton("Show all", _docks.ShowAll); ActionButton("Hide all", _docks.HideAll); ActionButton("Refresh displays", _docks.RefreshDisplays);
         ActionButton("Reset positions", () => {
             foreach (var layout in _settings.Docks.Concat(_settings.DownloadsLayouts).Append(_settings.DownloadsLayout)) { layout.OffsetX = null; layout.OffsetY = null; layout.AnchorX = null; layout.AnchorY = null; }
             Commit();
         });
         var hint = new TextBlock { Text = "Drag free space to move a single panel between screens. Duplicated panels share content and keep separate positions on their screens. Downloads duplication is independent and on by default. Ctrl+Alt+Space uses the active app's screen. Disconnected layouts are kept.", TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(0, 5, 0, 0) };
-        hint.SetResourceReference(TextBlock.ForegroundProperty, "Muted"); Children.Add(hint);
+        hint.SetResourceReference(TextBlock.ForegroundProperty, "Muted"); Children.Add(new Expander { Header = "Display help", Content = hint, Margin = new Thickness(0, 6, 0, 0) });
         var offline = _settings.Docks.Count(d => !displays.Any(s => DockPlanning.Same(s.Id, d.DisplayId)));
         if (offline > 0) Children.Add(new TextBlock { Text = $"{offline} disconnected display layout(s) kept", FontSize = 11, Margin = new Thickness(0, 5, 0, 0) });
     }

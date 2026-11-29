@@ -19,6 +19,7 @@ public sealed class ItemRow : System.ComponentModel.INotifyPropertyChanged
     public string? PreviewPath => Item.FilePath;
     public bool IsImage => Item.Kind == ItemKind.Image || MediaFiles.IsImage(Item.FilePath);
     public string Title => IsStack ? $"Stack · {Members.Length} clips" : Item.Title;
+    public bool HasFileName => !IsStack && Item.FilePath is not null;
     public string SelectName => "Select clip: " + Title;
     public bool IsVideo => MediaFiles.IsVideo(Item.FilePath);
     public string IconKey => IsVideo ? "Video" : IsImage ? "Image" : Item.Kind.ToString();

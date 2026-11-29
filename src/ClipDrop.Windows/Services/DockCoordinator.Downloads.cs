@@ -16,11 +16,12 @@ public sealed partial class DockCoordinator
     private string DownloadsSignature()
     {
         var s = _session.State.Settings; var l = s.DownloadsLayout;
-        return $"|downloads:{s.DownloadsEnabled}:{s.MirrorDownloads}:{s.EffectiveDownloadsSource}:{s.DownloadsFolder}:{s.DownloadsWidth}:{s.DownloadsRows}:{s.DownloadsRowHeight}:{s.DownloadsRowSpacing}:{s.DownloadsIconSize}:{s.DownloadsDirection}:{l.AnchorX}:{l.AnchorY}:{l.DisplayId}:{l.Visible}:{l.OffsetX}:{l.OffsetY}|" +
+        return $"|downloads:{s.DownloadsEnabled}:{s.MirrorDownloads}:{s.EffectiveDownloadsSource}:{s.DownloadsFolder}:{s.DownloadsWidth}:{s.DownloadsRows}:{s.DownloadsRowHeight}:{s.DownloadsRowSpacing}:{SurfaceSizing.DownloadsButton(s)}:{s.DownloadsDirection}:{l.AnchorX}:{l.AnchorY}:{l.DisplayId}:{l.Visible}:{l.OffsetX}:{l.OffsetY}|" +
             string.Join(";", s.DownloadsLayouts.Select(d => $"{d.DisplayId}:{d.Visible}:{d.OffsetX}:{d.OffsetY}:{d.AnchorX}:{d.AnchorY}"));
     }
     public void OpenDownloads()
     {
+        _startHidden = false;
         var settings = _session.State.Settings;
         settings.DownloadsEnabled = true; settings.DownloadsLayout.Visible = true;
         foreach (var layout in settings.DownloadsLayouts) layout.Visible = true;
@@ -79,7 +80,7 @@ public sealed partial class DockCoordinator
         {
             if (!_downloadsViews.TryGetValue(assignment.Display.Id, out var window))
             {
-                window = new DownloadsWindow(_session, _downloadsFeed, _library.OpenSettings, CloseDownloads);
+                window = new DownloadsWindow(_session, _downloadsFeed, () => _library.OpenSettings("Downloads"), CloseDownloads);
                 _downloadsViews.Add(assignment.Display.Id, window);
                 var captured = window;
                 window.GeometryCommitted += () => SaveDownloadsGeometry(captured);
@@ -94,7 +95,6 @@ public sealed partial class DockCoordinator
             FitDownloads(window, display); changed |= missingAnchor && !assignment.Temporary;
             if (!assignment.Temporary && DockPlanning.Same(display.Id, home.DisplayId) && (home.AnchorX is null || home.AnchorY is null))
             { home.AnchorX = layout.AnchorX; home.AnchorY = layout.AnchorY; home.OffsetX = layout.OffsetX; home.OffsetY = layout.OffsetY; changed = true; }
-            if (_startHidden) { home.Visible = layout.Visible = false; changed = true; }
             if (!_startHidden && layout.Visible) { if (!window.IsVisible) window.ShowStack(); }
             else if (window.IsVisible) window.HideStack();
         }

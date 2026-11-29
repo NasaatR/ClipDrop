@@ -14,18 +14,22 @@ public partial class App : Application
     private EventWaitHandle? _quitSignal;
     private CancellationTokenSource? _stop;
     private DesktopIntegration? _desktop;
+    internal DesktopIntegration? DesktopCommands => _desktop;
     private DesktopPaste? _paste;
     private ShelfSession? _session;
     private DockCoordinator? _docks;
+    private ShareXMonitor? _sharex;
     public bool IsQuitting { get; private set; }
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (Array.IndexOf(e.Args, "--import-sharex") >= 0)
+        { Shutdown(ShareXIntake.Receive(e.Args)); return; }
         _mutex = new Mutex(false, "Local\\NasaatR.ClipDrop");
         try { _ownsMutex = _mutex.WaitOne(0); } catch (AbandonedMutexException) { _ownsMutex = true; }
         _wake = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\NasaatR.ClipDrop.Show");
         _quitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\NasaatR.ClipDrop.Quit");
-        if (!_ownsMutex) { if (Array.IndexOf(e.Args, "--quit") >= 0) _quitSignal.Set(); else _wake.Set(); Shutdown(); return; }
+        if (!_ownsMutex) { if (Array.IndexOf(e.Args, "--quit") >= 0) _quitSignal.Set(); else if (Array.IndexOf(e.Args, "--background") < 0 && Array.IndexOf(e.Args, "--sharex-background") < 0) _wake.Set(); Shutdown(); return; }
         if (Array.IndexOf(e.Args, "--quit") >= 0) { Shutdown(); return; }
         var store = new StateStore(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NasaatR", "ClipDrop"));
         try
@@ -34,15 +38,19 @@ public partial class App : Application
             _paste = new DesktopPaste();
             _session = new ShelfSession(store, state) { Paster = _paste };
             var library = new MainWindow(_session);
-            _docks = new DockCoordinator(_session, library, state.Settings.StartHidden || Array.IndexOf(e.Args, "--background") >= 0);
+            var explicitShow = Array.IndexOf(e.Args, "--show") >= 0;
+            _docks = new DockCoordinator(_session, library,
+                !explicitShow && (state.Settings.StartHidden || Array.IndexOf(e.Args, "--background") >= 0));
             MainWindow = library;
+            _sharex = new ShareXMonitor(_session);
             _session.QuitRequested += () => {
                 if (!_session.TrySave()) { library.ShowShelf(); return; }
                 IsQuitting = true; Shutdown();
             };
-            _desktop = new DesktopIntegration(_docks.ToggleTarget, _docks.ShowTarget, _docks.ShowLibrary, _session.SaveClipboard, library.OpenSettings, _session.RequestQuit, _docks.ShowAll, _docks.HideAll, _docks.ToggleAll, _docks.OpenDownloads);
-            _desktop.ShakeEnabled = state.Settings.ShakeToShow;
-            _session.Changed += () => _desktop.ShakeEnabled = state.Settings.ShakeToShow;
+            _desktop = new DesktopIntegration(_docks.ToggleTarget, _docks.ShowTarget, _docks.ShowLibrary, _session.SaveClipboard, library.OpenSettings, _session.RequestQuit, _docks.ShowAll, _docks.HideAll, _docks.ToggleAll, _docks.OpenDownloads, _docks.ShowForShake);
+            if (explicitShow) Dispatcher.BeginInvoke(new Action(_docks.ShowTarget), System.Windows.Threading.DispatcherPriority.Loaded);
+            _desktop.ConfigureShake(state.Settings);
+            _session.Changed += () => _desktop.ConfigureShake(state.Settings);
             if (!_desktop.HotkeyAvailable || !_desktop.LibraryHotkeyAvailable) _session.Notify("A shortcut is in use. Open dock or Library from the tray.");
             _stop = new CancellationTokenSource();
             var token = _stop.Token;
@@ -52,7 +60,7 @@ public partial class App : Application
                 {
                     var command = WaitHandle.WaitAny(new WaitHandle[] { wake, quitSignal, token.WaitHandle });
                     if (command == 0) Dispatcher.BeginInvoke(new Action(_docks.ShowTarget));
-                    else if (command == 1) { Dispatcher.BeginInvoke(new Action(_session.RequestQuit)); break; }
+                    else if (command == 1) Dispatcher.BeginInvoke(new Action(_session.RequestQuit));
                     else break;
                 }
             });
@@ -72,7 +80,7 @@ public partial class App : Application
     }
     protected override void OnExit(ExitEventArgs e)
     {
-        _stop?.Cancel(); _desktop?.Dispose(); _docks?.Dispose(); _paste?.Dispose(); _session?.Dispose();
+        _stop?.Cancel(); _sharex?.Dispose(); _desktop?.Dispose(); _docks?.Dispose(); _paste?.Dispose(); _session?.Dispose();
         if (_ownsMutex) _mutex?.ReleaseMutex(); _mutex?.Dispose();
         base.OnExit(e);
     }

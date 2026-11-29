@@ -23,6 +23,8 @@ public partial class DownloadsWindow : Window
         public ItemRow RowItem { get; }
         public string Time => File.AddedUtc.ToLocalTime().ToString(File.AddedUtc.ToLocalTime().Date == DateTime.Today ? "HH:mm" : "d MMM", CultureInfo.InvariantCulture);
         public string Details => File.Path + "\n" + (File.Length >= 1048576 ? (File.Length / 1048576d).ToString("0.#") + " MB" : File.Length >= 1024 ? (File.Length / 1024d).ToString("0.#") + " KB" : File.Length + " B") + " · " + File.AddedUtc.ToLocalTime().ToString("g");
+        public string Metadata => (Path.GetExtension(File.Path).TrimStart('.').ToUpperInvariant() is { Length: > 0 } extension ? extension + " · " : "") +
+            (File.Length >= 1048576 ? (File.Length / 1048576d).ToString("0.#") + " MB" : File.Length >= 1024 ? (File.Length / 1024d).ToString("0.#") + " KB" : File.Length + " B") + " · " + File.AddedUtc.ToLocalTime().ToString("g");
         public Row(DownloadFile file, bool preview = false)
         {
             File = file; IsPreview = preview;
@@ -160,9 +162,9 @@ public partial class DownloadsWindow : Window
     }
     private void FitDetails()
     {
-        var notice = Notice.Visibility == Visibility.Visible ? (SourceButton.Visibility == Visibility.Visible ? 86 : 44) : 0;
         var size = SurfaceSizing.Downloads(_session.State.Settings);
-        Details.Height = Math.Max(0, Math.Min(58 + Math.Max(1, Math.Min(size.Rows, _rows.Count)) * size.RowStride + notice, Math.Max(0, Height - size.IconSize - 33)));
+        Files.MaxHeight = Math.Min(size.Rows, _rows.Count) * size.RowStride;
+        Details.MaxHeight = Math.Max(0, Height - size.IconSize - 33);
     }
     private void OnSelection(object sender, SelectionChangedEventArgs e)
     {
@@ -251,15 +253,35 @@ public partial class DownloadsWindow : Window
     }
     private void OnRowMenu(object sender, MouseButtonEventArgs e)
     {
-        if (e.OriginalSource is not DependencyObject source || ItemsControl.ContainerFromElement(Files, source) is not ListBoxItem { DataContext: Row row }) return;
-        e.Handled = true; ClearGesture();
+        if (e.OriginalSource is not DependencyObject source || ItemsControl.ContainerFromElement(Files, source) is not ListBoxItem { DataContext: Row row } container) return;
+        e.Handled = true; ShowRowMenu(row, container);
+    }
+    private void ShowRowMenu(Row row, FrameworkElement anchor, bool keyboard = false)
+    {
+        ClearGesture();
         if (!_selection.Ids.Contains(row.File.Path)) { _selection.Single(row.File.Path); SyncSelection(); }
-        var clips = Selected(); var menu = new ContextMenu(); Appearance.Apply(_session.State.Settings, menu, true);
-        void Add(string label, Action action) { var item = new MenuItem { Header = label, FontSize = 11.5, Padding = new Thickness(6, 3, 6, 3) }; item.Click += (_, _) => { menu.IsOpen = false; action(); }; menu.Items.Add(item); }
-        if (clips.Length == 1) Add("Open", () => Open(clips[0]));
-        Add(clips.Length > 1 ? $"Copy {clips.Length}" : "Copy", () => Copy(clips)); Add("Save to Library", () => Save(clips));
-        if (clips.Length == 1) Add("Show in Explorer", () => RevealFolder(clips[0].FilePath!));
-        Files.ContextMenu = menu; PopupDismiss.Attach(menu, this); menu.PlacementTarget = Files; menu.IsOpen = true;
+        var clips = Selected(); var menu = new ContextMenu { MaxWidth = 300, MaxHeight = Math.Max(120, Math.Min(420, WindowPlacement.WorkArea(this).Height - 24)) };
+        Appearance.Apply(_session.State.Settings, menu, true);
+        System.Windows.Automation.AutomationProperties.SetName(menu, "Download actions");
+        void Add(string label, string tag, Action action, string shortcut = "")
+        {
+            var item = new MenuItem { Header = label, Tag = tag, InputGestureText = shortcut, FontSize = 11.5, Padding = new Thickness(6, 3, 6, 3) };
+            item.Click += (_, _) => { menu.IsOpen = false; Dispatcher.BeginInvoke(action); }; menu.Items.Add(item);
+        }
+        if (clips.Length == 1) Add("Open", "Open", () => Open(clips[0]), "Enter");
+        Add(clips.Length > 1 ? $"Copy {clips.Length}" : "Copy", "Copy", () => Copy(clips), "Ctrl+C");
+        if (clips.Any(ShelfSession.CanSendToFigma)) Add("Send to Figma", "SendToFigma", () => _session.SendToFigma(clips));
+        Add("Save to Library", "Save", () => Save(clips));
+        if (clips.Length == 1) Add("Show in Explorer", "Folder", () => RevealFolder(clips[0].FilePath!));
+        menu.Items.Add(new Separator());
+        Add(clips.Length > 1 ? "Copy file names" : "Copy file name", "CopyName", () => CopyFileNames(clips));
+        Add(clips.Length > 1 ? "Copy paths" : "Copy path", "CopyPath", () => { if (_session.Copy(clips, true)) Dismiss(); });
+        Files.ContextMenu = menu; PopupDismiss.Attach(menu, this); ClipMenu.Show(menu, anchor, keyboard);
+    }
+    private void CopyFileNames(ShelfItem[] clips)
+    {
+        var names = string.Join(Environment.NewLine, clips.Select(i => Path.GetFileName(i.FilePath ?? i.Title)));
+        if (_session.Copy(new[] { ShelfItem.FromText(names) }, true)) Dismiss();
     }
     private static bool IsRowAction(DependencyObject? source)
     {
@@ -282,6 +304,11 @@ public partial class DownloadsWindow : Window
     private void OnKey(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape) { Dismiss(); e.Handled = true; }
+        else if ((e.Key == Key.Apps || e.Key == Key.F10 && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) && Files.SelectedItem is Row row)
+        {
+            var anchor = Files.ItemContainerGenerator.ContainerFromItem(row) as FrameworkElement ?? Files;
+            ShowRowMenu(row, anchor, true); e.Handled = true;
+        }
         else if (e.Key == Key.C && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) { Copy(Selected()); e.Handled = true; }
         else if (e.Key == Key.Enter && !IsRowAction(e.OriginalSource as DependencyObject) && Selected() is { Length: 1 } items) { Open(items[0]); e.Handled = true; }
     }

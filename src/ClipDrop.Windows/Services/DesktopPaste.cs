@@ -100,15 +100,38 @@ public sealed class NativePastePlatform : IPastePlatform, IDisposable
     public bool OwnWindow(IntPtr window) { GetWindowThreadProcessId(window, out var process); return process == _ownProcess; }
     public bool Valid(PasteTarget target) => IsWindow(target.Window) && IsWindowVisible(target.Window) && !IsIconic(target.Window)
         && GetWindowThreadProcessId(target.Window, out var process) == target.Thread && process == target.Process;
-    public bool KeysHeld
+    private static readonly int[] BlockingKeys = { 0x10, 0x11, 0x12, 0x5B, 0x5C, 0x01 };
+    private static bool BlockedInput()
     {
-        get { foreach (var key in new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C, 0x01 }) if ((GetAsyncKeyState(key) & 0x8000) != 0) return true; return false; }
+        foreach (var key in BlockingKeys) if ((GetAsyncKeyState(key) & 0x8000) != 0) return true;
+        return false;
     }
+    public bool KeysHeld => BlockedInput();
     public void Focus(PasteTarget target) => SetForegroundWindow(target.Window);
     public uint SendPaste(PasteTarget target)
     {
         if (Foreground != target.Window || !Valid(target) || KeysHeld) return 0;
         return SendInput(4, new[] { Key(0x11), Key(0x56), Key(0x56, true), Key(0x11, true) }, Marshal.SizeOf<Input>());
+    }
+    internal static bool RequestFigmaPng(PasteTarget target)
+    {
+        if (GetForegroundWindow() != target.Window ||
+            GetWindowThreadProcessId(target.Window, out var process) != target.Thread || process != target.Process ||
+            (GetAsyncKeyState(0x43) & 0x8000) != 0 || BlockedInput()) return false;
+
+        const ushort Control = 0x11, Shift = 0x10, C = 0x43;
+        var keys = new[] { Key(Control), Key(Shift), Key(C), Key(C, true), Key(Shift, true), Key(Control, true) };
+        var sent = SendInput((uint)keys.Length, keys, Marshal.SizeOf<Input>());
+        if (sent == keys.Length) return true;
+        if (sent > 0)
+        {
+            var release = new System.Collections.Generic.List<Input>();
+            if (sent == 3) release.Add(Key(C, true));
+            if (sent is >= 2 and <= 4) release.Add(Key(Shift, true));
+            release.Add(Key(Control, true));
+            SendInput((uint)release.Count, release.ToArray(), Marshal.SizeOf<Input>());
+        }
+        return false;
     }
     public void ReleaseInjectedKeys(uint sent)
     {

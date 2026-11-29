@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using ClipDrop.Core;
 
 namespace ClipDrop.Windows.Services;
 
@@ -13,6 +14,8 @@ public static partial class Motion
     private static bool _enabled = true;
     private static readonly List<WeakReference<Button>> Buttons = new();
     private static readonly List<WeakReference<FrameworkElement>> Reveals = new();
+    private static readonly List<WeakReference<FrameworkElement>> DownloadRows = new();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<FrameworkElement, object> KnownDownloadRows = new();
     public static bool Enabled
     {
         get => _enabled;
@@ -22,6 +25,7 @@ public static partial class Motion
             _enabled = value;
             if (value) return;
             StopDisclosures(); StopRowHovers();
+            DownloadRows.RemoveAll(reference => { if (!reference.TryGetTarget(out var content)) return true; content.BeginAnimation(UIElement.OpacityProperty, null); return false; });
             Buttons.RemoveAll(reference => {
                 if (!reference.TryGetTarget(out var button)) return true;
                 if (button.RenderTransform is ScaleTransform scale) { scale.BeginAnimation(ScaleTransform.ScaleXProperty, null); scale.BeginAnimation(ScaleTransform.ScaleYProperty, null); scale.ScaleX = scale.ScaleY = 1; }
@@ -70,6 +74,25 @@ public static partial class Motion
         Reveals.Add(new WeakReference<FrameworkElement>(surface));
         surface.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(.45, 1, TimeSpan.FromMilliseconds(160)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop });
     }
+    public static void DownloadText(FrameworkElement text, bool active)
+        => RowHover(text, active, TextScale, 0, new Point(0, .5));
+    public static void DownloadEmphasis(FrameworkElement content, bool dim)
+    {
+        if (!KnownDownloadRows.TryGetValue(content, out _))
+        {
+            KnownDownloadRows.Add(content, new object()); DownloadRows.Add(new(content));
+            if (DownloadRows.Count > 512) DownloadRows.RemoveAll(reference => !reference.TryGetTarget(out _));
+        }
+        var target = dim ? content.Tag is double opacity ? opacity : InteractionSettings.DefaultInactiveVisibility / 100 : 1d;
+        if (Math.Abs((double)content.GetAnimationBaseValue(UIElement.OpacityProperty) - target) > .001)
+        {
+            var from = content.Opacity; content.BeginAnimation(UIElement.OpacityProperty, null); content.Opacity = target;
+            if (Allowed && DimmingMs > 0) content.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(from, target, TimeSpan.FromMilliseconds(DimmingMs)) {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop });
+        }
+    }
+    public static void ResetDownloadText(FrameworkElement text)
+        => ResetHover(text);
     public static void Arrive(Button button)
     {
         Reveal(button);

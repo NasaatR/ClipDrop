@@ -19,7 +19,7 @@ internal static class HoverProbe
     public static void Run(MainWindow library, DockWindow original, string root, string output, Action<bool, string> check)
     {
         library.Hide(); original.HideDock();
-        var settings = new ShelfSettings { AnimationsEnabled = true, MotionDuration = 600, DownloadsRowHeight = 28 };
+        var settings = new ShelfSettings { AnimationsEnabled = true, MotionDuration = 600, DownloadsRowHeight = 28, HoverIconScale = 12, HoverTextScale = 3.5, HoverResponse = 240 };
         var list = new ListBox { Background = Brushes.Transparent };
         list.SetResourceReference(ItemsControl.ItemContainerStyleProperty, "DownloadRowStyle");
         var template = new DataTemplate { VisualTree = new FrameworkElementFactory(typeof(DownloadRowView)) }; list.ItemTemplate = template;
@@ -48,6 +48,12 @@ internal static class HoverProbe
                 var bounds = icon.TransformToAncestor(row).TransformBounds(new Rect(icon.RenderSize));
                 check(Scale(icon) == 1.12 && !Running(icon) && bounds.Top >= 0 && bounds.Bottom <= row.ActualHeight && bounds.Left >= 0,
                     "The stronger hover settles at1.12scale without clipping a minimum-height row");
+                var label = UiProbe.Find<FileNameText>(row, _ => true);
+                check(UiProbe.Until(() => Math.Abs(label.RenderTransform.Value.M11 - 1.035) < .0001, 500),
+                    "Downloads hover emphasizes the filename as well as its icon without relayout");
+                var inactive = UiProbe.Find<ListBoxItem>(list, r => list.ItemContainerGenerator.IndexFromContainer(r) == 1);
+                check(UiProbe.Until(() => Math.Abs(UiProbe.Find<FrameworkElement>(inactive, e => e.Name == "NameArea").Opacity - (double)host.FindResource("DownloadsDimOpacity")) < .001, 500),
+                    "Inactive unselected download content fades while the pointed row remains fully visible");
                 UiProbe.CaptureWindow(host, Path.Combine(output, "downloads-hover-emphasis.png"));
                 Motion.ResetHover(icon);
                 var frames = new System.Collections.Generic.List<(double Time, double Scale)>();
@@ -101,6 +107,8 @@ internal static class HoverProbe
             }
             Motion.Enabled = false; UiProbe.Pump();
             check(!Running(icon) && Scale(icon) == 1, "Disabling motion immediately clears fast hover clocks and restores neutral scale");
+            check(!UiProbe.Find<FileNameText>(row, _ => true).RenderTransform.HasAnimatedProperties && !UiProbe.Find<FrameworkElement>(row, e => e.Name == "NameArea").HasAnimatedProperties && !UiProbe.Find<FrameworkElement>(row, e => e.Name == "PreviewGraphic").HasAnimatedProperties,
+                "Reduced motion clears both filename and row-opacity clocks as well as the icon clock");
             var path = Path.Combine(root, "thumbnail-freshness.png");
             File.WriteAllBytes(path, ImageFiles.Encode(BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, new byte[] { 40, 80, 120, 255 }, 4)));
             var loads = Enumerable.Range(0, 16).Select(_ => ThumbnailCache.Shared.Get(path)).ToArray(); var batch = Task.WhenAll(loads);

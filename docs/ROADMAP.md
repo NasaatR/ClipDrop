@@ -1048,3 +1048,18 @@ ClipDrop source e45e29070603100faf40d21042ff7f0be9fe35f4/schema8.
 Existing1.7 Auto-save clipboard can already retain ShareX's copied images in the
 general History, but does not identify a ShareX source or auto-pin them. It is an
 interim option, not the proposed direct integration or a shipped ShareX folder.
+
+## 3.7 Preview — integration status
+
+The ShareX direct receipt and screenshot folder intake, History source filter,
+selected-clip backup restore with undo, appearance packs and native dock changes
+are implemented. Setup: [ShareX](SHAREX.md). Recovery: [restore](BACKUP_RESTORE.md).
+
+Figma Desktop capture and delivery through Send to Figma 1.3.1+ are implemented.
+Next, verify both directions in a real editable Figma Desktop document: delayed
+PNG capture, ordered delivery, insertion acknowledgements, disconnected receiver
+and a destination switch while the batch is being sent.
+
+Decoded-pixel reconciliation of re-encoded screenshots and richer restore scope
+remain separate work. Preserve originals, opaque clipboard formats and live
+preferences during import/restore.

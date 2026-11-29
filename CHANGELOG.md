@@ -1,5 +1,166 @@
 # Changelog
 
+## 3.7 Preview
+
+- First GitHub preview of the combined ShareX, backup recovery, appearance and Figma changes developed since 1.7.
+- Exercise the NSIS installer against both historical and recent Inno releases, preserving the existing installation and library.
+
+## 3.6 Preview
+
+- Add the blue glass Bookmark alternative for Save Clipboard and preserve the floppy disk default.
+- Use a red-lit pushpin for Keep after use.
+- Send selected local images to a connected Figma Desktop collection using the installed Send to Figma helper.
+- Keep queue status and confirmed insertion separate, and preserve clips and the clipboard during sending.
+
+## 3.5 Preview
+
+- Redraw Save Clipboard as a blue-lit floppy disk and brighten Show in Explorer.
+- Add the orange folder as a selectable built-in Downloads variant.
+- Preserve the Downloads variant in appearance packs and defaults.
+
+## 3.4 Preview
+
+- Refresh the Save Clipboard and Downloads artwork for small dock sizes.
+- Open the Icons page directly on its gallery with a compact editing toolbar.
+- Show readable group labels and avoid rebuilding the current settings section.
+
+## 3.3 Preview
+
+- Re-rendered all 28 icons with a single partially occluded light disc behind the glass.
+- Save uses electric blue and Downloads uses bright orange.
+- Simplified the dock silhouettes and refreshed the application and tray art.
+
+## 3.2 Preview
+
+- Added 28 distinct frosted-glass PNGs, plus matching Windows and tray artwork.
+- Keep each user override, and offer per-role restoration of the bundled glass artwork.
+- Share frozen decoded icon sources and skip resource updates for unchanged roles.
+- Use the same glass icon family in the Settings sidebar.
+
+## 3.1 Preview
+
+- Redesigned settings navigation and added a dedicated multi-column Icons page.
+- Paste clipboard images into an icon tile, with live updates and PNG normalization.
+- Copy, paste and export appearance with embedded icons and save a personal default.
+
+## 3.0 Preview
+
+- Wait for fresh Figma PNG exports, including slow or delayed clipboard rendering.
+- Pin Figma captures to the original dock and enable Keep after use by default.
+- Read native PNG bytes first, cache them off the UI thread, and reuse identical assets.
+
+## 2.9 Preview
+
+- Clear the current dock with one middle click on Save and restore its order
+  and stacks from the dock menu.
+- Save Figma Desktop selections as PNG with the existing Save button.
+- Keep rounded clipping and anchored motion during reveal and conceal.
+- Group Save and clip controls separately in Dock settings.
+
+## 2.8 Preview
+
+- Reveal the dock on explicit startup and retry until Windows reports a display.
+- Upgrade existing NSIS installations in place.
+- Copy complete restorable settings or shareable defaults from Backups.
+- Refresh Downloads defaults and extend hover ranges. Remove fixed dock spacing.
+- Animate the tray and clip reveal from the anchored Save button.
+
+## 2.7 Preview
+
+- Add independent tile and artwork rounding with linked Downloads, live previews, reset and preset support.
+- Tune shake sensitivity against physical travel, direction, time and deliberate rearming. Add a live gesture test.
+- Improve settings hierarchy, give focus feedback at the slider thumb, and reduce the color popover footprint.
+
+## 2.6 Preview
+
+- Match the entire resting Dock tile to Downloads. Reveal the drop tray from
+  Save in either direction, with reversible clipping and a reduced-motion path.
+- Compare opening/current colors, revisit recent colors, and use the large color plane.
+- Indicate the visible settings group and keep each page's scroll position.
+- Skip unchanged clip reconciliation during appearance edits.
+
+
+## 2.5 Preview · 2026-11-18
+
+Shared or separate panel sizing, contextual Settings entry points, group
+navigation, and simpler source-specific settings. Current color and HEX are
+visible with a unified palette and more precise keyboard adjustment. Preview
+and palette updates avoid redundant work.
+
+
+## 2.4 Preview · 2026-11-17
+
+Square icon-only scoped resets; full-surface numeric entry; wider color editor
+with precise low-range HSV rails and Shift fine control. Configurable hover zoom,
+response, independent inactive icon/text visibility and fade; dock idle timing.
+Streaming two-axis shake recognition with mode/sensitivity/placement/fullscreen
+controls. Search and responsive settings navigation. Schema12 preserves exact11
+recovery bytes; older presets preserve newer interaction customizations.
+
+
+## 2.3 Preview — 2026-11-17
+
+- Reflow Settings into aligned full-width rows and six destinations; combine Style/icons/Library typography and Dock/displays. Compact chrome, concise copy, last-destination persistence and existing recovery actions.
+- Distinct Custom color control and palette presets; visible hue/saturation/brightness gradients, exact numeric values/units and canonical inherited channel defaults. Preserve invalid drafts, current-preview copy and theme/preset cancellation.
+- WPF UI4.3.0 numeric primitives with scoped ClipDrop styling. Reset buttons for numeric/choice/toggle/display values, slider double-click reset, retained input selection and pending-gesture cancellation.
+- Auto/Left/Right clip expansion with stable Save anchors, right-side compact surface, preserved logical clip ordering and transfer controls. Per-monitor work areas and DPI remain local.
+- Schema11 preserves immutable exact schema10 recovery bytes; older backups/settings remain compatible. Original install/update identity retained.
+- Core406 and Node8 checks pass; native UI/locking/install execution remains unverified here.
+
+## 2.2 Preview — 2026-11-14
+
+- Complete selected-clip backup restoration: streamed verified staging, rebased owned assets and original clipboard formats. Existing conflicts/Trash default to keep; new clips enter Library.
+- Preserve current appearance, preferences, panels/stacks, external originals and live ShareX configuration/journals. Reject duplicate screenshot receipts and full libraries.
+- Queue-bound exact disk revision check, durable before/after recovery snapshots, atomic metadata commit and guarded Undo restoration. Cancel/disposal/stale UI changes never apply an obsolete plan.
+- Windows read leases hold prepared assets through commit without a second large synchronous hash/copy pass; all archive IO and staging remain off the dispatcher.
+- New executed Core restore checks and compiled native UI/locking probes. Schema10, per-user installer/update identity and MIT/NasaatR provenance retained.
+
+## 2.1 Preview — 2026-11-14
+
+- Faster critically damped Downloads hover and a shared reversible matrix-clock path for filenames/icons; adaptive fast dimming and immediate reduced-motion cleanup.
+- Unified Style color controls, combined Dock/Library/Downloads sample and optional legacy per-surface overrides; shared edits relink all surfaces.
+- One-click themed HSV picker, adjacent presets/Paste, optional exact HEX/RGB, keyboard/automation access, opening/theme reset and retained invalid drafts. Remove the Windows ColorDialog path.
+- Coalesced live preview with final flush before copy/export/preset; cancel stale color work after theme/reset changes.
+- Near-black Graphite defaults, preserved explicit custom colors and effective color metadata in appearance snapshots. Schema10/install identity unchanged.
+- Owner attests2.0 works; new2.1 native GUI/runtime remains unverified on this Linux host.
+
+## 2.0 Preview — 2026-11-14
+
+- Native cached Windows file icons and actual executable icons in Downloads; extension badges for unassociated files. Keep media previews.
+- Filename hover scaling, neighboring-content dimming, inline short timestamps, shared time/folder trailing space and compact tooltips.
+- Safe one-click appearance clipboard/file snapshots with complete visual layout, PNGs, scope, units and acknowledged/pending state.
+- Complete named appearance presets, default visual reset and undo, without modifying clips, paths, capture policy or positions.
+- Opt-in recursive ShareX screenshot folder bridge, new-file baseline, durable accepted-file journal, bounded batched intake, recoverable errors and shared identity with direct Actions.
+- Schema 10 with exact schema-9 backup; old settings export compatibility. Existing installer identity and user data paths retained.
+
+## 1.9 Preview — 2026-11-14
+
+- Measured middle filename elision with Unicode-safe boundaries and preserved endings/extensions across Downloads, Library and stack members.
+- Clearer Downloads names, tighter timestamps, larger stable folder targets and wrapped full-name/path tooltips.
+- Copy exact file names/paths for single or multiple selections; Downloads keyboard context-menu entry.
+- Middle-click a stack member to remove only that clip, respecting the preference and existing Trash/Undo.
+- Build a genuine self-contained Windows installer through a native cross-platform NSIS compiler, retaining the app/data/registry identity and startup choice. Historical Inno packaging retained separately.
+
+## 1.8 Preview — 2026-11-14
+
+- Portable all-preference export/import with embedded, verified PNG icons,
+  exact zero/false values, saved styles, position/folder preferences and Undo import.
+  Clarify that full backups already contain settings and icons.
+- Explicit every-display clip mode, retaining selected-display exclusions and
+  per-screen positions; include newly attached screens. Downloads stays independent.
+- Optional middle-click removal of only the pointed clip/stack; retain left/right
+  actions, Trash/Undo and the History removal policy. Bound expanded clip menus
+  to the screen and restore keyboard focus after expanding More.
+- Opt-in ShareX receiver: validate local image bytes, create a durable bounded
+  owned-image/receipt queue, exit without waiting for the desktop session; the
+  single writer persists before acknowledgement. Durable pause, idempotent retry,
+  recoverable errors, original-byte retention and background startup.
+- Schema9 adds explicit screenshot origin/receipt identity, with immutable legacy
+  backups. Add ShareX setup/status/destination and History source filtering.
+- Core tests and Windows cross-compilation are available; Windows-native input,
+  real ShareX, physical monitors and installer update remain unverified here.
+  No GitHub publication. Pixel-based clipboard/ShareX reconciliation remains open.
+
 ## 0.15.0 — 2026-10-30
 
 - Compact Downloads: 34-DIP one-line rows, 24-DIP previews, short times and full

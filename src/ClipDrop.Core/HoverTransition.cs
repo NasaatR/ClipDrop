@@ -8,18 +8,21 @@ public readonly record struct MotionSample(double Position, double Velocity);
 // velocity, not from rest: rapid pointer reversals retain continuous motion.
 public readonly record struct HoverTransition(double Position, double Velocity, double Target)
 {
-    public const double DurationSeconds = .32;
-    private const double Frequency = 32;
+    public const double DurationSeconds = .24;
+    public double Duration { get; init; } = DurationSeconds;
+    private const double Frequency = 44;
     public MotionSample Sample(double seconds)
     {
-        if (seconds >= DurationSeconds) return new(Target, 0);
+        var duration = double.IsFinite(Duration) ? Math.Clamp(Duration, InteractionSettings.MinimumHoverResponse / 1000, InteractionSettings.MaximumHoverResponse / 1000) : DurationSeconds;
+        if (seconds >= duration) return new(Target, 0);
         if (seconds <= 0) return new(Position, Velocity);
         var offset = Position - Target;
-        var momentum = Velocity + Frequency * offset;
-        var decay = Math.Exp(-Frequency * seconds);
+        var frequency = Frequency * DurationSeconds / duration;
+        var momentum = Velocity + frequency * offset;
+        var decay = Math.Exp(-frequency * seconds);
         return new(Target + (offset + momentum * seconds) * decay,
-            (Velocity - Frequency * momentum * seconds) * decay);
+            (Velocity - frequency * momentum * seconds) * decay);
     }
     public HoverTransition Retarget(double seconds, double target)
-    { var sample = Sample(seconds); return new(sample.Position, sample.Velocity, target); }
+    { var sample = Sample(seconds); return new(sample.Position, sample.Velocity, target) { Duration = Duration }; }
 }

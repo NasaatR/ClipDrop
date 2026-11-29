@@ -7,7 +7,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
-using System.Windows.Shapes;
 using System.Windows.Threading;
 using ClipDrop.Core;
 using ClipDrop.Windows.Services;
@@ -19,7 +18,7 @@ public static class ClipMenu
     {
         var selected = items.ToArray();
         var targetPanel = panelId ?? session.State.ActivePanelId;
-        var menu = new ContextMenu { MaxWidth = 280, FontSize = 11.5 }; Appearance.Apply(session.State.Settings, menu, dock);
+        var menu = new ContextMenu { MaxWidth = 280, MaxHeight = Math.Max(120, Math.Min(480, WindowPlacement.WorkArea(owner).Height - 24)), FontSize = 11.5 }; Appearance.Apply(session.State.Settings, menu, dock);
         PopupDismiss.Attach(menu, owner);
         System.Windows.Automation.AutomationProperties.SetName(menu, "Clip actions");
         MenuItem? delete = null;
@@ -39,18 +38,27 @@ public static class ClipMenu
             Add(kept ? "Use once" : "Keep after use", "Keep", "Keep", () => session.ToggleKeep(selected));
         }
         Add("Copy", "Copy", "Copy", () => session.Copy(selected), "Ctrl+C");
+        if (!trash && selected.Any(ShelfSession.CanSendToFigma))
+            Add("Send to Figma", "SendToFigma", "Reveal", () => session.SendToFigma(selected)).ToolTip =
+                "Send selected images to the active collection in Send to Figma";
         var more = new MenuItem { Header = "More…", Tag = "More", Icon = new AppIcon { Kind = "Library", Width = 15, Height = 15 }, StaysOpenOnClick = true, Padding = new Thickness(6, 3, 6, 3), FontSize = 11.5 };
         menu.Items.Add(more);
         if (!trash)
         {
             delete = Add(selected.Length > 1 ? $"Delete {selected.Length} clips" : "Delete", "Trash", "Trash", () => session.Remove(selected.ToList()), "Del");
-            delete.ToolTip = "Move to Trash · restore in Library";
+            delete.ToolTip = "Move to Trash · restore in Library" + (session.State.Settings.MiddleClickDeletes ? " · middle-click for quick removal" : "");
         }
         more.Click += (_, e) => {
             e.Handled = true; menu.Items.Remove(more);
             if (delete is not null) menu.Items.Insert(menu.Items.IndexOf(delete), new Separator()); else menu.Items.Add(new Separator());
             if (!trash && selected.Length > 0) Add("Paste", "Paste", "Paste", () => session.Paste(selected));
-            if (selected.Length > 0) Add("Copy as text", "CopyText", "Text", () => session.Copy(selected, true));
+            if (selected.Length > 0)
+            {
+                var files = selected.All(i => i.FilePath is not null);
+                Add(files ? (single ? "Copy path" : "Copy paths") : "Copy as text", "CopyText", "Text", () => session.Copy(selected, true));
+                if (files) Add(single ? "Copy file name" : "Copy file names", "CopyName", "Copy", () =>
+                    session.Copy(new[] { ShelfItem.FromText(string.Join(Environment.NewLine, selected.Select(i => Path.GetFileName(i.FilePath!)))) }, true));
+            }
             if (single)
             {
                 Add("Preview", "Preview", "Image", () => new PreviewWindow(selected[0]) { Owner = owner }.Show(), "Space");
@@ -67,6 +75,7 @@ public static class ClipMenu
                 Add("Save as panel…", "SavePanel", "Panels", () => session.ShowPanels(selected));
                 if (single && edit is not null) Add("Rename / group", "Edit", "Edit", () => edit(selected[0]), "F2");
             }
+            menu.Dispatcher.BeginInvoke(() => { if (menu.IsOpen) menu.Items.OfType<MenuItem>().FirstOrDefault(i => Equals(i.Tag, "Paste"))?.Focus(); }, DispatcherPriority.Input);
         };
         return menu;
     }

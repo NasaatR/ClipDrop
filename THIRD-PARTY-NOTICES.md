@@ -17,3 +17,27 @@ Win32 native Skia dependencies. Distributions include the exact package license
 as `SKIASHARP-LICENSE.txt` and native dependencies' notices as
 `SKIA-THIRD-PARTY-NOTICES.txt`. Source/version:
 <https://www.nuget.org/packages/SkiaSharp/4.154.0> and <https://github.com/mono/SkiaSharp>.
+
+## NSIS installer
+
+The Windows test installer uses NSIS3 (https://nsis.sourceforge.io/). Original
+compiler/stub notices are included as NSIS-LICENSE.txt in the installed bundle.
+The installer stub is distributed under NSIS's original licensing terms; ClipDrop's
+application code retains its existing MIT license and NasaatR provenance.
+
+
+## WPF UI4.3.0
+
+WPF UI and WPF-UI.Abstractions by Leszek Pomianowski and WPF UI Contributors,
+MIT licensed. The actual numeric primitive is used through a compact themed
+adapter that preserves invalid drafts and scoped defaults. Pinned upstream
+commit153baadeaf475875a81a4605881ca5c2dbe53972; NuGet WPF-UI4.3.0.
+Full notice: docs/licenses/WPF-UI-MIT.txt.
+https://github.com/lepoco/wpfui/tree/153baadeaf475875a81a4605881ca5c2dbe53972
+
+## Lucide rotate-ccw 0.468.0
+
+The Reset icon is Lucide rotate-ccw, pinned to tag0.468.0. ISC licensed,
+Copyright(c)2022 Lucide Contributors. Includes the upstream Feather attribution.
+Full unmodified notice: docs/licenses/LUCIDE-LICENSE.txt.
+https://github.com/lucide-icons/lucide/tree/0.468.0/icons/rotate-ccw.svg

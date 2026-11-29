@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Windows;
+using ClipDrop.Core;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using Forms = System.Windows.Forms;
@@ -14,6 +15,9 @@ public sealed class DesktopIntegration : IDisposable
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out PointNative point);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern IntPtr GetShellWindow();
+    [DllImport("Shcore.dll")] private static extern int GetScaleFactorForMonitor(IntPtr monitor, out int scale);
+    [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(PointNative point, uint flags);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out RectNative rect);
     [StructLayout(LayoutKind.Sequential)] private struct PointNative { public int X; public int Y; }
     [StructLayout(LayoutKind.Sequential)] private struct RectNative { public int Left; public int Top; public int Right; public int Bottom; }
@@ -22,20 +26,28 @@ public sealed class DesktopIntegration : IDisposable
     private readonly System.Drawing.Icon _icon;
     private readonly DispatcherTimer _shake;
     private readonly Action _show;
-    private int _lastX, _direction, _turns;
-    private DateTime _lastTurn, _lastShow;
+    private ShakeDetector _detector = new();
+    private Action<bool>? _testResult;
+    private long _testDeadline;
+    private string _shakeTrigger = "Pointer";
+    private double _sensitivity = 50;
+    private bool _ignoreFullscreen = true;
+    private IntPtr _lastMonitor, _lastForeground;
+    private long _nextScaleCheck, _nextFullscreenCheck;
+    private double _monitorScale = 1;
+    private bool _fullscreen;
     public bool HotkeyAvailable { get; }
     public bool LibraryHotkeyAvailable { get; }
     private bool _shakeEnabled;
     public bool ShakeEnabled
     {
         get => _shakeEnabled;
-        set { _shakeEnabled = value; if (value) _shake.Start(); else _shake.Stop(); }
+        set { if (_shakeEnabled == value) return; _shakeEnabled = value; _detector.ResetMovement(); if (value || _testResult is not null) _shake.Start(); else _shake.Stop(); }
     }
 
-    public DesktopIntegration(Action toggle, Action show, Action library, Action save, Action settings, Action quit, Action showAll, Action hideAll, Action? trayToggle = null, Action? downloads = null)
+    public DesktopIntegration(Action toggle, Action show, Action library, Action save, Action settings, Action quit, Action showAll, Action hideAll, Action? trayToggle = null, Action? downloads = null, Action? shakeShow = null)
     {
-        _show = show;
+        _show = shakeShow ?? show;
         _source = new HwndSource(new HwndSourceParameters("ClipDrop commands") { ParentWindow = new IntPtr(-3), WindowStyle = 0 });
         _source.AddHook(Hook);
         Toggle = toggle;
@@ -57,7 +69,7 @@ public sealed class DesktopIntegration : IDisposable
         menu.Items.Add("Quit ClipDrop", null, (_, _) => quit());
         _tray.ContextMenuStrip = menu;
         _tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) (trayToggle ?? toggle)(); };
-        _shake = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+        _shake = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
         _shake.Tick += (_, _) => Tick();
     }
 
@@ -69,32 +81,71 @@ public sealed class DesktopIntegration : IDisposable
         return IntPtr.Zero;
     }
 
-    private void Tick()
+    public void ConfigureShake(ShelfSettings settings)
     {
-        if (!ShakeEnabled || (GetAsyncKeyState(1) & 0x8000) == 0)
-        { _turns = 0; _direction = 0; return; }
-        if (!GetCursorPos(out var point)) return;
-        var delta = point.X - _lastX;
-        _lastX = point.X;
-        if (Math.Abs(delta) < 22) return;
-        var now = DateTime.UtcNow;
-        if ((now - _lastTurn).TotalMilliseconds > 650) _turns = 0;
-        if (_direction != 0 && Math.Sign(delta) != _direction) { _turns++; _lastTurn = now; }
-        _direction = Math.Sign(delta);
-        if (_turns >= 4 && (now - _lastShow).TotalSeconds > 2 && !ForegroundIsFullscreen())
-        { _turns = 0; _lastShow = now; _show(); }
+        if (_shakeTrigger != settings.ShakeTrigger || _sensitivity != settings.ShakeSensitivity || _ignoreFullscreen != settings.ShakeIgnoreFullscreen) _detector.ResetMovement();
+        _shakeTrigger = settings.ShakeTrigger; _sensitivity = settings.ShakeSensitivity; _ignoreFullscreen = settings.ShakeIgnoreFullscreen;
+        ShakeEnabled = settings.ShakeToShow;
+    }
+    public void TestShake(Action<bool> result)
+    {
+        CancelShakeTest();
+        _detector = new ShakeDetector();
+        _testResult = result;
+        _testDeadline = Environment.TickCount64 + 6000;
+        _shake.Start();
     }
 
-    private static bool ForegroundIsFullscreen()
+    public void CancelShakeTest()
     {
-        var hwnd = GetForegroundWindow();
-        if (!GetWindowRect(hwnd, out var rect)) return false;
+        if (_testResult is null) return;
+        _testResult = null;
+        _detector.ResetMovement();
+        if (!ShakeEnabled) _shake.Stop();
+    }
+
+    private void FinishShakeTest(bool recognized)
+    {
+        var result = _testResult;
+        _testResult = null;
+        if (!recognized) _detector.ResetMovement();
+        if (!ShakeEnabled) _shake.Stop();
+        result?.Invoke(recognized);
+    }
+    private void Tick()
+    {
+        var now = Environment.TickCount64;
+        if (_testResult is not null && now >= _testDeadline) { FinishShakeTest(false); return; }
+        if ((!ShakeEnabled && _testResult is null) || !GetCursorPos(out var point)) { _detector.ResetMovement(); return; }
+        var monitor = MonitorFromPoint(point, 2);
+        if (monitor != _lastMonitor) { _lastMonitor = monitor; _nextScaleCheck = 0; _detector.ResetMovement(); }
+        if (now >= _nextScaleCheck)
+        {
+            GetScaleFactorForMonitor(monitor, out var percent); _monitorScale = percent is >= 100 and <= 500 ? percent / 100d : 1;
+            _nextScaleCheck = now + 1000;
+        }
+        var foreground = _ignoreFullscreen ? GetForegroundWindow() : IntPtr.Zero;
+        if (_ignoreFullscreen && (foreground != _lastForeground || now >= _nextFullscreenCheck))
+        { _lastForeground = foreground; _fullscreen = ForegroundIsFullscreen(foreground); _nextFullscreenCheck = now + 200; }
+        var leftDown = (GetAsyncKeyState(1) & 0x8000) != 0;
+        var buttonMatches = _shakeTrigger == "Drag" ? leftDown : !leftDown;
+        var eligible = buttonMatches && (GetAsyncKeyState(2) & 0x8000) == 0 && (GetAsyncKeyState(4) & 0x8000) == 0 &&
+            System.Windows.Input.Mouse.Captured is not Views.ScrubSlider && (!_ignoreFullscreen || !_fullscreen);
+        if (!_detector.Push(point.X, point.Y, now, ShakeDetector.StrokeDistance(_sensitivity) * _monitorScale, eligible)) return;
+        if (_testResult is not null) FinishShakeTest(true);
+        else _show();
+    }
+
+    private static bool ForegroundIsFullscreen(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || hwnd == GetShellWindow() || !GetWindowRect(hwnd, out var rect)) return false;
         var screen = Forms.Screen.FromHandle(hwnd).Bounds;
         return rect.Left <= screen.Left && rect.Top <= screen.Top && rect.Right >= screen.Right && rect.Bottom >= screen.Bottom;
     }
 
     public void Dispose()
     {
+        _testResult = null;
         _shake.Stop();
         UnregisterHotKey(_source.Handle, 1);
         UnregisterHotKey(_source.Handle, 2);

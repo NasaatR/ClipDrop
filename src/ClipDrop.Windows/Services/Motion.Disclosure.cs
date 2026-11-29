@@ -23,16 +23,25 @@ public static partial class Motion
         {
             Active = false; Revision++; Hide = null;
             Scale.BeginAnimation(ScaleTransform.ScaleXProperty, null); Scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            Move.BeginAnimation(TranslateTransform.XProperty, null);
             Move.BeginAnimation(TranslateTransform.YProperty, null);
-            Scale.ScaleX = Scale.ScaleY = 1; Move.Y = 0;
+            Scale.ScaleX = Scale.ScaleY = 1; Move.X = Move.Y = 0;
         }
     }
     private static readonly ConditionalWeakTable<FrameworkElement, Disclosure> DisclosureStates = new();
     private static readonly List<WeakReference<FrameworkElement>> Disclosures = new();
     public static int DurationMs { get; private set; } = 240;
     private static bool _spring = true;
+    public static double IconScale { get; private set; } = InteractionSettings.DefaultIconZoom / 100;
+    public static double TextScale { get; private set; } = InteractionSettings.DefaultTextZoom / 100;
+    public static double HoverDuration { get; private set; } = InteractionSettings.DefaultHoverResponse / 1000;
+    public static double DimmingMs { get; private set; } = InteractionSettings.DefaultDimmingDuration;
     public static void Configure(ShelfSettings settings)
     {
+        IconScale = Appearance.Bound(settings.HoverIconScale, 0, InteractionSettings.MaximumIconZoom, InteractionSettings.DefaultIconZoom) / 100;
+        TextScale = Appearance.Bound(settings.HoverTextScale, 0, 15, InteractionSettings.DefaultTextZoom) / 100;
+        HoverDuration = Appearance.Bound(settings.HoverResponse, InteractionSettings.MinimumHoverResponse, InteractionSettings.MaximumHoverResponse, InteractionSettings.DefaultHoverResponse) / 1000;
+        DimmingMs = Appearance.Bound(settings.DimmingDuration, 0, 400, InteractionSettings.DefaultDimmingDuration);
         var duration = (int)Appearance.Bound(settings.MotionDuration, 100, 600, 240);
         var spring = settings.MotionStyle != "Soft";
         if (DurationMs != duration || _spring != spring) { StopDisclosures(); }
@@ -49,11 +58,11 @@ public static partial class Motion
     public static void Conceal(FrameworkElement surface, Action hide, bool immediate = false)
     {
         var state = DisclosureStates.GetOrCreateValue(surface);
-        var opacity = surface.Opacity; var scaleX = state.Scale.ScaleX; var scaleY = state.Scale.ScaleY; var y = state.Move.Y;
+        var opacity = surface.Opacity; var scaleX = state.Scale.ScaleX; var scaleY = state.Scale.ScaleY; var x = state.Move.X; var y = state.Move.Y;
         state.Stop();
         if (immediate || !Allowed || !surface.IsVisible)
         { hide(); surface.BeginAnimation(UIElement.OpacityProperty, null); surface.Opacity = 1; return; }
-        state.Scale.ScaleX = scaleX; state.Scale.ScaleY = scaleY; state.Move.Y = y;
+        state.Scale.ScaleX = scaleX; state.Scale.ScaleY = scaleY; state.Move.X = x; state.Move.Y = y;
         state.Active = true; state.Hide = hide; var revision = state.Revision;
         Disclosures.RemoveAll(reference => !reference.TryGetTarget(out var target) || ReferenceEquals(target, surface));
         Disclosures.Add(new(surface));
@@ -67,13 +76,15 @@ public static partial class Motion
         };
         surface.BeginAnimation(UIElement.OpacityProperty, fade, HandoffBehavior.SnapshotAndReplace);
     }
-    public static void Disclose(FrameworkElement surface, Point origin)
+    public static void Disclose(FrameworkElement surface, Point origin, bool horizontal = false)
     {
         var state = DisclosureStates.GetOrCreateValue(surface);
         var previous = surface.Opacity;
         var interrupted = state.Active;
-        var scale = interrupted ? state.Scale.ScaleX : .965;
-        var travel = interrupted ? state.Move.Y : origin.Y < .5 ? -7 : 7;
+        var scale = interrupted ? state.Scale.ScaleX : horizontal ? 1 : .965;
+        var moveProperty = horizontal ? TranslateTransform.XProperty : TranslateTransform.YProperty;
+        var travel = interrupted ? (double)state.Move.GetValue(moveProperty)
+            : horizontal ? (origin.X > .5 ? 8 : -8) : (origin.Y < .5 ? -7 : 7);
         state.Stop();
         surface.RenderTransform = state.Group; surface.RenderTransformOrigin = origin;
         if (!Allowed) { surface.Opacity = 1; surface.BeginAnimation(UIElement.OpacityProperty, null); return; }
@@ -88,12 +99,12 @@ public static partial class Motion
             surface.Opacity = 1; state.Stop(); surface.BeginAnimation(UIElement.OpacityProperty, null);
         };
         surface.BeginAnimation(UIElement.OpacityProperty, fade);
-        state.Move.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(travel, 0, duration) { EasingFunction = new QuinticEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop });
+        state.Move.BeginAnimation(moveProperty, new DoubleAnimation(travel, 0, duration) { EasingFunction = new QuinticEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop });
         foreach (var property in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty })
         {
             var animation = new DoubleAnimationUsingKeyFrames { Duration = duration, FillBehavior = FillBehavior.Stop };
             animation.KeyFrames.Add(new DiscreteDoubleKeyFrame(scale, KeyTime.FromPercent(0)));
-            if (_spring) animation.KeyFrames.Add(new SplineDoubleKeyFrame(1.006, KeyTime.FromPercent(.72), new KeySpline(.16, 1, .3, 1)));
+            if (_spring && !horizontal) animation.KeyFrames.Add(new SplineDoubleKeyFrame(1.006, KeyTime.FromPercent(.72), new KeySpline(.16, 1, .3, 1)));
             animation.KeyFrames.Add(new SplineDoubleKeyFrame(1, KeyTime.FromPercent(1), new KeySpline(.22, .75, .3, 1)));
             state.Scale.BeginAnimation(property, animation);
         }

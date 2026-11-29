@@ -9,6 +9,7 @@ internal static class PanelSetChecks
 {
     public static void Run(string root, Action<bool, string> check)
     {
+        CheckClearDock(root, check);
         var state = new ShelfState();
         var a = ShelfItem.FromText("alpha"); var b = ShelfItem.FromText("beta"); var c = ShelfItem.FromText("gamma");
         a.IsPinned = b.IsPinned = true; a.PinOrder = 1; b.PinOrder = 2; state.Items.AddRange(new[] { a, b, c });
@@ -81,4 +82,40 @@ internal static class PanelSetChecks
             check(refused && File.ReadAllText(Path.Combine(badRoot, "shelf.json")) == json, "Malformed panel data is preserved without reset: " + malformed);
         }
     }
+    private static void CheckClearDock(string root, Action<bool, string> check)
+    {
+        var store = new StateStore(Path.Combine(root, "clear-dock"));
+        var state = store.Load();
+        var first = ShelfItem.FromText("first");
+        var second = ShelfItem.FromText("second");
+        var archived = ShelfItem.FromText("archived");
+        first.KeepAfterUse = true;
+        state.Items.AddRange(new[] { first, second, archived });
+        var main = PanelSets.Active(state);
+        var side = PanelSets.Create(state, "Side", new[] { first.Id, second.Id, archived.Id });
+        PanelStacks.Combine(state, side.Id, first.Id, new[] { second.Id });
+        var stackId = side.Stacks.Single().Id;
+        PanelSets.SetMembership(state, main.Id, new[] { first.Id }, true);
+        LibraryOperations.Remove(state, new[] { archived.Id });
+        PanelSets.Activate(state, main.Id);
+
+        var undo = PanelSets.ClearDock(state, side.Id);
+        check(undo is not null && PanelSets.Items(state, side.Id).Length == 0 && PanelSets.Items(state).Single() == first &&
+              state.Items.Count == 2 && state.Trash.Single().Item == archived && first.KeepAfterUse,
+              "Clearing a secondary dock removes all live references, including protected clips, without touching Library, Trash or the active dock");
+        check(PanelSets.ClearDock(state, side.Id) is null, "Clearing an already empty dock is a no-op");
+        store.Save(state);
+        check(PanelSets.Items(new StateStore(store.Root).Load(), side.Id).Length == 0, "An emptied dock stays empty after reopening the store");
+
+        check(PanelSets.RestoreDock(state, undo!) &&
+              side.ClipIds.SequenceEqual(new[] { first.Id, second.Id, archived.Id }) && side.Stacks.Single().Id == stackId,
+              "Undo restores the original ordering, stack identity and existing Trash references");
+        PanelSets.Activate(state, side.Id);
+        var activeUndo = PanelSets.ClearDock(state, side.Id)!;
+        check(PanelSets.Items(state).Length == 0, "Clearing the active dock updates the pin projection");
+        PanelSets.SetMembership(state, side.Id, new[] { second.Id }, true);
+        check(!PanelSets.RestoreDock(state, activeUndo) && PanelSets.Items(state).Single() == second,
+              "Undo leaves newer dock additions intact");
+    }
+
 }

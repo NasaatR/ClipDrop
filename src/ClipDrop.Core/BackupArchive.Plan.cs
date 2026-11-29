@@ -7,16 +7,21 @@ namespace ClipDrop.Core;
 
 public static partial class BackupArchive
 {
-    // Read-only preflight, not a restore transaction. A future executor must
-    // repeat this at its own write boundary and check asset destination safety.
+    // Read-only preflight. Preparation independently repeats this validation;
+    // StateStore checks the expected revision at the actual write boundary.
     public static BackupActionPreview ValidatePlan(string path, byte[] currentSnapshot, BackupPreview inspected, BackupActionPreview plan, CancellationToken cancellation = default)
     {
         cancellation.ThrowIfCancellationRequested();
-        var currentIdentity = SnapshotIdentity(currentSnapshot);
-        if (inspected.CurrentIdentity is not { Length: 64 } || inspected.CurrentIdentity != currentIdentity)
-            throw new InvalidOperationException("Library changed since inspection. Inspect the backup again.");
-        var current = StateStore.ReadSnapshot(currentSnapshot);
+        CheckCurrentSnapshot(currentSnapshot, inspected);
         var verified = VerifyContents(path, cancellation);
+        return ValidatePlan(currentSnapshot, inspected, plan, verified, cancellation);
+    }
+    private static BackupActionPreview ValidatePlan(byte[] currentSnapshot, BackupPreview inspected, BackupActionPreview plan, VerifiedBackup verified, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        var currentIdentity = SnapshotIdentity(currentSnapshot);
+        CheckCurrentSnapshot(currentSnapshot, inspected);
+        var current = StateStore.ReadSnapshot(currentSnapshot);
         if (inspected.ArchiveIdentity is not { Length: 64 } || inspected.ArchiveIdentity != verified.Identity)
             throw new InvalidOperationException("Backup changed since inspection. Inspect it again.");
         var fresh = Compare(verified.Summary, verified.State, current, verified.Identity, currentIdentity, cancellation);
@@ -53,5 +58,10 @@ public static partial class BackupArchive
             bytes = checked(bytes + verified.Entries[reference.Name].Length);
         }
         return new(Array.AsReadOnly(actions), add, replace, restore, keep) { AssetsToStage = references.Length, BytesToStage = bytes };
+    }
+    private static void CheckCurrentSnapshot(byte[] currentSnapshot, BackupPreview inspected)
+    {
+        if (inspected.CurrentIdentity is not { Length: 64 } || inspected.CurrentIdentity != SnapshotIdentity(currentSnapshot))
+            throw new InvalidOperationException("Library changed since inspection. Inspect the backup again.");
     }
 }

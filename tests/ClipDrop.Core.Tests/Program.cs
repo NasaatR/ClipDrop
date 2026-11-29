@@ -23,6 +23,17 @@ try
     StackChecks.Run(root, Check);
     BrowserDownloadChecks.Run(root, Check);
     BackupChecks.Run(root, Check);
+    BackupRestoreChecks.Run(root, Check);
+    PreferencesIntakeChecks.Run(root, Check);
+    FileNameElisionChecks.Run(Check);
+    AppearanceFolderChecks.Run(root, Check);
+    await FigmaDeliveryChecks.Run(Check);
+    ColorModelChecks.Run(root, Check);
+    SettingsDockChecks.Run(root, Check);
+    Interaction24Checks.Run(root, Check);
+    Interaction27Checks.Run(root, Check);
+    PanelSizeChecks.Run(root, Check);
+    ClipboardImageChecks.Run(root, Check);
     var idleStyle = new ShelfSettings();
     Check(idleStyle.IdleDockOpacity == 20, "Idle dock visibility defaults to twenty percent");
     idleStyle.IdleDockOpacity = 5; var idleSnapshot = idleStyle.Snapshot();

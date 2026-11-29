@@ -22,8 +22,8 @@ public sealed record BackupPreview(BackupSummary Summary, int NewClips, int Iden
     public string CurrentIdentity { get; init; } = "";
 }
 
-// Export/verify only. No extraction, live-library replacement or external-file
-// copying. The explicit archive is a first increment toward previewed recovery.
+// Streaming export, integrity verification and selection-bound restore staging.
+// External originals remain references. StateStore owns atomic metadata commits.
 public static partial class BackupArchive
 {
     private const long MaximumAsset = 512L * 1024 * 1024, MaximumTotal = 8L * 1024 * 1024 * 1024;

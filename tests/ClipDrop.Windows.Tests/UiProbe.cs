@@ -61,7 +61,15 @@ internal static class UiProbe
         bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
     }
     public static void Escape() { KeyEvent(0x1B, false); Pump(30); KeyEvent(0x1B, true); Pump(); }
-    public static void PressKey(ushort key) { KeyEvent(key, false); Pump(20); KeyEvent(key, true); Pump(); }
+    public static void PressKey(ushort key, ModifierKeys modifiers = ModifierKeys.None)
+    {
+        if (modifiers.HasFlag(ModifierKeys.Shift)) KeyEvent(0x10, false);
+        if (modifiers.HasFlag(ModifierKeys.Control)) KeyEvent(0x11, false);
+        try { KeyEvent(key, false); Pump(20); KeyEvent(key, true); Pump(); }
+        finally { if (modifiers.HasFlag(ModifierKeys.Control)) KeyEvent(0x11, true); if (modifiers.HasFlag(ModifierKeys.Shift)) KeyEvent(0x10, true); }
+    }
+    public static void MiddleClick(FrameworkElement target)
+    { Hover(target); MouseEvent(32); MouseEvent(64); Pump(); }
     public static void RightClickAt(Point point)
     { MoveTo(point); MouseEvent(8); MouseEvent(16); Pump(); }
     public static void RightClick(FrameworkElement target, ModifierKeys modifiers = ModifierKeys.None)
@@ -211,7 +219,7 @@ internal static class UiProbe
         }
         settings.ShowSection("Style");
         Find<TextBox>(settings, c => AutomationProperties.GetName(c) == "Style name").Text = "QA zero spacing";
-        Find<Button>(settings, c => c.ToolTip as string == "Save current appearance as a named style").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Find<Button>(settings, c => c.Content as string == "Save preset").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         check(state.SavedStyles.Count == 1 && state.SavedStyles[0].Style.DockOpacity == 0, "Settings saves current appearance as a named style");
         picker.SelectedIndex = 1; picker.SelectedIndex = picker.Items.Count - 1;
         check(state.DockSpacing == 0 && state.DockOpacity == 0, "Saved style restores zero spacing and background opacity through UI");

@@ -7,7 +7,7 @@ internal static class DownloadsGeometryChecks
 {
     public static void Run(Action<bool, string> check)
     {
-        var settings = new ShelfSettings();
+        var settings = new ShelfSettings { MatchDownloadsDockSize = false };
         var bottom = DownloadsGeometry.Place(settings, 1200, 900, new(1100, 820));
         var top = DownloadsGeometry.Place(settings, 1200, 900, new(1100, 70));
         check(!bottom.OpensDown && top.OpensDown && bottom.AnchorY == 820 && top.AnchorY == 70,
@@ -26,7 +26,7 @@ internal static class DownloadsGeometryChecks
         check(!DownloadsGeometry.Place(settings, 1200, 900, new(1000, 500)).OpensDown && DownloadsGeometry.Place(settings, 1200, 900, new(1000, 50)).OpensDown,
             "Explicit Downloads direction is honored where it fits and falls back when that edge has no useful room");
         var layout = new DockLayout { DisplayId = "home", OffsetX = 700, OffsetY = 200 };
-        var legacy = DownloadsGeometry.LegacyAnchor(new ShelfSettings(), layout, 1200, 900);
+        var legacy = DownloadsGeometry.LegacyAnchor(new ShelfSettings { MatchDownloadsDockSize = false, DownloadsRows = 10, DownloadsRowHeight = 34, DownloadsRowSpacing = 4 }, layout, 1200, 900);
         check(legacy.X == 940 && legacy.Y == 682 && layout.AnchorX is null,
             "Legacy whole-window offsets can be projected to the old capsule center without rewriting source metadata");
         var state = new ShelfState(); state.Settings.DownloadsLayout = new() { DisplayId = "home", AnchorX = 0, AnchorY = 70, OffsetX = 15, OffsetY = 20 }; state.Settings.DownloadsDirection = "Below";

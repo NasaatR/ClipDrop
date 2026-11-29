@@ -3,33 +3,45 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using ClipDrop.Core;
 
 namespace ClipDrop.Windows.Views;
 
-// Capture the entire rail, not only the small visible thumb. Absolute geometry
-// avoids combining a new Value with a thumb layout from the previous frame.
 public sealed class ScrubSlider : Slider
 {
-    private double _startValue, _grabOffset;
+    public static readonly DependencyProperty PositionProperty = DependencyProperty.Register(nameof(Position), typeof(double), typeof(ScrubSlider), new PropertyMetadata(0d));
+    public static readonly DependencyProperty ScaleExponentProperty = DependencyProperty.Register(nameof(ScaleExponent), typeof(double), typeof(ScrubSlider), new PropertyMetadata(1d, ScaleChanged));
+    public double Position { get => (double)GetValue(PositionProperty); private set => SetValue(PositionProperty, value); }
+    public double ScaleExponent { get => (double)GetValue(ScaleExponentProperty); set => SetValue(ScaleExponentProperty, value); }
+    private double _startValue, _grabOffset, _fineOriginX, _fineOriginPosition;
+    private bool _fine;
     public bool IsScrubbing { get; private set; }
     public event Action? ScrubCompleted;
+    public event Action? ResetRequested;
     public ScrubSlider()
     {
-        Style = (Style)Application.Current.FindResource(typeof(Slider));
+        Style = (Style)Application.Current.FindResource("ScrubSliderStyle");
         IsMoveToPointEnabled = true; IsSnapToTickEnabled = false;
     }
+    protected override void OnValueChanged(double oldValue, double newValue)
+    { base.OnValueChanged(oldValue, newValue); UpdatePosition(); }
+    protected override void OnMinimumChanged(double oldMinimum, double newMinimum)
+    { base.OnMinimumChanged(oldMinimum, newMinimum); UpdatePosition(); }
+    protected override void OnMaximumChanged(double oldMaximum, double newMaximum)
+    { base.OnMaximumChanged(oldMaximum, newMaximum); UpdatePosition(); }
+    private void UpdatePosition() => Position = SliderScale.Position(Value, Minimum, Maximum, ScaleExponent);
+    private static void ScaleChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    { var rail = (ScrubSlider)d; rail.CancelScrub(); rail.UpdatePosition(); }
     protected override void OnPreviewMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         if (!IsEnabled) return;
+        if (e.ClickCount == 2 && ResetRequested is not null) { CancelScrub(); ResetRequested(); e.Handled = true; return; }
         Focus(); ApplyTemplate();
         if (GetTemplateChild("PART_Track") is not Track track) { base.OnPreviewMouseLeftButtonDown(e); return; }
-        _startValue = Value; _grabOffset = 0;
-        var point = e.GetPosition(track);
+        _startValue = Value; _grabOffset = 0; var point = e.GetPosition(track);
         if (track.Thumb is { } thumb)
-        {
-            var left = thumb.TranslatePoint(new Point(), track).X;
-            if (point.X >= left && point.X <= left + thumb.ActualWidth) _grabOffset = point.X - left - thumb.ActualWidth / 2;
-        }
+        { var left = thumb.TranslatePoint(new Point(), track).X; if (point.X >= left && point.X <= left + thumb.ActualWidth) _grabOffset = point.X - left - thumb.ActualWidth / 2; }
+        _fine = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift); _fineOriginX = point.X; _fineOriginPosition = Position;
         if (!CaptureMouse()) return;
         IsScrubbing = true; FromPoint(point, track); e.Handled = true;
     }
@@ -50,20 +62,26 @@ public sealed class ScrubSlider : Slider
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         if (IsScrubbing && e.Key == Key.Escape) { Value = _startValue; Finish(); e.Handled = true; return; }
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && e.Key is Key.Left or Key.Right or Key.Up or Key.Down)
+        { Value = Math.Clamp(Value + (e.Key is Key.Right or Key.Up ? 1 : -1) * SmallChange / 10, Minimum, Maximum); e.Handled = true; return; }
         base.OnPreviewKeyDown(e);
     }
     private void FromPoint(Point point, Track track)
     {
-        var thumb = track.Thumb?.ActualWidth ?? 28;
-        var length = track.ActualWidth - thumb;
+        var thumb = track.Thumb?.ActualWidth ?? 28; var length = track.ActualWidth - thumb;
         if (length <= 0 || Maximum <= Minimum) return;
-        var fraction = Math.Clamp((point.X - thumb / 2 - _grabOffset) / length, 0, 1);
-        if (IsDirectionReversed) fraction = 1 - fraction;
-        SetCurrentValue(ValueProperty, Minimum + fraction * (Maximum - Minimum));
+        var fine = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+        if (fine != _fine)
+        {
+            _fine = fine; _fineOriginX = point.X; _fineOriginPosition = Position;
+            _grabOffset = point.X - thumb / 2 - (IsDirectionReversed ? 1 - Position : Position) * length;
+        }
+        var fraction = _fine ? _fineOriginPosition + (point.X - _fineOriginX) / length * .1 * (IsDirectionReversed ? -1 : 1)
+            : (point.X - thumb / 2 - _grabOffset) / length;
+        if (!_fine && IsDirectionReversed) fraction = 1 - fraction;
+        SetCurrentValue(ValueProperty, SliderScale.Value(fraction, Minimum, Maximum, ScaleExponent));
     }
     private void Finish()
-    {
-        if (!IsScrubbing) return;
-        IsScrubbing = false; if (IsMouseCaptured) ReleaseMouseCapture(); ScrubCompleted?.Invoke();
-    }
+    { if (!IsScrubbing) return; IsScrubbing = false; if (IsMouseCaptured) ReleaseMouseCapture(); ScrubCompleted?.Invoke(); }
+    public void CancelScrub() { IsScrubbing = false; if (IsMouseCaptured) ReleaseMouseCapture(); }
 }

@@ -6,6 +6,8 @@ namespace ClipDrop.Core;
 
 // Payloads belong to Library/Trash. Sets hold references; IsPinned/PinOrder are
 // the active set's projection, retained for the existing dock/transfer contracts.
+public sealed record DockClearUndo(string PanelId, string[] PreviousIds, ClipStack[] PreviousStacks, string[] RemainingIds);
+
 public static class PanelSets
 {
     public const int Maximum = 100;
@@ -59,6 +61,35 @@ public static class PanelSets
         if (panelId == state.ActivePanelId) ApplyActive(state);
         return true;
     }
+    public static DockClearUndo? ClearDock(ShelfState state, string panelId)
+    {
+        var panel = Find(state, panelId);
+        CaptureActive(state);
+        var live = state.Items.Select(item => item.Id).ToHashSet();
+        var visible = panel.ClipIds.Where(live.Contains).ToArray();
+        if (visible.Length == 0) return null;
+
+        var previous = panel.ClipIds.ToArray();
+        var stacks = panel.Stacks.Select(stack => new ClipStack { Id = stack.Id, ClipIds = stack.ClipIds.ToList() }).ToArray();
+        SetMembership(state, panelId, visible, false);
+        return new DockClearUndo(panelId, previous, stacks, panel.ClipIds.ToArray());
+    }
+
+    public static bool RestoreDock(ShelfState state, DockClearUndo undo)
+    {
+        var panel = state.Panels.SingleOrDefault(p => p.Id == undo.PanelId && p.ClosedUtc is null);
+        if (panel is null) return false;
+        CaptureActive(state);
+        if (!panel.ClipIds.SequenceEqual(undo.RemainingIds)) return false;
+        var available = state.Items.Select(item => item.Id).Concat(state.Trash.Select(entry => entry.Item.Id)).ToHashSet();
+        if (!undo.PreviousIds.All(available.Contains)) return false;
+
+        panel.ClipIds = undo.PreviousIds.ToList();
+        panel.Stacks = undo.PreviousStacks.ToList();
+        if (undo.PanelId == state.ActivePanelId) ApplyActive(state);
+        return true;
+    }
+
     public static bool Move(ShelfState state, string panelId, IEnumerable<string> ids, int insertionIndex)
     {
         var panel = Find(state, panelId);

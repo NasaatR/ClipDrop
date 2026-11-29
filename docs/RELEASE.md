@@ -1,8 +1,15 @@
-ClipDrop 1.7 Preview — saved/clipboard History and right-click collect.
+# ClipDrop 3.7 Preview
 
-- Library → History keeps saved and used clips together, including Trash. Search, timestamps, multiple selection, Copy/Paste/drag, To panel, Delete selected history and Clear… confirmation reuse the original clipboard payloads. Clearing History preserves saved Library/Trash/panel clips; unused auto-only records are removed from metadata. No original/exported file is deleted.
-- Left Save captures normally. Right Save adds to the last tile/stack in that panel, inheriting keep-after-use. Repeat to collect. Shift+right-click Save or right-click free space opens options; left dragging and double-click Library remain.
-- Auto-save clipboard is opt-in/off by default in History: one native event listener, 180ms coalescing, bounded busy retries, own-copy suppression and Windows private-format exclusions. Auto captures stay out of All/dock; duplicates update time. No automatic expiry. The existing5,000 active-item limit pauses capture with a message; clear unused history and enable again. Rapid intermediate clipboard changes may be superseded before capture.
-- Schema8 migrates1–7 with immutable original backups. History/pause survive restart; old archive manifests validate against their original schema before read migration. Backup restore execution remains planned.
+Close ClipDrop and run ClipDrop_v3.7_windows-x64_setup.exe over the current
+installation. Clips, panels, settings and custom icon overrides carry forward.
 
-Native1.7.0/display1.7 Preview/tagv1.7. Quit through the tray, then install over the current version. App/data/Chrome identities stay fixed. Historical and recent1.6 upgrade checks remain required. No new dependency, account or network permission. Issued release bytes are preserved.
+Since the previous GitHub release (1.7), ClipDrop adds local ShareX intake, recoverable backup restore, appearance packs, glass icons and Figma transfers.
+
+Under Settings → Icons → Save clipboard, choose Floppy disk or Bookmark. Both
+have blue light behind the glass. Keep after use uses a red-lit pushpin.
+
+To send images, install the separate Send to Figma helper (1.3.1 or later in
+the 1.x series) and open its receiver in the intended Figma Desktop file.
+Select up to 20 images in ClipDrop and use right-click → Send to Figma.
+Sending copies images to the active collection and leaves the local clips and
+clipboard intact. See Settings → Capture → Send to Figma for setup.

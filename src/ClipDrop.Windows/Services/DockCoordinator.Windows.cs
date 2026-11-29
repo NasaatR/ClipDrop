@@ -12,10 +12,11 @@ public sealed partial class DockCoordinator
     public IReadOnlyCollection<DockWindow> IndependentViews => _panelViews.Values;
     private string WindowSignature() => "|" + string.Join(";", _session.State.Panels.Where(p => p.Window is not null).Select(p => {
         var w = p.Window!; var l = w.Layout;
-        return $"{p.Id}:{p.ClosedUtc}:{w.IsOpen}:{w.ClosedUtc}:{l.DisplayId}:{l.Visible}:{l.OffsetX}:{l.OffsetY}";
+        return $"{p.Id}:{p.ClosedUtc}:{w.IsOpen}:{w.ClosedUtc}:{l.DisplayId}:{l.Visible}:{l.OffsetX}:{l.OffsetY}:{l.AnchorX}";
     }));
     public void OpenPanelWindow(string id)
     {
+        _startHidden = false;
         if (Displays.Count == 0) { _session.Notify("No display available"); return; }
         var target = Target()?.Assignment?.Display ?? Displays.FirstOrDefault(d => d.Primary) ?? Displays[0];
         _session.PanelAction(() => PanelSets.OpenWindow(_session.State, id, target.Id), "Panel window opened");
@@ -39,7 +40,7 @@ public sealed partial class DockCoordinator
             if (!_panelViews.TryGetValue(panel.Id, out var view))
             {
                 DockWindow? created = null;
-                created = new DockWindow(_session, () => ShowLibrary(created!), _library.OpenSettings,
+                created = new DockWindow(_session, () => ShowLibrary(created!), () => _library.OpenSettings("Dock"),
                     item => { ShowLibrary(created!); _library.EditItem(item); }, managed: true, panelId: panel.Id);
                 view = created; _panelViews.Add(panel.Id, view);
                 view.CloseWindowRequested = _ => ClosePanelWindow(panel.Id);
@@ -60,8 +61,8 @@ public sealed partial class DockCoordinator
             {
                 assignment.Layout.OffsetX = previous.Layout.OffsetX;
                 assignment.Layout.OffsetY = previous.Layout.OffsetY;
+                assignment.Layout.AnchorX = previous.Layout.AnchorX;
             }
-            if (_startHidden) { assignment.Layout.Visible = false; panel.Window!.Layout.Visible = false; }
             view.Assignment = assignment; view.RefreshDock(); Place(view);
             if (!_startHidden && panel.Window!.Layout.Visible) { if (!view.IsShown) view.ShowDock(); } else if (view.IsVisible) view.HideDock();
             Place(view); ordinal++;

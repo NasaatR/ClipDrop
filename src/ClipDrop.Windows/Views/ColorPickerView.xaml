@@ -1,0 +1,46 @@
+<UserControl x:Class="ClipDrop.Windows.Views.ColorPickerView"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:views="clr-namespace:ClipDrop.Windows.Views"
+
+ FontFamily="Segoe UI" FontSize="12" KeyboardNavigation.TabNavigation="Cycle" PreviewKeyDown="OnKey">
+
+ <StackPanel>
+  <DockPanel Margin="0,0,0,7">
+   <Button DockPanel.Dock="Right" Content="Done" Click="OnDone" MinHeight="26" Padding="7,3" Margin="3,0,0,0"/>
+   <TextBlock x:Name="TitleLabel" Text="Choose color" FontWeight="SemiBold" VerticalAlignment="Center"/>
+  </DockPanel>
+  <views:ColorPlane x:Name="Plane" Height="132" Margin="0,0,0,5"/>
+  <Grid Margin="0,0,0,5">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+   <Button x:Name="PreviousButton" Click="OnPrevious" Margin="0,0,8,0" Padding="0" MinHeight="32"
+     ToolTip="Left: opening color · right: current color. Click to restore the opening color." AutomationProperties.Name="Restore opening color">
+    <StackPanel Orientation="Horizontal">
+     <Border x:Name="OpeningFace" Width="24" Height="30" CornerRadius="5,0,0,5" BorderThickness="1,1,0,1" BorderBrush="{DynamicResource Stroke}"/>
+     <Border x:Name="CurrentFace" Width="24" Height="30" CornerRadius="0,5,5,0" BorderThickness="1" BorderBrush="{DynamicResource Stroke}"/>
+    </StackPanel>
+   </Button>
+   <Grid Grid.Column="1">
+    <TextBox x:Name="HexInput" MaxLength="32" MinHeight="32" Padding="35,5,6,5" VerticalContentAlignment="Center" AutomationProperties.Name="Exact HEX color" ToolTip="HEX or rgb(r,g,b) · Enter to apply" PreviewKeyDown="OnHexKey" LostKeyboardFocus="OnHexLostFocus"/>
+    <TextBlock Text="HEX" Margin="8,0,0,0" FontSize="10" VerticalAlignment="Center" HorizontalAlignment="Left" Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>
+   </Grid>
+   <Button x:Name="CopyButton" Grid.Column="2" Width="32" Height="32" MinHeight="0" Padding="5" Margin="5,0,0,0" Click="OnCopy" ToolTip="Copy HEX color" AutomationProperties.Name="Copy HEX color"><views:AppIcon Kind="Copy" Width="16" Height="16"/></Button>
+   <Button x:Name="ThemeReset" Grid.Column="3" Click="OnAutomatic"/>
+  </Grid>
+  <StackPanel x:Name="Channels" Margin="0,0,0,4"/>
+  <Expander x:Name="ExactValues" Header="RGB channels" Margin="0,3,0,4">
+    <StackPanel x:Name="RgbFields" Orientation="Horizontal" Margin="0,4,0,0" LostKeyboardFocus="OnChannelsLostFocus">
+     <TextBlock Text="R" VerticalAlignment="Center"/><TextBox x:Name="Red" Width="49" MaxLength="3" Padding="5,3" Margin="4,0,8,0" AutomationProperties.Name="Red channel" PreviewKeyDown="OnChannelsKey"/>
+     <TextBlock Text="G" VerticalAlignment="Center"/><TextBox x:Name="Green" Width="49" MaxLength="3" Padding="5,3" Margin="4,0,8,0" AutomationProperties.Name="Green channel" PreviewKeyDown="OnChannelsKey"/>
+     <TextBlock Text="B" VerticalAlignment="Center"/><TextBox x:Name="Blue" Width="49" MaxLength="3" Padding="5,3" Margin="4,0,0,0" AutomationProperties.Name="Blue channel" PreviewKeyDown="OnChannelsKey"/>
+    </StackPanel>
+  </Expander>
+  <StackPanel x:Name="RecentSection" Visibility="Collapsed" Margin="0,4,0,2">
+   <TextBlock Text="Recent" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Muted}"/>
+   <UniformGrid Columns="6" x:Name="RecentSwatches"/>
+  </StackPanel>
+  <TextBlock Text="Palette" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" Margin="0,5,0,2"/>
+  <UniformGrid Columns="12" x:Name="Swatches"/>
+  <TextBlock x:Name="Status" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,5,0,0" Text="" AutomationProperties.LiveSetting="Polite"><TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+ </StackPanel>
+</UserControl>

@@ -22,6 +22,21 @@ public partial class DockWindow : Window
     public Action? OpenDownloadsRequested { get; set; }
     public event Action<DockWindow>? GeometryCommitted;
     public bool IsMoving => _moving;
+    public bool OpensLeft => Strip.OpensLeft;
+    public double SaveCenter => Strip.SaveCenter;
+    public void PlaceDock(DisplayArea display, DockLayout layout)
+    {
+        if (_moving) return;
+        WindowPlacement.PlaceOnDisplay(this, display, layout);
+        if (QuickSave.ActualWidth <= 0) return; // defer the anchor until first real layout
+        var scale = WindowPlacement.Scale(this); var bounds = WindowPlacement.PixelBounds(this);
+        var anchor = layout.AnchorX ?? ((bounds.Left - display.Left) / scale + Strip.SaveCenter);
+        Strip.SetOpensLeft(ClipDockGeometry.OpensLeft(Session.State.Settings.DockDirection, anchor, display.Width / scale));
+        UpdateLayout(); bounds = WindowPlacement.PixelBounds(this);
+        var left = ClipDockGeometry.Left(display.Left, display.Width, bounds.Width, anchor, Strip.SaveCenter, scale);
+        WindowPlacement.MovePixels(this, left, bounds.Top);
+        layout.AnchorX = (left - display.Left) / scale + Strip.SaveCenter;
+    }
     public event Action? MoveCompleted;
     private readonly bool _managed;
     private readonly DockPresence _presence;
@@ -35,6 +50,7 @@ public partial class DockWindow : Window
     private readonly Action _settings;
     private readonly Action<ClipDrop.Core.ShelfItem>? _edit;
     private readonly ThumbnailCache _thumbnails = ThumbnailCache.Shared;
+    private DockTile[]? _renderedTiles;
     private readonly HashSet<string> _knownPins = new();
     private readonly HashSet<string> _arrivingPins = new();
     private readonly ClipSelection _selection = new();
@@ -63,9 +79,10 @@ public partial class DockWindow : Window
             }
         };
         Strip.SaveRequested += OnSave; Strip.LibraryRequested += OnLibrary;
+        Strip.ClearRequested += (_, _) => ClearDock();
         Strip.AppendRequested += (_, _) => Session.AppendClipboard(PanelId);
         Strip.PinRequested += OnUseItem; Strip.PinLoaded += OnPinLoaded; Strip.ImageLoaded += OnThumbnailLoaded;
-        Strip.PinDown += OnItemDown; Strip.PinUp += OnItemUp; Strip.PinMove += OnItemMove; Strip.PinMenu += OnPinMenu;
+        Strip.PinAuxDown += OnPinAuxDown; Strip.PinDown += OnItemDown; Strip.PinUp += OnItemUp; Strip.PinMove += OnItemMove; Strip.PinMenu += OnPinMenu;
         _ = new WindowDrag(this, () => { _feedback.IsOpen = false; _moving = true; UpdatePresence(); }, () => {
             try
             {
@@ -135,16 +152,22 @@ public partial class DockWindow : Window
         var pins = Session.DockTiles(PanelId);
         var available = Assignment is { } a ? a.Display.Width / WindowPlacement.Scale(this) : IsLoaded ? WindowPlacement.WorkArea(this).Width : SystemParameters.WorkArea.Width;
         available = Math.Min(available, Appearance.Bound(settings.DockMaxWidth, 240, 1200, 640));
-        var size = Appearance.Bound(settings.DockButtonSize, 24, 72, 36) + Appearance.Bound(settings.DockSpacing, 0, 24, 4);
-        _selection.Trim(pins.Select(i => i.Key));
+        var size = SurfaceSizing.DockButton(settings) + Appearance.Bound(settings.DockSpacing, 0, 24, 4);
+        var tilesChanged = !ReferenceEquals(_renderedTiles, pins);
+        if (tilesChanged) _selection.Trim(pins.Select(i => i.Key));
         var fixedWidth = 64 + size + (PanelId is not null ? 100 : 0) + (_selection.Ids.Count > 0 ? 125 : _selectMode ? 50 : 0);
         var slots = Math.Max(1, (int)((available - fixedWidth) / size));
         if (pins.Length > slots) slots--;
         var capacity = Math.Max(1, Math.Min(12, slots));
-        _arrivingPins.Clear();
-        foreach (var pin in pins) if (!_knownPins.Contains(pin.Key)) _arrivingPins.Add(pin.Key);
-        _knownPins.Clear(); foreach (var pin in pins) _knownPins.Add(pin.Key);
-        Strip.SetTiles(pins, capacity);
+        if (tilesChanged)
+        {
+            _arrivingPins.Clear();
+            foreach (var pin in pins) if (!_knownPins.Contains(pin.Key)) _arrivingPins.Add(pin.Key);
+            _knownPins.Clear(); foreach (var pin in pins) _knownPins.Add(pin.Key);
+            Strip.SetTiles(pins, capacity);
+            _renderedTiles = pins;
+        }
+        else Strip.SetCapacity(capacity);
         Strip.SetSelection(_selection.Ids, _selectMode);
         UpdatePresence(); ApplySurface(false);
     }
@@ -164,7 +187,14 @@ public partial class DockWindow : Window
         _feedback.Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, MaxWidth = 320 };
         _feedback.IsOpen = false; _feedback.IsOpen = true; _feedbackTimer.Stop(); _feedbackTimer.Start();
     }
-    private void OnSave(object sender, RoutedEventArgs e) => Session.SaveClipboard(true, PanelId);
+    private async void OnSave(object sender, RoutedEventArgs e) => await Session.SaveToDock(PanelId);
+    private void ClearDock()
+    {
+        _selectMode = false;
+        _selection.Clear();
+        Session.ClearDock(PanelId);
+        Refresh();
+    }
     private void OnLibrary(object sender, RoutedEventArgs e) => _library();
     private void UpdateMenu()
     {
@@ -184,6 +214,8 @@ public partial class DockWindow : Window
             _selectMode = !_selectMode; if (!_selectMode) _selection.Clear(); Refresh();
         }, Pins.Items.Count > 0 || _selectMode);
         Add("Save clipboard to Library", "SaveLibrary", () => Session.SaveClipboard(false));
+        Add("Clear this dock", "ClearDock", ClearDock, Pins.Items.Count > 0);
+        if (Session.CanUndoClearDock(PanelId)) Add("Undo clear dock", "UndoClearDock", () => Session.UndoClearDock(PanelId));
         if (Session.State.Trash.Count > 0) Add("Undo removal", "Undo", Session.UndoRemove);
         menu.Items.Add(new Separator());
         Add("Settings", "Settings", _settings);
@@ -201,6 +233,14 @@ public partial class DockWindow : Window
             Refresh(); return;
         }
         if (row.IsStack) OpenStack(row, (Button)sender); else Session.Paste(row.Members);
+    }
+    private void OnPinAuxDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Middle || !Session.State.Settings.MiddleClickDeletes ||
+            sender is not FrameworkElement { DataContext: ItemRow row }) return;
+        e.Handled = true; _origin = null; _dragButton = null; _clickModifiers = ModifierKeys.None;
+        PopupDismiss.CloseAll();
+        Session.Remove(row.Members.ToList());
     }
     private void OnPinMenu(object sender, MouseButtonEventArgs e)
     {

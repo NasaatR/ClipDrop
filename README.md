@@ -7,19 +7,10 @@ switch applications, then drag it out. Made by Nasaat.
 
 ## Download and start
 
-The source on `main` targets **1.7 Preview**. Built Windows installers are
-published in Releases after the required Windows checks pass.
-
-[Windows preview downloads](https://github.com/NasaatR/ClipDrop/releases) · [Version policy](docs/VERSIONING.md)
-
-- `ClipDrop_v<release>_windows-x64_setup.exe`: recommended per-user installer,
-  optional desktop shortcut and start at sign-in; no administrator rights needed.
-- `ClipDrop_v<release>_windows-x64_portable.zip`: extract the entire versioned
-  folder and run `ClipDrop.exe`. Keep the other runtime files alongside it.
-
-Both include .NET. No developer tools or extra runtime installation required.
-These are unsigned previews; Windows may show a publisher/reputation prompt.
-Only download from this repository.
+**3.7 Preview** · [Windows x64 installer](https://github.com/NasaatR/ClipDrop/releases/tag/v3.7).
+Quit ClipDrop from the tray and run the setup over the existing installation.
+.NET is included. No administrator rights or developer tools are required.
+This preview is unsigned.
 
 The compact dock opens first with only **Save** and clips. Click Save to capture the
 clipboard, or drop content onto the dock. Click a clip to request paste into your
@@ -30,7 +21,265 @@ a group; drag its counted control or any selected row. **Paste** / Enter also us
 Transfers copy; originals remain. After a dispatched paste or accepted external drop, unprotected clips move to Trash. Use the corner pin to keep a clip after use. Copy and cancelled/fallback transfers keep clips. **Clear** removes only clips outside all saved panels. **Ctrl+Z** restores removed cards
 from Trash, including after restarting.
 
-## Features in 1.7 Preview
+## New in 3.6 Preview
+
+Choose Floppy disk or Bookmark in Settings → Icons → Save clipboard. Both use
+blue light behind matte glass. Keep after use uses the pushpin silhouette with
+red light. The Save choice travels with appearance packs and personal defaults.
+
+Select up to 20 images in the Dock, Library, History or Downloads, then
+right-click → **Send to Figma**. Set up [Send to Figma 1.3.1+](https://github.com/NasaatR/Send_to_Figma/releases/tag/v1.3.1)
+and open its receiver in the editable Figma Desktop file. The receiver's
+active collection is used. ClipDrop shows queued and confirmed counts and
+keeps the selected clips and originals available.
+
+## New in 3.5 Preview
+
+Save Clipboard uses a blue-lit floppy disk. The Downloads button can use its
+original down arrow or an orange folder with a down arrow. Choose under
+Settings → Downloads → Choose icon. Show in Explorer is a brighter orange folder.
+
+## New in 3.4 Preview
+
+Save Clipboard uses a brighter open tray with blue light. Downloads uses a
+brighter down arrow with orange light. The artwork remains distinct at 16 px.
+The Icons settings page starts with the gallery, keeps its editing controls
+visible and places pack actions below. Compact navigation uses short labels.
+
+## New in 3.3 Preview
+
+All 28 built-in glass icons now use one circular light source behind the
+foreground glass. Save uses electric blue and Downloads uses bright orange.
+A simpler inbox and stacked-tray silhouette keep the two dock actions distinct.
+
+## New in 3.2 Preview
+
+A set of 28 independent frosted-glass icons replaces the standard artwork in
+the dock, Library, Downloads, menus and Settings. Existing custom icons still
+override the bundled ones. Settings → Icons → Use default restores the artwork
+for the selected role. The Windows app and tray use the new Save artwork.
+
+## New in 3.1 Preview
+
+Settings use a persistent sidebar, or a compact section chooser in narrow
+windows. Icons have their own gallery and a sticky Paste image action. Copy or
+paste an icon pack together with its appearance, or save that look as your
+personal default. Full local settings backups still sit under Backups.
+
+## New in 3.0 Preview
+
+Figma Desktop Save waits up to 45 seconds for a fresh PNG, including delayed
+clipboard rendering. It adds the image to the dock that started the capture and
+enables Keep after use. Identical Figma PNGs reuse the same stored asset.
+
+## New in 2.9 Preview
+
+- Middle-click Save to clear the current dock. The clips stay in Library and
+  other panels. The dock menu restores the original order and stacks.
+- With Figma Desktop in front, click Save to copy the current selection as PNG.
+  A failed or empty export leaves the dock alone. Other apps use normal clipboard save.
+- The dock folds into the Save tile with rounded corners and can reverse direction
+  mid-animation. Settings distinguish Save gestures from clip gestures.
+
+## New in 2.8 Preview
+
+**Backups → Settings only → Copy settings** copies preferences for sharing
+defaults. **Copy full backup** copies the full restorable settings file.
+New installations match the Dock and Downloads sizes and show five Downloads
+rows with the updated hover and corner defaults. Settings retained by an
+existing installation can be reset from Appearance.
+
+## New in 2.7 Preview
+
+In **Dock → Panel size**, set **Dock icon corners** for the tile and **Artwork corners** for the image inside it. With independent sizing, Downloads has its own tile radius. **Tray corners** in Dock layout controls the expanded backing.
+
+In **Dock → Shake gesture**, try two quick back-and-forth movements along one line. Lower sensitivity requires longer strokes. **Test gesture** checks the current setting for six seconds without moving Dock. The compact color picker and **Live preview** switch leave more room for editing.
+
+## New in 2.6 Preview
+
+With **Dock → Idle behavior → Collapse when idle** enabled, only the Save tile
+is visible at rest. Turn on **Dock → Panel size → Match Downloads to dock size**
+to match the outer squares. Hover over Save or drag a file onto it to reveal
+the drop area and pinned clips. In Settings, **Collapsed** previews the resting
+sizes even if you keep the real dock expanded.
+
+The color editor puts the saturation/brightness plane first. Click the split
+swatch beside HEX to restore the opening color. Recent holds the last six colors
+chosen this session. The settings group indicator follows scrolling, and
+switching tabs remembers your place while the settings window stays open.
+
+## New in 2.5 Preview
+
+**Settings → Dock → Panel size** puts the Save button and the Downloads button
+in one place. Turn on **Match Downloads to dock size** to resize both with one
+slider. Turning it off restores the last separate Downloads size. Panel centers
+are carried through resizing and clamped when required by the display edge.
+
+Settings has direct group navigation and search for common English and Russian
+terms. Downloads and Dock menus open their corresponding pages. Downloads shows
+only the controls for the selected source. ShareX setup starts the Capture page.
+
+Color rows show the current swatch, HEX and theme/custom state. Click to edit
+with the current and opening colors, a unified palette, exact HEX, HSV and
+optional RGB. Shift with arrows or a slider gives finer steps.
+
+## New in 2.4 Preview
+
+Reset actions use consistent square Lucide icons with named tooltips and keyboard
+access. Exact-value fields accept clicks across their whole visible surface.
+The wider color editor gives low saturation/brightness values more rail travel;
+Shift-drag or Shift-arrow provides fine adjustment. Enter commits typed values.
+
+Downloads → Hover feedback now controls icon/text zoom, response time, inactive
+visibility, label dimming and fade duration. Dock → Idle behavior controls delay
+and fade time. All visual controls join Copy appearance, named presets and reset.
+Legacy presets keep their original scope and preserve newer feedback tweaks.
+
+Dock → Shake to show recognizes accumulated horizontal or vertical strokes,
+without needing the left mouse button by default. Choose the optional drag mode,
+sensitivity, placement near the pointer and fullscreen pause. Three reversals
+reveal the panel; a two-second cooldown prevents repeated triggers. Shake behavior
+is included in settings backups, excluded from safe appearance sharing.
+
+Find settings (Ctrl+F) jumps to actual controls without rebuilding drafts. Narrow
+windows use a single destination picker. Schema12 preserves exact schema11 bytes
+before its first new write. See GitHub Actions for the current native verification.
+
+## New in 2.3 Preview
+
+Settings uses aligned full-width rows and six logical destinations, with icons and
+Library typography in Appearance and displays in Dock. WPF UI numeric fields add
+precise fractional input and scoped Reset; double-click the slider rail/thumb for
+the same reset. Settings reopens on its last destination.
+
+**Custom color** opens separate hue, saturation and brightness rails with exact
+values/units and inherited channel defaults. Palette presets are clearly labelled.
+HEX/RGB stays optional; invalid drafts, current-preview copy and reset/preset races
+are preserved. **Dock → Expand clips → Auto / Left / Right** anchors Save while
+opening left near the screen's right edge. Clip order and transfer behavior remain.
+
+Schema11 keeps an exact immutable schema10 recovery copy. Older backups/settings
+remain readable. Native UI and installer checks run in the Windows workflow.
+
+## New in 2.2 Preview
+
+Settings → Backups → Inspect backup now offers **Restore selected clips**.
+New clips go to Library, ready to pin. Conflicts and current Trash default to
+keeping your version; choose Use backup or Restore from backup explicitly.
+Current settings, appearance, panels and ShareX configuration are preserved.
+Archived Trash and panel definitions are not imported by this selected-clip flow.
+Preparation runs in the background with Cancel. Changed libraries/archives and
+invalid payloads stop the operation. Exact recovery metadata is kept before an
+atomic commit; **Undo restoration** is available until the library changes.
+Original files and original encoded/clipboard bytes are retained. External files
+remain references and need to exist at their original paths to open.
+
+The Windows test suite includes restore UI and locking probes.
+
+## New in 2.1 Preview
+
+- Faster Downloads feedback: a 240ms bounded spring reaches 90% of its response
+  by90ms. Filename and icon use the same reversible motion path, with one matrix
+  clock per target. Neighbor dimming is quicker and adapts to palette contrast.
+  Turning animations off clears text/icon/opacity clocks. Layout/hit targets stay stable.
+- **Appearance → Colors** owns the Dock, Downloads, Library and menu palette.
+  Choosing a shared background/accent/theme links those surfaces. Existing explicit
+  overrides are kept until that edit and are grouped under one optional disclosure.
+- A swatch opens the full themed visual color picker immediately. Quick presets
+  and a square Paste button sit beside it. The popover offers saturation/brightness,
+  hue, opening-color restore, theme reset and optional precise HEX/RGB values.
+  The classic Windows color dialog and permanent HEX fields are removed.
+- Color gestures update locally at a coalesced frame boundary. Copy/export/preset
+  actions flush the current preview; later theme/preset changes cancel older queued
+  color edits. Unfinished exact drafts survive closing/reopening their picker.
+- Graphite now uses near-black **#111111**. Explicit custom colors remain intact.
+- Copy appearance retains token/override values and now includes effective base
+  backgrounds and accents, making continuation/default promotion unambiguous.
+
+The owner confirmed2.0 works on their Windows machine. The new2.1 UI/picker/motion
+has only cross-build/static evidence here; actual Windows interaction remains a
+separate check.
+
+## New in 2.0 Preview
+
+- Downloads uses native Windows file associations and actual EXE/ICO/shortcut
+  icons, loaded on bounded background STA workers. Extension icons are cached
+  across displays; unknown associations get readable extension badges. Image and
+  video thumbnails keep priority.
+- Hover emphasizes the icon and filename; unselected neighboring content dims.
+  Small render transforms preserve hit targets and layout, with reduced-motion
+  feedback. Timestamps follow short names; folder actions reuse the trailing
+  time space on hover. Tooltips are a compact name/metadata summary.
+- **Settings → Appearance → Copy appearance** copies safe structured JSON with version,
+  scope, units, persistence status and verified embedded PNGs. Export appearance
+  is the file alternative. Paths, monitors, capture policy and clips are excluded.
+- **Save preset** now includes Downloads, dock width and motion. **Restore default
+  appearance** resets visual values while retaining clips, presets, connections
+  and positions; **Undo appearance change** restores the previous visual state.
+  Older saved styles retain their original narrower behavior.
+- **Settings → Capture → ShareX → Connect screenshots folder…** receives new saved screenshots
+  recursively, including monthly subfolders. There is a standard/custom-folder
+  hint, a receiver test and compact status. Only images modified after connection
+  are imported; handled file versions remain remembered after clip deletion.
+  The direct Action remains an advanced alternative and shares the same receipt
+  identity. Clipboard representations are still handled independently.
+- Schema 10 preserves exact pre-upgrade bytes from schema 9. Earlier settings-only
+  exports remain readable, with new folder intake disconnected by default.
+
+See [ShareX setup](docs/SHAREX.md).
+Actual Windows installation/UI, native icons and real ShareX still need execution
+on Windows; cross-compilation does not establish those checks.
+
+## New in 1.9 Preview
+
+- Filenames in Downloads, Library and expanded stacks shorten in the middle,
+  preserving the beginning, version suffix and extension. Fitting uses actual font
+  width and Unicode graphemes; original names and files are unchanged.
+- Downloads has clearer 13-DIP names, a narrower timestamp column and a larger
+  stable folder-action target. Wrapped tooltips expose the full name/path/details.
+- Downloads and expanded clip actions can copy exact file names or paths, including
+  multiple selections. Shift+F10 / Menu key opens Downloads actions when focused.
+- Middle-click on an expanded stack member removes just that member using the
+  existing Trash/Undo policy; the quick-deletion preference is respected.
+- The supplied `.exe` is a real self-contained Windows installer, built with NSIS.
+  It retains the per-user app/data paths, original Windows uninstall AppId, startup
+  preference, shortcuts and Chrome-host identity. It migrates an Inno1.x install
+  through its known data-preserving uninstaller after requesting a normal app quit.
+  Saved clips/settings are kept in the existing separate data folder.
+
+## Included from1.8
+
+- **Settings → Backups → Export settings** saves all preferences, saved styles and
+  custom PNG icons in one `.clipdrop-settings.json`, without clips or clipboard
+  payloads. Import validates the complete file and offers Undo import until
+  Settings closes. The JSON includes folder paths and monitor positions; review
+  it before sharing it to request different defaults. Full Create backup already
+  includes all settings and custom icons alongside the library.
+- **Settings → Dock → Displays → Clip panel → Duplicate on every display** keeps linked
+  clip panels on all attached monitors, including newly connected ones. Selected
+  displays remains available; positions and previous exclusions are retained.
+- **Middle-click** removes only the pointed clip; on a dock stack it removes its
+  members to Trash. Undo removal/Trash restores them. In History it follows the
+  existing Remove from History command. Disable in Settings → Dock if needed.
+- **Settings → Capture → ShareX** exposes the opt-in receiver and exact installed path/
+  arguments. Default destination is dock + History; History only is optional.
+  History's source collection selector includes **Screenshots → ShareX**.
+
+ShareX setup: add the displayed ClipDrop executable under Task settings → Actions,
+arguments `--import-sharex "$input"`, Hidden window enabled, output extension empty,
+Delete input disabled, extensions `png,jpg,jpeg,webp,bmp,gif,avif,heif`. Enable Save
+image to file and Perform actions only in intended screenshot workflows; retain
+existing task overrides and put ClipDrop after image processors. Originals remain
+untouched. The receiver exits after durable receipt; the main app persists the
+clip without foreground activation. Pause also blocks closed-app intake.
+
+Windows-native UI/input,
+installer upgrade and real ShareX capture checks are still required. Clipboard
+auto-save may independently retain a second representation of a screenshot;
+ambiguous captures/native formats are deliberately preserved. Pixel-based
+cross-path/re-encoded reconciliation remains a future step.
+
+## Features
 
 **Library → History** keeps saved clips visible after use, including clips now in
 Trash. Search, Ctrl/Shift selection, Delete to remove selected history, drag/copy/
@@ -85,8 +334,8 @@ Restore-plan checks also inventory unique owned assets/bytes without extracting.
   an option to include identical clips. Per-clip restore choices now preview the
   planned adds/replacements/Trash restores; actual restore execution remains next.
 
-- Understandable releases: **1.7 Preview**, then 1.8,…,1.9,2.0. Native package
-  version 1.7.0, display 1.7 Preview, tag v1.7 and assets ClipDrop_v1.7 are derived
+- Understandable releases: **1.9 Preview**, then 2.0. Native package
+  version 1.9.0, display 1.9 Preview, tag v1.9 and assets ClipDrop_v1.9 are derived
   from one authority; old 0.x releases and app/data identity remain intact.
 - Downloads anchors its **icon center**, independently of panel size. Move it near
   the top to open downward, or near the bottom to open upward. Newest files always
@@ -117,7 +366,7 @@ Restore-plan checks also inventory unique owned assets/bytes without extracting.
 - Soft or Spring hover reveal with configurable 100–600 ms duration, subtle rise,
   scale/settle and smooth expansion of the dock surface; disabled/system reduced
   motion remains respected. Window geometry stays stable while revealing.
-- Freely move one clip panel between screens; Settings → Screens independently
+- Freely move one clip panel between screens; Settings → Dock → Displays independently
   chooses clip copies and Downloads copies. Downloads defaults to every display.
 - Stable drag geometry through size changes, deferred display refresh, separate
   saved positions/visibility and one shared Downloads catalog for all copies.
@@ -174,10 +423,10 @@ Restore-plan checks also inventory unique owned assets/bytes without extracting.
 - Original files remain file references, including TXT files; file-copy intent is copy-only.
 - Multi-selection, search, pinning, preview, editable names/groups and persistent Trash with restore/undo after restart.
 - Emoji icons with actual Windows font colors, optional managed PNG replacements per role,
-  shared live dock preview and grouped Settings. Set them in Settings → Icons.
+  shared live dock preview and grouped Settings. Set them in Settings → Appearance → Icons.
 - New pins append at the right; duplicates stay put. Existing button instances are reused,
   with a virtualized horizontal row and wheel scrolling for longer shelves.
-- Linked monitor docks (preview): Settings → Screens enables selected displays,
+- Linked monitor docks (preview): Settings → Dock → Displays enables selected displays,
   shared clips, separate positions/visibility, display map, Show all / Hide all,
   reconnect fallback and singleton Library/Settings.
 - Per-clip context menus in dock/Library, preserving the clicked target and multi-selection.
@@ -302,7 +551,7 @@ offsets without changing file data; reset and display selection include anchors.
 
 Shift+right-click Save, or right-click free dock space → **Downloads**, or use the tray's **Downloads**
 command. One icon appears near the bottom-right of every attached display by
-default. **Settings → Screens → Downloads on every display** turns duplication
+default. **Settings → Dock → Displays → Downloads on every display** turns duplication
 off for one freely movable window. Clip-panel duplication is a separate choice.
 Copies share the catalog but keep separate selection, position and visibility.
 Hover or click the capsule to reveal the recent files; it never latches the list
@@ -323,7 +572,7 @@ files or launching applications.
 
 Default rows are **34 DIP** with a **4-DIP gap**, a 24-DIP preview, filename and
 optional short completion time. A reserved right-side folder action appears on
-hover/focus, so names do not shift. Its emoji can be replaced in Settings → Icons.
+hover/focus, so names do not shift. Its icon can be replaced in Settings → Icons.
 The normal-sized window fits at least ten rows; scroll to older files. Full path,
 size and timestamp are in the tooltip. There is no checkbox column or permanent
 bottom action bar. The list reuses unchanged rows and the shared thumbnail cache.
@@ -354,7 +603,7 @@ pinning. Originals remain in place. Downloads never applies clip-use Trash clean
 The Windows installer includes/registers the native host for the current user;
 portable users use **Connect Chrome**, also after moving the app. The extension
 must be loaded manually. Keep its folder in place and reload it after updating.
-`ClipDrop_<version>_chrome-companion.zip` is also available with each release.
+The Chrome companion files are included in the installed `browser/chrome` folder.
 
 The companion reads Chrome's completed-download list, including downloads made
 before connecting when they remain in Chrome history, across any Save As folder.
@@ -509,9 +758,9 @@ dotnet run --project tests/ClipDrop.Windows.Tests -c Release -- artifacts/qa
 dotnet run --project src/ClipDrop.Windows
 ```
 
-`scripts/package.ps1` also requires Inno Setup 6. Actions runs core/recovery and
+`scripts/package.ps1` uses Python 3 and NSIS 3. Actions runs core/recovery and
 Windows/native clipboard checks, renders dark/light/narrow/open-settings WPF
-views, builds self-contained packages, inspects the ZIP and smoke-tests silent
+views, builds the self-contained installer and smoke-tests silent
 installation/uninstallation before creating a new preview release. Check the
 [actual workflow result](https://github.com/NasaatR/ClipDrop/actions).
 Native tests verify native format bytes through restart, text without file output, persistent Trash, group editing, the live preview, and drag dock backgrounds without activation, exercise attached/detached Library placement and style save/restore, and deliver a physical dock click into a separate Windows editor process.
@@ -523,7 +772,7 @@ the content. The request archives one-use clips into recoverable Trash. OLE clea
 uses the target’s Copy acknowledgement; it does not delete source files. It leaves the clipboard ready for manual Ctrl+V and never restores it
 on a short timer. Ctrl+Alt+L provides a keyboard-accessible Library alternative.
 
-Metadata schema 8 migrates schema-1/2/3/4/5/6/7 libraries and keeps an immutable `shelf.json.schema-<old>-before-v8.bak` before the first write. Old releases refuse newer metadata instead of resetting it.
+Metadata schema 15 migrates older libraries and keeps an immutable `shelf.json.schema-<old>-before-v15.bak` before the first write. Old releases refuse newer metadata instead of resetting it.
 
 Core owns models/persistence; Windows owns WPF and native adapters. Add transfer
 formats in TransferService, not card UI handlers. Do not delete originals or time-delete exported payloads. Accepted transfers archive
@@ -532,7 +781,7 @@ Research and manual acceptance: [foundation notes](docs/FOUNDATION.md).
 Incremental stages and the two-monitor mirror design: [roadmap](docs/ROADMAP.md).
 Monitor mirroring is a preview. Native window checks and simulated topologies pass
 through CI; physical mixed-DPI dual-monitor, sleep/reconnect testing remains open.
-In **Settings → Screens**, choose **One movable panel** to drag the main dock
+In **Settings → Dock → Displays**, choose **One movable panel** to drag the main dock
 freely between displays; the destination and offset are saved on release.
 **Duplicate on selected displays** shows shared clips in separate per-screen
 copies; each copy moves within its screen. Per-screen opt-outs survive changing
@@ -544,7 +793,7 @@ positions without erasing older records. Their live positions survive refresh
 but are not added to the full persistent record list.
 Backup/version UI and an optional Send to Figma image adapter remain planned;
 the latter is not enabled in this release. PNG icons: ≤5 MB, ≤2048 × 2048;
-managed copies render at bounded size. Missing assets fall back to emoji.
+managed copies render at bounded size. A missing custom PNG falls back to the bundled glass icon.
 Video frames/playback depend on installed Windows providers/codecs. No FFmpeg or codec installer is bundled.
 
 MIT · Maintained at <https://github.com/NasaatR/ClipDrop>.

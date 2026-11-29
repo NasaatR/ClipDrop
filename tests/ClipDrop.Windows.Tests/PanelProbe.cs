@@ -43,25 +43,33 @@ internal static class PanelProbe
         var realized = Enumerable.Range(0, dock.Pins.Items.Count).Count(i => dock.Pins.ItemContainerGenerator.ContainerFromIndex(i) is not null);
         check(realized < dock.Pins.Items.Count, "Long pin rows virtualize containers instead of rendering every card");
         session.Remove(extra.ToList()); UiProbe.Pump();
-        var emoji = UiProbe.Find<AppIcon>(dock.QuickSave, i => i.Kind == "Save");
-        check(UiProbe.Find<Image>(emoji, _ => true).Source is DrawingImage || UiProbe.Find<TextBlock>(emoji, t => t.Text == "📥").Visibility == Visibility.Visible, "Dock actions use system emoji by default");
-        var colorEmoji = UiProbe.Find<Image>(emoji, _ => true).Source as DrawingImage;
-        check(colorEmoji?.Drawing is DrawingGroup { Children.Count: > 1 }, "Installed Windows emoji renders its actual colored font layers");
+        var saveIcon = UiProbe.Find<AppIcon>(dock.QuickSave, icon => icon.Kind == "Save");
+        var image = UiProbe.Find<Image>(saveIcon, _ => true);
+        var builtIn = image.Source;
+        check(builtIn is BitmapSource { IsFrozen: true, PixelWidth: 128 },
+            "Dock actions load frozen glass icons from embedded resources");
+        var roleImages = AppIcon.Roles.Select(role => Application.Current.Resources["IconImage." + role.Key]).ToArray();
+        check(roleImages.All(source => source is BitmapSource { IsFrozen: true }) &&
+            roleImages.Distinct().Count() == AppIcon.Roles.Count, "Every icon role loads its own bundled glass image");
+        session.State.Settings.FontSize += 1;
+        session.ChangeSettings();
+        check(ReferenceEquals(image.Source, builtIn), "An unrelated setting keeps the same cached icon source");
+        session.State.Settings.FontSize -= 1;
         var png = Path.Combine(root, "custom-icon.png");
         var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(2, 2, 96, 96, PixelFormats.Bgra32, null,
             new byte[] { 255, 0, 0, 255, 0, 0, 255, 255, 0, 255, 0, 255, 255, 255, 255, 0 }, 8)));
         using (var file = File.Create(png)) encoder.Save(file);
         var hash = IconAssets.Import(png); File.Delete(png); session.State.Settings.PngIcons["Save"] = hash; session.Change(); UiProbe.Pump();
-        check(UiProbe.Find<Image>(emoji, _ => true).Source is BitmapSource { IsFrozen: true } && UiProbe.Find<TextBlock>(emoji, _ => true).Visibility == Visibility.Collapsed,
-            "A managed custom PNG replaces emoji without depending on its original file");
+        check(image.Source is BitmapSource { IsFrozen: true } && !ReferenceEquals(image.Source, builtIn),
+            "A managed custom PNG overrides glass artwork without depending on its original file");
         session.TrySave(); check(new StateStore(root).Load().Settings.PngIcons["Save"] == hash, "Custom PNG choice survives storage roundtrip");
         session.State.Settings.PngIcons["Save"] = new string('F', 64); session.Change(); UiProbe.Pump();
-        check(UiProbe.Find<Image>(emoji, _ => true).Source is DrawingImage || UiProbe.Find<TextBlock>(emoji, _ => true).Visibility == Visibility.Visible, "Missing custom PNG falls back to the emoji");
+        check(ReferenceEquals(image.Source, builtIn), "Missing custom PNG falls back to the bundled glass image");
         session.State.Settings.PngIcons.Clear(); session.Change();
         var invalid = Path.Combine(root, "invalid.png"); File.WriteAllText(invalid, "not a png");
         var rejected = false; try { IconAssets.Import(invalid); } catch (Exception ex) when (ex is FileFormatException or NotSupportedException or InvalidDataException) { rejected = true; }
         check(rejected && IconAssets.Get("../../escape") is null, "Invalid PNG and managed icon path traversal are rejected");
-        render((FrameworkElement)dock.Content, Path.Combine(output, "dock-emoji.png"));
+        render((FrameworkElement)dock.Content, Path.Combine(output, "dock-glass.png"));
         dock.Hide(); library.Hide();
         var area = WindowPlacement.WorkArea(dock); var scale = WindowPlacement.Scale(dock);
         // Real HWNDs on one runner display, with two logical test assignments.

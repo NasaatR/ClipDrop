@@ -24,7 +24,7 @@ internal static class DownloadsAnchorProbe
         }
         var files = Enumerable.Range(0, 24).Select(i => FileAt($"Reference-{i:D2}.txt", now.AddMinutes(-30).AddSeconds(i))).ToArray();
         var store = new StateStore(Path.Combine(root, "anchored-session")); var state = store.Load();
-        state.Settings.DownloadsFolder = folder; state.Settings.DownloadsSource = "Folder"; state.Settings.AnimationsEnabled = false;
+        state.Settings.DownloadsFolder = folder; state.Settings.DownloadsSource = "Folder"; state.Settings.MatchDownloadsDockSize = false; state.Settings.AnimationsEnabled = false;
         using var session = new ShelfSession(store, state); var library = new MainWindow(session);
         using var coordinator = new DockCoordinator(session, library);
         try
@@ -32,6 +32,45 @@ internal static class DownloadsAnchorProbe
             coordinator.OpenDownloads(); var stack = coordinator.DownloadsView!;
             check(UiProbe.Until(() => stack.DownloadList.Items.Count == 24, 6000), "Anchored Downloads receives a catalog large enough to scroll");
             UiProbe.Hover(stack.StackButton); var center = stack.CapsuleCenterPixels();
+            state.Settings.DockButtonSize = 56;
+            state.Settings.MatchDownloadsDockSize = true;
+            session.ChangeSettings(); UiProbe.Pump();
+            check(stack.StackButton.ActualWidth == 56 && coordinator.Views.First().QuickSave.Width == 56 &&
+                (stack.CapsuleCenterPixels() - center).Length <= 1.5 && state.Settings.DownloadsIconSize == 44,
+                "The real dock Save and Downloads buttons match while the floating capsule center and separate size survive");
+            var dock = coordinator.Views.First();
+            var strip = (DockStrip)dock.FindName("Strip");
+            state.Settings.DockTileRadius = 36;
+            state.Settings.IconArtworkRadius = 5;
+            foreach (var side in new[] { "Left", "Right" })
+            foreach (var size in new[] { 24, 56, 72 })
+            {
+                state.Settings.DockSpacing = 24;
+                state.Settings.DockDirection = side;
+                state.Settings.DockButtonSize = size;
+                session.ChangeSettings();
+                UiProbe.Pump();
+                strip.SetCompact(true); UiProbe.Pump();
+                var dockFace = (Border)dock.QuickSave.Template.FindName("Face", dock.QuickSave);
+                var downloadsFace = (Border)stack.StackButton.Template.FindName("IconSurface", stack.StackButton);
+                check(dockFace.CornerRadius.TopLeft == size / 2d && downloadsFace.CornerRadius == dockFace.CornerRadius &&
+                    UiProbe.Find<AppIcon>(dock.QuickSave, e => e.Kind == "Save").Clip is RectangleGeometry { RadiusX: 5 } &&
+                    UiProbe.Find<AppIcon>(stack.StackButton, e => e.Kind == "Downloads").Clip is RectangleGeometry { RadiusY: 5 },
+                    "Both live tile templates and both artwork masks independently follow the configured radii");
+                var painted = CompactProbe.PaintedBounds(strip);
+                check(Math.Abs(painted.Width - stack.StackButton.ActualWidth) <= 1 &&
+                    Math.Abs(painted.Height - stack.StackButton.ActualHeight) <= 1 &&
+                    Math.Abs(painted.X + painted.Width / 2d - strip.SaveCenter) <= 1 &&
+                    (stack.CapsuleCenterPixels() - center).Length <= 1.5,
+                    $"Full compact Dock paint matches Downloads at {size} DIP, opening {side}, with maximum slot spacing");
+                strip.SetCompact(false); UiProbe.Pump();
+                check(CompactProbe.PaintedBounds(strip).Width > painted.Width && strip.FindName("Details") is FrameworkElement { IsVisible: true },
+                    "Expansion restores the drop surface and clips beyond the launcher");
+            }
+            state.Settings.MatchDownloadsDockSize = false;
+            session.ChangeSettings(); UiProbe.Pump();
+            check(stack.StackButton.ActualWidth == 44 && (stack.CapsuleCenterPixels() - center).Length <= 1.5,
+                "Unlinking returns the real Downloads button to its previous configuration in place");
             state.Settings.DownloadsWidth = 420; state.Settings.DownloadsRows = 14; state.Settings.DownloadsRowHeight = 40; state.Settings.DownloadsRowSpacing = 6; session.ChangeSettings(); UiProbe.Pump();
             check((stack.CapsuleCenterPixels() - center).Length <= 1.5,
                 "Changing panel width, row limit, density and spacing does not move the physical Downloads icon");
@@ -75,10 +114,10 @@ internal static class DownloadsAnchorProbe
             var graphic = UiProbe.Find<FrameworkElement>(row, e => e.Name == "PreviewGraphic");
             if (Motion.Allowed)
             {
-                check(graphic.RenderTransform.Value.M11 is >= 1 and <= 1.12,
+                check(graphic.RenderTransform.Value.M11 is >= 1 and <= 1.25,
                     "Row hover uses render transforms without depending on whether a short animation has already settled");
-                UiProbe.Pump(350);
-                check(graphic.RenderTransform.Value.M11 == 1.12 && (stack.CapsuleCenterPixels() - center).Length <= 1.5,
+                UiProbe.Pump(700);
+                check(graphic.RenderTransform.Value.M11 == 1.25 && (stack.CapsuleCenterPixels() - center).Length <= 1.5,
                     "Hover settles at a bounded lift/scale while the capsule stays fixed");
             }
             state.Settings.AnimationsEnabled = false; session.ChangeSettings(); UiProbe.Pump();
@@ -89,7 +128,7 @@ internal static class DownloadsAnchorProbe
             var screenEditor = new Window { Content = screens, Width = 540, Height = 480, ShowInTaskbar = false };
             try
             {
-                screenEditor.Show(); UiProbe.Pump(); UiProbe.Click(UiProbe.Find<Button>(screens, b => b.Content as string == "Reset positions"));
+                screenEditor.Show(); UiProbe.Pump(); UiProbe.Click(UiProbe.Find<Button>(screens, b => System.Windows.Automation.AutomationProperties.GetName(b) == "Reset positions"));
                 check((stack.CapsuleCenterPixels() - top).Length > 50 && state.Settings.DownloadsLayout.AnchorY is not null,
                     "Reset positions discards capsule anchors as well as legacy window offsets");
             }

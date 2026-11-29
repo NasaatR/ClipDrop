@@ -30,17 +30,26 @@ internal static class MultiMonitorProbe
         // This reproduces retarget/clamp behavior with real HWNDs and input, not hardware DPI.
         var a = new DisplayArea("move-a", "Left screen", area.Left * scale, area.Top * scale, area.Width * scale / 2, area.Height * scale, true);
         var b = a with { Id = "move-b", Label = "Right screen", Left = a.Left + a.Width, Primary = false };
-        var source = new Displays { Current = new[] { a, b } };
+        var source = new Displays();
         var store = new StateStore(Path.Combine(root, "multi-monitor")); var state = store.Load();
         state.Settings.HomeDisplayId = a.Id; state.Settings.CollapseWhenIdle = false;
         state.Settings.AnimationsEnabled = false; state.Settings.IdleDockOpacity = 100;
         using var session = new ShelfSession(store, state);
         var library = new MainWindow(session);
         session.Add(new[] { ShelfItem.FromText("Shared multi-monitor clip") });
-        using var coordinator = new DockCoordinator(session, library, displays: source);
+        using var coordinator = new DockCoordinator(session, library, startHidden: true, displays: source);
         try
         {
+            coordinator.ShowTarget();
+            source.Current = new[] { a, b };
+            check(UiProbe.Until(() => coordinator.Views.Any(view => view.IsShown), 2500),
+                "An explicit show issued before displays are ready eventually opens the dock");
             var dock = coordinator.Views.Single(); UiProbe.Pump();
+            state.Settings.DockSpacing = 0; session.ChangeSettings(); UiProbe.Pump();
+            var pin = UiProbe.Find<Button>(dock.Pins, b => b.Name == "ClipButton");
+            var saveEdge = dock.QuickSave.PointToScreen(new Point(dock.QuickSave.ActualWidth, 0)).X;
+            check(Math.Abs(pin.PointToScreen(new Point()).X - saveEdge) <= 1,
+                "With zero spacing the first pin touches Save in native layout");
             var free = UiProbe.Find<Border>(dock, border => border.Name == "Body");
             var start = free.PointToScreen(new Point(5, 5));
             // UiProbe.DragTo uses the element center: this tiny transparent background
@@ -181,13 +190,14 @@ internal static class MultiMonitorProbe
             var screens = UiProbe.Find<MonitorSettings>(settingsWindow, _ => true); screens.BringIntoView(); UiProbe.Pump();
             var mode = UiProbe.Find<ComboBox>(screens, c => System.Windows.Automation.AutomationProperties.GetName(c) == "Clip panel mode");
             mode.SelectedIndex = 1; UiProbe.Pump();
-            check(coordinator.Views.Count == 2 && state.Settings.MirrorDocks, "The real Screens mode picker enables clip copies immediately");
+            check(coordinator.Views.Count == 2 && state.Settings.MirrorDocks && state.Settings.AllDockDisplays, "The real Screens mode picker enables clip copies on every display immediately");
             var nonHome = state.Settings.Docks.Single(l => l.DisplayId != state.Settings.HomeDisplayId);
             nonHome.Enabled = false; session.Change();
+            check(coordinator.Views.Count == 2, "Every-display mode keeps a copy on a previously excluded screen");
             mode = UiProbe.Find<ComboBox>(screens, c => System.Windows.Automation.AutomationProperties.GetName(c) == "Clip panel mode");
             mode.SelectedIndex = 0; UiProbe.Pump();
             mode = UiProbe.Find<ComboBox>(screens, c => System.Windows.Automation.AutomationProperties.GetName(c) == "Clip panel mode");
-            mode.SelectedIndex = 1; UiProbe.Pump();
+            mode.SelectedIndex = 2; UiProbe.Pump();
             check(!nonHome.Enabled && coordinator.Views.Count == 1, "Switching clip modes preserves a previously excluded screen");
             nonHome.Enabled = true; session.Change(); coordinator.RefreshDisplays(); UiProbe.Pump();
             var mirrorDownloads = UiProbe.Find<CheckBox>(screens, c => System.Windows.Automation.AutomationProperties.GetName(c) == "Duplicate Downloads on every display");

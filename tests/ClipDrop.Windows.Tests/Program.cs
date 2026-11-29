@@ -33,6 +33,46 @@ internal static class Program
             var app = new ComponentApp { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/ClipDrop;component/Theme.xaml", UriKind.Relative) });
             app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/ClipDrop;component/Icons.xaml", UriKind.Relative) });
+            if (args.Contains("--interaction24-only"))
+            {
+                try { Interaction24Probe.Run(root, output, Check); }
+                finally { app.Shutdown(); }
+                Console.WriteLine($"{_passed} focused interaction2.4 checks passed."); return 0;
+            }
+            if (args.Contains("--settings23-only"))
+            {
+                try { Settings23Probe.Run(root, output, Check); }
+                finally { app.Shutdown(); }
+                Console.WriteLine($"{_passed} focused settings/dock checks passed."); return 0;
+            }
+            if (args.Contains("--restore-only"))
+            {
+                try { RestoreProbe.Run(root, output, Check); }
+                finally { app.Shutdown(); }
+                Console.WriteLine($"{_passed} focused restoration checks passed."); return 0;
+            }
+            if (args.Contains("--colors-only"))
+            {
+                var colorStore = new StateStore(root); using var colorSession = new ShelfSession(colorStore, colorStore.Load());
+                var colorLibrary = new MainWindow(colorSession); colorLibrary.Show();
+                try { ColorSettingsProbe.Run(colorLibrary, output, Check); }
+                finally { colorLibrary.Hide(); app.Shutdown(); }
+                Console.WriteLine($"{_passed} focused color checks passed."); return 0;
+            }
+            if (args.Contains("--iteration20-only"))
+            {
+                try { Iteration20Probe.Run(root, output, Check); }
+                finally { app.Shutdown(); }
+                Console.WriteLine($"{_passed} iteration 2.0 native checks passed."); return 0;
+            }
+            if (args.Contains("--preferences-only"))
+            {
+                var focusStore = new StateStore(Path.Combine(root, "focus")); using var focusSession = new ShelfSession(focusStore, focusStore.Load());
+                var focusLibrary = new MainWindow(focusSession); var focusDock = new DockWindow(focusSession, focusLibrary.ShowShelf, focusLibrary.OpenSettings); focusDock.ShowDock();
+                try { PreferencesIntakeProbe.Run(focusLibrary, focusDock, root, output, Check, (element, path) => RenderElement(element, path)); }
+                finally { focusDock.DisposeView(); focusLibrary.Hide(); app.Shutdown(); }
+                Console.WriteLine($"{_passed} focused preference/intake checks passed."); return 0;
+            }
             if (args.Contains("--downloads-only"))
             {
                 var focusedStore = new StateStore(root); using var focusedSession = new ShelfSession(focusedStore, focusedStore.Load());
@@ -42,6 +82,11 @@ internal static class Program
                 finally { focusedDock.DisposeView(); focusedLibrary.Hide(); app.Shutdown(); }
                 Console.WriteLine($"{_passed} focused Downloads/backup checks passed. UI captures: {output}"); return 0;
             }
+            FileNameProbe.Run(output, Check);
+            Iteration20Probe.Run(root, output, Check);
+            RestoreProbe.Run(root, output, Check);
+            Settings23Probe.Run(root, output, Check);
+            Interaction24Probe.Run(root, output, Check);
             StabilityProbe.Run(root, output, Check, (element, path) => RenderElement(element, path));
             var assets = new AssetStore(Path.Combine(root, "assets"));
             var transfers = new TransferService(assets);
@@ -126,6 +171,7 @@ internal static class Program
             settings.Close();
             ColorSettingsProbe.Run(window, output, Check);
             HistoryProbe.Run(window, dock, root, output, Check);
+            PreferencesIntakeProbe.Run(window, dock, root, output, Check, (element, path) => RenderElement(element, path));
             PanelProbe.Run(window, dock, root, output, Check, (element, path) => RenderElement(element, path));
             MultiMonitorProbe.Run(window, dock, root, output, Check);
             InteractionProbe.Run(window, dock, root, output, Check);

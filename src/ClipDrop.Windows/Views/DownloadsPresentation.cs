@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using ClipDrop.Core;
+using ClipDrop.Windows.Services;
 
 namespace ClipDrop.Windows.Views;
 
@@ -15,10 +16,15 @@ public static class DownloadsPresentation
         Set("DownloadsRowMargin", new Thickness(0, 0, 0, size.RowSpacing));
         Set("DownloadsIconSize", size.IconSize);
         Set("DownloadsCapsuleHeight", new GridLength(size.CapsuleHeight));
-        Set("DownloadsPreviewSize", Math.Min(30, size.RowHeight - 10));
-        Set("DownloadsPreviewSlot", new GridLength(Math.Min(30, size.RowHeight - 10) + 7));
-        Set("DownloadsActionSize", Math.Clamp(size.RowHeight - 8, 20, 28));
-        Set("DownloadsGlyphSize", Math.Round(size.IconSize * .52));
+        var zoom = Motion.Allowed ? 1 + Motion.IconScale : 1;
+        var icon = Math.Min(30, (size.RowHeight - 8) / zoom);
+        Set("DownloadsPreviewSize", icon);
+        Set("DownloadsPreviewSlot", new GridLength(Math.Ceiling(icon * zoom) + 7));
+        Set("DownloadsActionSize", Math.Clamp(size.RowHeight - 6, 22, 30));
+        Set("DownloadsNameFontSize", 13d);
+        Set("DownloadsGlyphSize", SurfaceSizing.PanelGlyph(size.IconSize));
+        Set("ArtworkCorners", settings.IconArtworkRadius);
+        Set("DownloadsCapsuleRadius", new CornerRadius(SurfaceSizing.DownloadsCorner(settings)));
         Set("DownloadsTimeVisibility", settings.DownloadsShowTime ? Visibility.Visible : Visibility.Collapsed);
         Set("DownloadsFolderTooltip", settings.DownloadsRevealMode == "WindowsExplorer" ? "Show in Windows Explorer · select file" : "Show in Explorer · uses your default file manager");
         Set("DownloadsAlwaysShowFolder", settings.DownloadsAlwaysShowFolder);

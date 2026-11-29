@@ -16,22 +16,32 @@ public sealed partial class DockCoordinator : IDisposable
     private readonly Dictionary<string, DockWindow> _views = new(StringComparer.OrdinalIgnoreCase);
     private readonly DispatcherTimer _displayChange = new() { Interval = TimeSpan.FromMilliseconds(450) };
     private bool _sync, _disposed, _startHidden;
+    private int _revealRetries;
     private bool _reconcilePending, _reloadPending;
     private readonly HashSet<DockWindow> _placementQueued = new();
     private string _layoutSignature = "";
-    private string LayoutSignature() => _session.State.Settings.HomeDisplayId + "|" + _session.State.Settings.MirrorDocks + "|" + string.Join(";", _session.State.Settings.Docks.Select(d => $"{d.DisplayId}:{d.Enabled}:{d.Visible}:{d.OffsetX}:{d.OffsetY}")) + WindowSignature() + DownloadsSignature();
+    private string LayoutSignature() => _session.State.Settings.DockDirection + "|" + _session.State.Settings.HomeDisplayId + "|" + _session.State.Settings.MirrorDocks + "|" + _session.State.Settings.AllDockDisplays + "|" + string.Join(";", _session.State.Settings.Docks.Select(d => $"{d.DisplayId}:{d.Enabled}:{d.Visible}:{d.OffsetX}:{d.OffsetY}:{d.AnchorX}")) + WindowSignature() + DownloadsSignature();
     public IReadOnlyCollection<DockWindow> Views => _views.Values.Concat(_panelViews.Values).ToArray();
     public IReadOnlyList<DisplayArea> Displays { get; private set; } = Array.Empty<DisplayArea>();
     public event Action? DisplaysChanged;
     public DockCoordinator(ShelfSession session, MainWindow library, bool startHidden = false, IDisplaySource? displays = null)
     {
         _session = session; _library = library; _displays = displays ?? new DisplayService(); _startHidden = startHidden;
-        _displayChange.Tick += (_, _) => { _displayChange.Stop(); Reconcile(); DisplaysChanged?.Invoke(); };
+        _displayChange.Tick += (_, _) => {
+            _displayChange.Stop();
+            Reconcile();
+            if (_revealRetries > 0)
+            {
+                if (Target() is { } view) RevealTarget(view);
+                else if (--_revealRetries > 0) _displayChange.Start();
+            }
+            DisplaysChanged?.Invoke();
+        };
         SystemEvents.DisplaySettingsChanged += OnDisplayChange;
         SystemEvents.PowerModeChanged += OnPowerChange;
         _session.Changed += OnSessionChange;
         _library.Docks = this;
-        Reconcile(); _startHidden = false;
+        Reconcile();
     }
     private void OnSessionChange() { if (_layoutSignature != LayoutSignature()) Reconcile(false); }
     private void OnDisplayChange(object? sender, EventArgs e) => ScheduleDisplayChange();
@@ -74,7 +84,7 @@ public sealed partial class DockCoordinator : IDisposable
                 if (!_views.TryGetValue(assignment.Display.Id, out var view))
                 {
                     DockWindow? created = null;
-                    created = new DockWindow(_session, () => ShowLibrary(created!), _library.OpenSettings, item => { ShowLibrary(created!); _library.EditItem(item); }, managed: true);
+                    created = new DockWindow(_session, () => ShowLibrary(created!), () => _library.OpenSettings("Dock"), item => { ShowLibrary(created!); _library.EditItem(item); }, managed: true);
                     view = created; _views.Add(assignment.Display.Id, view);
                     view.OpenPanelsRequested = clips => { _library.AttachDock(created!); _session.ShowPanels(clips); };
                     view.OpenDownloadsRequested = OpenDownloads;
@@ -92,8 +102,7 @@ public sealed partial class DockCoordinator : IDisposable
                     }
                 }
                 if (assignment.Temporary && view.Assignment is { Temporary: true } previous)
-                { assignment.Layout.OffsetX = previous.Layout.OffsetX; assignment.Layout.OffsetY = previous.Layout.OffsetY; assignment.Layout.Visible = previous.Layout.Visible; }
-                if (_startHidden) assignment.Layout.Visible = false;
+                { assignment.Layout.OffsetX = previous.Layout.OffsetX; assignment.Layout.OffsetY = previous.Layout.OffsetY; assignment.Layout.AnchorX = previous.Layout.AnchorX; assignment.Layout.Visible = previous.Layout.Visible; }
                 view.Assignment = assignment;
                 view.RefreshDock(); Place(view);
                 var show = !_startHidden && (assignment.Layout.Visible || assignment.Temporary && oldVisible);
@@ -102,7 +111,7 @@ public sealed partial class DockCoordinator : IDisposable
             }
             ReconcileWindows();
             ReconcileDownloads();
-            if (initial || _startHidden || settings.Docks.Count != previousRecords) _session.Change(false);
+            if (initial || settings.Docks.Count != previousRecords) _session.Change(false);
         }
         finally { _layoutSignature = LayoutSignature(); _sync = false; }
     }
@@ -127,10 +136,9 @@ public sealed partial class DockCoordinator : IDisposable
         if (view.IsMoving) return;
         if (view.Assignment is { } assignment)
         {
-            WindowPlacement.PlaceOnDisplay(view, assignment.Display, assignment.Layout);
-            // Center only the first placement. Appending clips grows rightward
-            // from this stable anchor instead of re-centering the entire dock.
-            if (view.IsVisible && (assignment.Layout.OffsetX is null || assignment.Layout.OffsetY is null))
+            var initialize = assignment.Layout.AnchorX is null;
+            view.PlaceDock(assignment.Display, assignment.Layout);
+            if (view.IsVisible && (initialize || assignment.Layout.OffsetX is null || assignment.Layout.OffsetY is null))
             { CaptureGeometry(view); _session.Change(false); }
         }
     }
@@ -140,13 +148,16 @@ public sealed partial class DockCoordinator : IDisposable
         var rect = WindowPlacement.PixelBounds(view); var scale = WindowPlacement.Scale(view);
         assignment.Layout.OffsetX = (rect.Left - assignment.Display.Left) / scale;
         assignment.Layout.OffsetY = (rect.Top - assignment.Display.Top) / scale;
+        if (view.QuickSave.ActualWidth > 0) assignment.Layout.AnchorX = (rect.Left - assignment.Display.Left) / scale + view.SaveCenter;
     }
     private void SaveGeometry(DockWindow view)
     {
         if (_sync || _disposed) return;
         if (view.PanelId is not null) RetargetWindowAfterMove(view);
         else RetargetMainAfterMove(view);
+        CaptureGeometry(view);
         view.RefreshDock(); view.UpdateLayout();
+        if (view.Assignment is { } placed) view.PlaceDock(placed.Display, placed.Layout);
         if (view.Assignment is { } assignment) WindowPlacement.ClampTo(view, assignment.Display);
         CaptureGeometry(view); _layoutSignature = LayoutSignature(); _session.Change(false);
         RecordMove(view, view.PanelId is null ? "Clip panel" : "Saved panel");
@@ -196,13 +207,65 @@ public sealed partial class DockCoordinator : IDisposable
         var id = _displays.TargetDisplay(target?.Window ?? IntPtr.Zero);
         return _views.GetValueOrDefault(id ?? "") ?? _views.Values.FirstOrDefault();
     }
-    public void ToggleTarget() => Target()?.Toggle();
-    public void ShowTarget() => Target()?.ShowDock();
+    public void ToggleTarget()
+    {
+        if (Target() is { IsShown: true } visible) visible.HideDock();
+        else ShowTarget();
+    }
+
+    public void ShowTarget()
+    {
+        if (_disposed) return;
+        if (Target() is { } view) { RevealTarget(view); return; }
+        // Windows can report no usable displays until the desktop is ready at sign-in.
+        _revealRetries = 8;
+        if (!_displayChange.IsEnabled) _displayChange.Start();
+    }
+
+    private void RevealTarget(DockWindow view)
+    {
+        _revealRetries = 0;
+        _startHidden = false;
+        view.ShowDock();
+        Place(view);
+    }
+    public void ShowForShake()
+    {
+        if (_disposed) return;
+        var view = Target();
+        if (WindowPlacement.TryCursorPoint(out var cursor))
+        {
+            var display = DockPlanning.DisplayForBounds(Displays, "", cursor.X, cursor.Y, 1, 1);
+            if (display is not null)
+            {
+                view = _views.GetValueOrDefault(display.Id) ?? view;
+                if (view is not null && !view.IsMoving && _session.State.Settings.ShakeNearPointer &&
+                    (!_session.State.Settings.MirrorDocks || _views.ContainsKey(display.Id)))
+                {
+                    _startHidden = false;
+                    view.ShowDock();
+                    // Move to the target display first, then use its actual DPI.
+                    WindowPlacement.PlaceOnDisplay(view, display, new DockLayout());
+                    var scale = WindowPlacement.Scale(view);
+                    view.PlaceDock(display, new DockLayout { AnchorX = (cursor.X - display.Left) / scale, OffsetY = (cursor.Y - display.Top) / scale + 18 });
+                    SaveGeometry(view);
+                    return;
+                }
+            }
+        }
+        if (view is not null) RevealTarget(view);
+        else ShowTarget();
+    }
     public void ShowLibrary() { var view = Target(); if (view is not null) ShowLibrary(view); else _library.ShowShelf(); }
     public void ShowLibrary(DockWindow view) { _library.AttachDock(view); _library.ShowShelf(); }
     public void ToggleAll() { if (Views.Any(v => v.IsShown) || DownloadsViews.Any(v => v.IsVisible)) HideAll(); else ShowAll(); }
-    public void ShowAll() => SetAllVisibility(true);
-    public void HideAll() => SetAllVisibility(false);
+    public void ShowAll()
+    {
+        _startHidden = false;
+        SetAllVisibility(true);
+        if (_views.Count == 0) ShowTarget();
+    }
+    public void HideAll() { _revealRetries = 0; SetAllVisibility(false); }
     private void SetAllVisibility(bool visible)
     {
         // Preserve global intent for disconnected displays as well as live views.

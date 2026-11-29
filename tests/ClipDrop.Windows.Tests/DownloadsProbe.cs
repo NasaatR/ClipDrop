@@ -52,8 +52,8 @@ internal static class DownloadsProbe
             coordinator.OpenDownloads(); var stack = coordinator.DownloadsView!;
             check(UiProbe.Until(() => stack.DownloadList.Items.Count == 2, 6000), "Downloads opens with ready files and omits the browser partial file");
             UiProbe.Hover(stack.StackButton);
-            check(!HasSelector(stack.DownloadList) && Row(stack, a).ActualHeight == 34,
-                "Downloads uses compact 34-DIP rows without a checkbox column");
+            check(!HasSelector(stack.DownloadList) && Row(stack, a).ActualHeight == 45,
+                "Downloads uses compact 45-DIP rows without a checkbox column");
             check(state.Items.Count == 0 && state.Trash.Count == 0, "Scanning downloads does not import or archive Library clips");
             using (var writing = new FileStream(b, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
                 check(!RecentDownloads.Scan(folder, now: DateTimeOffset.UtcNow.AddSeconds(5)).Files.Any(f => f.Path == b),
@@ -104,7 +104,7 @@ internal static class DownloadsProbe
                 for (var i = 0; i < 18; i++) File.WriteAllText(Path.Combine(folder, $"Reference-{i:D2}.txt"), "ready");
                 check(UiProbe.Until(() => stack.DownloadList.Items.Count == 20, 6000), "A larger recent-download catalog updates without rebuilding unchanged rows");
                 UiProbe.Hover(stack.StackButton); stack.UpdateLayout();
-                check(stack.DownloadList.ActualHeight >= 340 && !HasSelector(stack.DownloadList), "The normal Downloads window fits at least ten compact rows without scrolling");
+                check(Math.Abs(stack.DownloadList.ActualHeight - 225) <= 1 && !HasSelector(stack.DownloadList), "The default Downloads viewport fits five 45-DIP rows while keeping older files scrollable");
                 UiProbe.CaptureWindow(stack, Path.Combine(output, "downloads-dense-screen.png"));
                 var downloadScroll = UiProbe.Find<ScrollViewer>(stack.DownloadList, s => s.ScrollableHeight > 0);
                 var downloadBar = UiProbe.Find<ScrollBar>(stack.DownloadList, s => s.Orientation == Orientation.Vertical && s.IsVisible);
