@@ -13,6 +13,7 @@ public partial class App : Application
     private EventWaitHandle? _wake;
     private EventWaitHandle? _quitSignal;
     private CancellationTokenSource? _stop;
+    private Task? _listener;
     private DesktopIntegration? _desktop;
     internal DesktopIntegration? DesktopCommands => _desktop;
     private DesktopPaste? _paste;
@@ -40,7 +41,7 @@ public partial class App : Application
             var library = new MainWindow(_session);
             var explicitShow = Array.IndexOf(e.Args, "--show") >= 0;
             _docks = new DockCoordinator(_session, library,
-                !explicitShow && (state.Settings.StartHidden || Array.IndexOf(e.Args, "--background") >= 0));
+                !explicitShow && (state.Settings.StartHidden || Array.IndexOf(e.Args, "--background") >= 0 || Array.IndexOf(e.Args, "--sharex-background") >= 0));
             MainWindow = library;
             _sharex = new ShareXMonitor(_session);
             _session.QuitRequested += () => {
@@ -55,7 +56,7 @@ public partial class App : Application
             _stop = new CancellationTokenSource();
             var token = _stop.Token;
             var wake = _wake; var quitSignal = _quitSignal;
-            _ = Task.Run(() => {
+            _listener = Task.Run(() => {
                 while (true)
                 {
                     var command = WaitHandle.WaitAny(new WaitHandle[] { wake, quitSignal, token.WaitHandle });
@@ -80,7 +81,10 @@ public partial class App : Application
     }
     protected override void OnExit(ExitEventArgs e)
     {
-        _stop?.Cancel(); _sharex?.Dispose(); _desktop?.Dispose(); _docks?.Dispose(); _paste?.Dispose(); _session?.Dispose();
+        _stop?.Cancel();
+        try { _listener?.Wait(500); } catch { }
+        _sharex?.Dispose(); _desktop?.Dispose(); _docks?.Dispose(); _paste?.Dispose(); _session?.Dispose();
+        _stop?.Dispose(); _wake?.Dispose(); _quitSignal?.Dispose();
         if (_ownsMutex) _mutex?.ReleaseMutex(); _mutex?.Dispose();
         base.OnExit(e);
     }

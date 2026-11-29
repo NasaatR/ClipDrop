@@ -13,8 +13,15 @@ public sealed class TransferService
 {
     private readonly AssetStore _assets;
     public TransferService(AssetStore assets) { _assets = assets; }
-    public static bool Supports(IDataObject data) => !data.GetDataPresent("NasaatR.ClipDrop.Internal") &&
-        data.GetFormats(false).Any(f => f is "FileDrop" or "PNG" or "Bitmap" or "UnicodeText" or "Text" or "FileGroupDescriptorW" or "HTML Format" or "UniformResourceLocatorW" or "UniformResourceLocator");
+    public static bool Supports(IDataObject data)
+    {
+        try
+        {
+            return !data.GetDataPresent("NasaatR.ClipDrop.Internal") &&
+                data.GetFormats(false).Any(f => f is "FileDrop" or "PNG" or "image/png" or "Bitmap" or "UnicodeText" or "Text" or "FileGroupDescriptorW" or "HTML Format" or "UniformResourceLocatorW" or "UniformResourceLocator");
+        }
+        catch (System.Runtime.InteropServices.ExternalException) { return false; }
+    }
 
     public DataObject BuildDrag(IReadOnlyList<ShelfItem> items, bool internalSource = true)
     {
@@ -59,11 +66,12 @@ public sealed class TransferService
     internal ShelfItem? ImportClipboardImage(IDataObject data)
     {
         // Prefer original encoded PNG bytes; the Bitmap fallback can lose alpha in some source apps.
-        if (data.GetDataPresent("PNG", false))
+        foreach (var format in new[] { "PNG", "image/png" })
         {
+            if (!data.GetDataPresent(format, false)) continue;
             try
             {
-                var value = data.GetData("PNG", false);
+                var value = data.GetData(format, false);
                 var bytes = value switch { byte[] b => b, Stream s => ImageFiles.ReadStream(s), _ => null };
                 if (bytes is not null)
                 {
@@ -71,12 +79,12 @@ public sealed class TransferService
                     return CacheImage(bytes);
                 }
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or ArgumentException or FormatException or System.Runtime.InteropServices.COMException) { }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or ArgumentException or FormatException or System.Runtime.InteropServices.ExternalException or OverflowException) { }
         }
         if (data.GetDataPresent(DataFormats.Bitmap))
         {
             try { if (data.GetData(DataFormats.Bitmap) is BitmapSource bitmap) return CacheImage(ImageFiles.Encode(bitmap)); }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or ArgumentException or FormatException or System.Runtime.InteropServices.COMException) { }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or ArgumentException or FormatException or System.Runtime.InteropServices.ExternalException or OverflowException) { }
         }
         return null;
     }

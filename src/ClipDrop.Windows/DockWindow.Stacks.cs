@@ -42,7 +42,11 @@ public partial class DockWindow
     }
     private async void LoadIcon(MenuItem member, string path, ContextMenu menu)
     {
-        var thumbnail = await _thumbnails.Get(path);
-        if (thumbnail is not null && menu.IsOpen) member.Icon = new Image { Source = thumbnail, Width = 22, Height = 22, Stretch = Stretch.Uniform };
+        try
+        {
+            var thumbnail = await _thumbnails.Get(path);
+            if (thumbnail is not null && menu.IsOpen) member.Icon = new Image { Source = thumbnail, Width = 22, Height = 22, Stretch = Stretch.Uniform };
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { Session.Diagnostics.Record("Stack thumbnail", ex); }
     }
 }

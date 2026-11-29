@@ -95,9 +95,18 @@ public sealed class NativeClipboard : IDisposable
         "Ole Private Data", "DataObject", "Preferred DropEffect", "Performed DropEffect", "Logical Performed DropEffect", "Paste Succeeded", "InShellDragLoop", "DragWindow", "FileGroupDescriptorW", "FileGroupDescriptor", "FileContents"
     };
     public NativeClipboard(AssetStore assets) { _assets = assets; }
+    private bool OpenWithRetry()
+    {
+        for (var attempt = 0; attempt < 6; attempt++)
+        {
+            if (OpenClipboard(_owner.Handle)) return true;
+            if (attempt < 5) System.Threading.Thread.Sleep(15);
+        }
+        return false;
+    }
     public bool ExcludedFromHistory()
     {
-        if (!OpenClipboard(_owner.Handle)) throw new ExternalException("Clipboard is busy.");
+        if (!OpenWithRetry()) throw new ExternalException("Clipboard is busy.");
         try
         {
             uint format = 0;
@@ -121,7 +130,7 @@ public sealed class NativeClipboard : IDisposable
     {
         var snapshot = new ClipboardSnapshot();
         var captured = new List<(ClipboardFormatBlob Format, byte[] Bytes)>();
-        if (!OpenClipboard(_owner.Handle)) throw new ExternalException("Clipboard is busy.");
+        if (!OpenWithRetry()) throw new ExternalException("Clipboard is busy.");
         try
         {
             long total = 0; uint format = 0;
@@ -172,7 +181,7 @@ public sealed class NativeClipboard : IDisposable
                 if (pointer == IntPtr.Zero) throw new ExternalException("Clipboard allocation failed.");
                 try { Marshal.Copy(bytes, 0, pointer, bytes.Length); } finally { GlobalUnlock(memory); }
             }
-            if (!OpenClipboard(_owner.Handle)) throw new ExternalException("Clipboard is busy.");
+            if (!OpenWithRetry()) throw new ExternalException("Clipboard is busy.");
             try
             {
                 if (!EmptyClipboard()) throw new ExternalException("Could not open clipboard for copy.");

@@ -128,7 +128,7 @@ public partial class DockWindow : Window
         if (_disposing) return;
         Session.Paster?.CaptureTarget(); PopupDismiss.CloseFor(this);
         var opening = !IsShown; WindowState = WindowState.Normal; Show(); WindowPlacement.Clamp(this);
-        _presence.Reveal(); if (opening) Motion.Reveal(DockBody);
+        UpdatePresence(); _presence.Reveal(); if (opening) Motion.Reveal(DockBody);
     }
     public void HideDock() { PopupDismiss.CloseFor(this); _feedback.IsOpen = false; Hide(); }
     public void Toggle() { if (IsShown) HideDock(); else ShowDock(); }
@@ -285,27 +285,34 @@ public partial class DockWindow : Window
             Session.CompleteDrag(transfer, result);
         }
         catch (Exception ex) { Session.Error("Drag", ex); }
-        finally { _transferring = false; _dropHover = false; UpdatePresence(); ApplySurface(false); Strip.ShowInsertion(null); if (implicitSelection) { _selection.Clear(); Refresh(); } }
+        finally { _suppressClick = false; _transferring = false; _dropHover = false; UpdatePresence(); ApplySurface(false); Strip.ShowInsertion(null); if (implicitSelection) { _selection.Clear(); Refresh(); } }
     }
     private string[] PinIds() => Session.DockTiles(PanelId).Select(i => i.Key).ToArray();
     private ShelfItem[] SelectedClips() => Session.DockTiles(PanelId).Where(i => _selection.Ids.Contains(i.Key)).SelectMany(i => i.Items).ToArray();
     private void OnDragOver(object sender, DragEventArgs e)
     {
-        if (Session.OwnDrag(e.Data) is not null)
+        try
         {
-            _dropHover = true; UpdatePresence(); Strip.UpdateLayout();
-            var index = DropIndex(e);
-            _dropHover = index is not null; UpdatePresence();
-            var center = Strip.CenterAt(e.GetPosition(Strip.PinnedItems));
-            if (center is not null) Strip.ShowStackTarget(center); else Strip.ShowInsertion(index);
-            ApplySurface(index is not null && Strip.PinnedItems.Items.Count == 0); e.Effects = index is not null ? DragDropEffects.Copy : DragDropEffects.None;
+            if (Session.OwnDrag(e.Data) is not null)
+            {
+                _dropHover = true; UpdatePresence(); Strip.UpdateLayout();
+                var index = DropIndex(e);
+                _dropHover = index is not null; UpdatePresence();
+                var center = Strip.CenterAt(e.GetPosition(Strip.PinnedItems));
+                if (center is not null) Strip.ShowStackTarget(center); else Strip.ShowInsertion(index);
+                ApplySurface(index is not null && Strip.PinnedItems.Items.Count == 0); e.Effects = index is not null ? DragDropEffects.Copy : DragDropEffects.None;
+            }
+            else
+            {
+                var supported = TransferService.Supports(e.Data); _dropHover = supported; UpdatePresence(); Strip.UpdateLayout();
+                var center = supported ? Strip.CenterAt(e.GetPosition(Strip.PinnedItems)) : null;
+                if (center is not null) Strip.ShowStackTarget(center); else Strip.ShowInsertion(supported ? DropIndex(e) : null);
+                ApplySurface(supported && center is null); e.Effects = supported ? DragDropEffects.Copy : DragDropEffects.None;
+            }
         }
-        else
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            var supported = TransferService.Supports(e.Data); _dropHover = supported; UpdatePresence(); Strip.UpdateLayout();
-            var center = supported ? Strip.CenterAt(e.GetPosition(Strip.PinnedItems)) : null;
-            if (center is not null) Strip.ShowStackTarget(center); else Strip.ShowInsertion(supported ? DropIndex(e) : null);
-            ApplySurface(supported && center is null); e.Effects = supported ? DragDropEffects.Copy : DragDropEffects.None;
+            _dropHover = false; UpdatePresence(); ApplySurface(false); Strip.ShowInsertion(null); e.Effects = DragDropEffects.None;
         }
         e.Handled = true;
     }
@@ -319,11 +326,11 @@ public partial class DockWindow : Window
     private void OnDrop(object sender, DragEventArgs e)
     {
         _dropHover = false; UpdatePresence(); ApplySurface(false); Strip.ShowInsertion(null); e.Handled = true; e.Effects = DragDropEffects.None;
-        if (Session.OwnDrag(e.Data) is { } own)
+        try
         {
-            own.InternalHandled = true;
-            try
+            if (Session.OwnDrag(e.Data) is { } own)
             {
+                own.InternalHandled = true;
                 if (DropIndex(e) is int index)
                 {
                     var center = Strip.CenterAt(e.GetPosition(Strip.PinnedItems)); var slot = Strip.PinIndex(index);
@@ -332,22 +339,28 @@ public partial class DockWindow : Window
                     else Session.Reorder(own.Items, slot, PanelId);
                     e.Effects = DragDropEffects.Copy;
                 }
+                return;
             }
-            catch (InvalidOperationException ex) { Session.Error("Drop", ex); }
-            return;
+            if (!TransferService.Supports(e.Data)) return;
+            var dropCenter = Strip.CenterAt(e.GetPosition(Strip.PinnedItems)); var dropIndex = DropIndex(e);
+            if (Session.Capture(e.Data, true, PanelId, dropIndex is int dropSlot ? Strip.PinIndex(dropSlot) : null, dropCenter?.Item.Id)) e.Effects = DragDropEffects.Copy;
         }
-        if (!TransferService.Supports(e.Data)) return;
-        try
-        {
-            var center = Strip.CenterAt(e.GetPosition(Strip.PinnedItems)); var index = DropIndex(e);
-            if (Session.Capture(e.Data, true, PanelId, index is int slot ? Strip.PinIndex(slot) : null, center?.Item.Id)) e.Effects = DragDropEffects.Copy;
-        }
-        catch (Exception ex) { Session.Error("Drop", ex); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { Session.Error("Drop", ex); }
     }
     private async void OnThumbnailLoaded(object sender, RoutedEventArgs e)
     {
-        if (sender is Image cleared) cleared.Source = null;
-        if (sender is Image image && image.DataContext is ItemRow { Item.FilePath: string path } row && (row.IsImage || row.IsVideo))
-        { image.Source = null; var bitmap = await _thumbnails.Get(path); if (image.DataContext is ItemRow current && current.Item.FilePath == path) image.Source = bitmap; }
+        try
+        {
+            if (sender is not Image image) return;
+            if (image.DataContext is ItemRow { Item.FilePath: string path } row && (row.IsImage || row.IsVideo))
+            {
+                if (!string.Equals(image.Tag as string, path, StringComparison.OrdinalIgnoreCase))
+                { image.Source = null; image.Tag = path; }
+                var bitmap = await _thumbnails.Get(path);
+                if (image.DataContext is ItemRow current && current.Item.FilePath == path) image.Source = bitmap;
+            }
+            else { image.Source = null; image.Tag = null; }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { Session.Diagnostics.Record("Dock thumbnail", ex); }
     }
 }

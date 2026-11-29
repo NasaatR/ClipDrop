@@ -60,7 +60,7 @@ public static class ShellThumbnails
                     image = new FormatConvertedBitmap(image, PixelFormats.Bgr32, null, 0);
                     image.Freeze(); request.Completion.TrySetResult(image);
                 }
-                catch (Exception ex) when (ex is COMException or ArgumentException or InvalidOperationException or System.IO.IOException)
+                catch (Exception ex) when (ex is not OutOfMemoryException)
                 { request.Completion.TrySetResult(null); }
                 finally { if (bitmap != IntPtr.Zero) DeleteObject(bitmap); if (factory is not null) Marshal.ReleaseComObject(factory); }
             }

@@ -80,8 +80,21 @@ public static class ShareXIntake
             bool Enabled()
             {
                 var shelf = Path.Combine(root, "shelf.json");
-                if (!File.Exists(shelf) || new FileInfo(shelf).Length > 256L * 1024 * 1024) return false;
-                return StateStore.ReadSnapshot(File.ReadAllBytes(shelf)).Settings.ShareXEnabled;
+                for (var attempt = 0; attempt < 5; attempt++)
+                {
+                    try
+                    {
+                        if (!File.Exists(shelf) || new FileInfo(shelf).Length > 256L * 1024 * 1024) return false;
+                        using var doc = JsonDocument.Parse(File.ReadAllBytes(shelf));
+                        return doc.RootElement.ValueKind == JsonValueKind.Object &&
+                            doc.RootElement.TryGetProperty("Settings", out var settings) &&
+                            settings.ValueKind == JsonValueKind.Object &&
+                            settings.TryGetProperty("ShareXEnabled", out var flag) &&
+                            flag.ValueKind == JsonValueKind.True;
+                    }
+                    catch (IOException) when (attempt < 4) { Thread.Sleep(40); }
+                }
+                return false;
             }
             var inbox = new ShareXInbox(root);
             if (inbox.IsPaused || !Enabled()) return 3; // No source read or private spool while paused.
@@ -120,7 +133,7 @@ public sealed class ShareXMonitor : IDisposable
     private readonly ShareXFolderMonitor _folder;
     private readonly DispatcherTimer _retry = new() { Interval = TimeSpan.FromSeconds(15) };
     private readonly FileSystemWatcher _watch;
-    private bool _enabled, _processing, _disposed;
+    private bool _enabled, _processing, _again, _disposed;
     private readonly System.Collections.Generic.HashSet<string> _reported = new();
     public ShareXMonitor(ShelfSession session)
     {
@@ -158,7 +171,8 @@ public sealed class ShareXMonitor : IDisposable
     }
     public async Task Drain()
     {
-        if (_disposed || _processing || !_enabled) return;
+        if (_disposed || !_enabled) return;
+        if (_processing) { _again = true; return; }
         _processing = true;
         try
         {
@@ -207,7 +221,11 @@ public sealed class ShareXMonitor : IDisposable
                 catch (Exception statusError) when (statusError is IOException or UnauthorizedAccessException) { _session.Diagnostics.Record("ShareX status", statusError); }
             }
         }
-        finally { _processing = false; }
+        finally
+        {
+            _processing = false;
+            if (!_disposed && _again && _enabled) { _again = false; Schedule(); }
+        }
     }
     public Task ScanFolder() => _folder.Scan();
     public void Dispose()

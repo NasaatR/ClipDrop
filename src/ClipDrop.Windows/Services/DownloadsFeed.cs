@@ -108,7 +108,7 @@ public sealed class DownloadsFeed : IDisposable
             if (snapshot.Settling && _settleRetries++ < 3) _again = true;
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         { Snapshot = new(Array.Empty<DownloadFile>(), "Downloads unavailable · reconnect in Settings"); Changed?.Invoke(); }
         finally
         {

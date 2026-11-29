@@ -69,7 +69,7 @@ public static class ShellFileIcons
         {
             var generic = -1;
             try { generic = Read("file.clipdrop-unregistered-type", false)?.Index ?? -1; }
-            catch (Exception ex) when (ex is COMException or ArgumentException or InvalidOperationException or IOException) { }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { }
             foreach (var request in Queue.GetConsumingEnumerable())
             {
                 if (request.Completion.Task.IsCompleted) continue;
@@ -78,7 +78,7 @@ public static class ShellFileIcons
                     var value = Read(request.Path, request.PerFile);
                     request.Completion.TrySetResult(value is null ? null : new Icon(value.Value.Image, value.Value.Index == generic));
                 }
-                catch (Exception ex) when (ex is COMException or ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is not OutOfMemoryException)
                 { request.Completion.TrySetResult(null); }
             }
         }

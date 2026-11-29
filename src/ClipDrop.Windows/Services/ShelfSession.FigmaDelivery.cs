@@ -61,8 +61,7 @@ public sealed partial class ShelfSession
             Notify("Figma · " + string.Join(" · ", messages));
         }
         catch (OperationCanceledException) when (transfer.IsCancellationRequested) { }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException or
-                                   Win32Exception or JsonException or OperationCanceledException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             if (!_disposed)
             {
@@ -85,12 +84,20 @@ public sealed partial class ShelfSession
         // server owns credentials, persistence, receiver connections and retries.
         start.Environment.Remove("STF_DATA_DIR");
         using var process = Process.Start(start) ?? throw new IOException("Could not start the Send to Figma helper.");
+        void AbortHelper()
+        {
+            try { if (!process.HasExited) process.Kill(); }
+            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException) { }
+        }
+        using var stopKill = stop.Register(AbortHelper);
         try
         {
             async Task<JsonElement> Call(string type, object data, CancellationToken cancellation)
             {
                 using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
                 request.CancelAfter(TimeSpan.FromSeconds(45));
+                // Anonymous stdout pipes on Windows perform synchronous reads; killing a hung helper breaks ReadFile.
+                using var requestKill = request.Token.Register(AbortHelper);
                 return await FigmaDelivery.Call(process.StandardInput.BaseStream, process.StandardOutput.BaseStream,
                     type, data, request.Token);
             }
@@ -145,7 +152,9 @@ public sealed partial class ShelfSession
             if (encoded.Length <= FigmaDelivery.MaximumImageBytes)
                 return new(encoded, "image/png", bitmap.PixelWidth, bitmap.PixelHeight,
                     bitmap.PixelWidth == width && bitmap.PixelHeight == height ? "converted" : "resized");
-            bitmap = Resize(bitmap, Math.Max(1, Math.Max(bitmap.PixelWidth, bitmap.PixelHeight) * 3 / 4));
+            var currentSide = Math.Max(bitmap.PixelWidth, bitmap.PixelHeight);
+            if (currentSide <= 1) throw new InvalidDataException("Image exceeds the Figma size limit.");
+            bitmap = Resize(bitmap, Math.Max(1, currentSide * 3 / 4));
         }
     }
 

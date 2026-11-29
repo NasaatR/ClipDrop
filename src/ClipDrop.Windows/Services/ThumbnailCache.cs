@@ -22,7 +22,7 @@ public sealed class ThumbnailCache
         // Do not cache stat results over time: a replaced file must be detected.
         var lookup = _stamps.GetOrAdd(path, key => new Lazy<Task<string?>>(() => Task.Run(() => {
             try { var file = new FileInfo(key); return file.Exists ? $"{key}|{file.Length}|{file.LastWriteTimeUtc.Ticks}" : null; }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
         }), LazyThreadSafetyMode.ExecutionAndPublication));
         string? stamp;
         try { stamp = await lookup.Value; }
@@ -52,7 +52,7 @@ public sealed class ThumbnailCache
                     using var input = File.OpenRead(path);
                     return ImageFiles.Load(ImageFiles.ReadStream(input), 160);
                 }
-                catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or System.Runtime.InteropServices.COMException or ArgumentException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is not OutOfMemoryException)
                 { return null; }
             });
         }

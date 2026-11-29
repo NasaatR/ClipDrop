@@ -31,11 +31,19 @@ public static class VirtualFileReader
         for (var i = 0; i < (int)count; i++)
         {
             var offset = 4 + i * descriptorSize;
+            var flags = BitConverter.ToUInt32(bytes, offset);
             var attributes = BitConverter.ToUInt32(bytes, offset + 36);
-            if ((attributes & 0x10) != 0) continue;
+            if ((flags & 0x04) != 0 && (attributes & 0x10) != 0) continue;
             var name = System.Text.Encoding.Unicode.GetString(bytes, offset + 72, 520).Split('\0')[0];
-            var extension = Path.GetExtension(Path.GetFileName(name));
-            if (extension.Length > 16 || extension.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) extension = ".bin";
+            var extension = Path.GetExtension(Path.GetFileName(name)).TrimEnd(' ', '.');
+            if (extension.Length > 16 || extension.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+                (extension.Length > 0 && (extension[0] != '.' || extension.AsSpan(1).IndexOfAnyExceptInRange('0', 'z') >= 0)))
+                extension = ".bin";
+            else if (extension.Length > 1)
+            {
+                foreach (var ch in extension.AsSpan(1))
+                    if (!char.IsAsciiLetterOrDigit(ch) && ch is not ('_' or '-')) { extension = ".bin"; break; }
+            }
             var format = new FORMATETC { cfFormat = unchecked((short)DataFormats.GetDataFormat("FileContents").Id),
                 dwAspect = DVASPECT.DVASPECT_CONTENT, lindex = i, tymed = TYMED.TYMED_ISTREAM | TYMED.TYMED_HGLOBAL };
             com.GetData(ref format, out var medium);
@@ -71,10 +79,14 @@ public static class VirtualFileReader
                 {
                     var length = GlobalSize(medium.unionmember).ToUInt64();
                     if (length > ImageFiles.MaximumBytes) throw new InvalidDataException("Virtual file exceeds the 64 MB import limit.");
-                    var pointer = GlobalLock(medium.unionmember);
-                    if (pointer == IntPtr.Zero) throw new IOException("Could not read the virtual file.");
-                    try { content = new byte[(int)length]; Marshal.Copy(pointer, content, 0, content.Length); }
-                    finally { GlobalUnlock(medium.unionmember); }
+                    if (length == 0) content = Array.Empty<byte>();
+                    else
+                    {
+                        var pointer = GlobalLock(medium.unionmember);
+                        if (pointer == IntPtr.Zero) throw new IOException("Could not read the virtual file.");
+                        try { content = new byte[(int)length]; Marshal.Copy(pointer, content, 0, content.Length); }
+                        finally { GlobalUnlock(medium.unionmember); }
+                    }
                 }
                 else throw new InvalidDataException("Unsupported virtual file transfer format.");
             }

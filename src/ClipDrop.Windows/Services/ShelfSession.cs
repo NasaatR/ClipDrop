@@ -102,7 +102,7 @@ public sealed partial class ShelfSession : IDisposable
             if (_dirty) _save.Start();
             else { StorageStatus = "Saved"; SetStatus("Saved"); }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             if (_disposed || _persistedRevision >= revision) return;
             Diagnostics.Record("Save library", ex); StorageStatus = "Unsaved changes retained";
@@ -217,6 +217,8 @@ public sealed partial class ShelfSession : IDisposable
     {
         try
         {
+            if (_disposed) return true;
+            if (automatic && _figmaCapture is not null) return true;
             var sequence = NativeClipboard.GetClipboardSequenceNumber();
             if (automatic && (sequence == _ownClipboardSequence || _clipboard.ExcludedFromHistory())) return true;
             var target = append ? Pins(panelId).LastOrDefault()?.Id : null;
@@ -284,8 +286,12 @@ public sealed partial class ShelfSession : IDisposable
         if (_activeDrag is not null) throw new InvalidOperationException("A transfer is already active.");
         return _activeDrag = new ClipDrag(this, items);
     }
-    public ClipDrag? OwnDrag(IDataObject data) => _activeDrag is { } drag && data.GetDataPresent(ClipDrag.TokenFormat, false) &&
-        data.GetData(ClipDrag.TokenFormat, false) is string token && token == drag.Token ? drag : null;
+    public ClipDrag? OwnDrag(IDataObject data)
+    {
+        if (_activeDrag is not { } drag) return null;
+        try { return data.GetDataPresent(ClipDrag.TokenFormat, false) && data.GetData(ClipDrag.TokenFormat, false) is string token && token == drag.Token ? drag : null; }
+        catch (System.Runtime.InteropServices.ExternalException) { return null; }
+    }
     internal void EndDrag(ClipDrag drag) { if (ReferenceEquals(_activeDrag, drag)) _activeDrag = null; }
     public void CompleteDrag(ClipDrag drag, DragDropEffects effect)
     {
@@ -396,7 +402,7 @@ public sealed partial class ShelfSession : IDisposable
     public async System.Threading.Tasks.Task PasteAsync(IReadOnlyList<ShelfItem> items)
     {
         items = items.ToArray();
-        if (IsPasting || items.Count == 0) return;
+        if (_disposed || IsPasting || items.Count == 0) return;
         IsPasting = true;
         try
         {
@@ -404,6 +410,7 @@ public sealed partial class ShelfSession : IDisposable
             // The copied payload remains available on every fallback; never restore on a timer.
             WriteClipboard(items);
             var result = Paster is null ? PasteOutcome.NoTarget : await Paster.Paste(target);
+            if (_disposed) return;
             Diagnostics.Note("Paste outcome", result.ToString());
             if (result == PasteOutcome.Requested) ArchiveUsed(items, "Paste requested");
             else Notify(result switch {
@@ -412,7 +419,7 @@ public sealed partial class ShelfSession : IDisposable
                 _ => "Copied · focus your app and press Ctrl+V"
             });
         }
-        catch (Exception ex) { Error("Paste", ex); }
+        catch (Exception ex) { if (!_disposed) Error("Paste", ex); }
         finally { IsPasting = false; }
     }
 

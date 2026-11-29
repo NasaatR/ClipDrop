@@ -180,7 +180,7 @@ public partial class MainWindow : Window
         foreach (var item in source.Where(i => (_filter != "History" || HistorySource.SelectedIndex != 1 || i.CaptureOrigin == "ShareX") && (_filter != "Pinned" || inPanel.Contains(i.Id)) && (group == "All groups" || i.Group == group)).OrderByDescending(i => _filter != "History" && inPanel.Contains(i.Id)).ThenByDescending(i => _filter == "History" ? i.LastSavedUtc ?? i.CreatedUtc : i.CreatedUtc))
             if (query.Length == 0 || item.Title.Contains(query, StringComparison.OrdinalIgnoreCase) || item.Content.Contains(query, StringComparison.OrdinalIgnoreCase) || item.Group.Contains(query, StringComparison.OrdinalIgnoreCase))
             {
-                if (!_rowCache.TryGetValue(item.Id, out var row)) _rowCache[item.Id] = row = new ItemRow(item);
+                if (!_rowCache.TryGetValue(item.Id, out var row) || !ReferenceEquals(row.Item, item)) _rowCache[item.Id] = row = new ItemRow(item);
                 else row.Refresh();
                 row.SetHistoryMode(_filter == "History"); next.Add(row);
             }
@@ -200,7 +200,7 @@ public partial class MainWindow : Window
         TrashFilter.Content = "Trash " + Session.State.Trash.Count;
         foreach (var button in new[] { AllFilter, PinnedFilter, HistoryFilter, TrashFilter }) button.SetResourceReference(BackgroundProperty, (string)button.Tag == _filter ? "Selected" : "Raised");
         RestoreButton.Visibility = _filter == "Trash" ? Visibility.Visible : Visibility.Collapsed;
-        if (_editing is not null && Session.State.Items.All(i => i.Id != _editing.Id)) { EditPanel.Visibility = Visibility.Collapsed; _editing = null; }
+        if (_editing is not null && !Session.State.Items.Any(i => ReferenceEquals(i, _editing))) { EditPanel.Visibility = Visibility.Collapsed; _editing = null; }
         CountLabel.Text = (_filter == "History" ? _rows.Count : Session.State.Items.Count(i => !i.HistoryOnly)).ToString(); UpdateSelection();
     }
     private System.Collections.Generic.List<ShelfItem> Selected() => ItemList?.SelectedItems.Cast<ItemRow>().Select(r => r.Item).ToList() ?? new();
@@ -250,21 +250,33 @@ public partial class MainWindow : Window
     }
     private void OnDragOver(object sender, DragEventArgs e)
     {
-        var supported = Session.OwnDrag(e.Data) is not null || TransferService.Supports(e.Data);
-        e.Effects = supported ? DragDropEffects.Copy : DragDropEffects.None;
-        DropCue.Visibility = supported ? Visibility.Visible : Visibility.Collapsed; e.Handled = true;
+        try
+        {
+            var supported = Session.OwnDrag(e.Data) is not null || TransferService.Supports(e.Data);
+            e.Effects = supported ? DragDropEffects.Copy : DragDropEffects.None;
+            DropCue.Visibility = supported ? Visibility.Visible : Visibility.Collapsed;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            e.Effects = DragDropEffects.None;
+            DropCue.Visibility = Visibility.Collapsed;
+        }
+        e.Handled = true;
     }
     private void OnDrop(object sender, DragEventArgs e)
     {
         DropCue.Visibility = Visibility.Collapsed; e.Handled = true; e.Effects = DragDropEffects.None;
-        if (Session.OwnDrag(e.Data) is { } own)
+        try
         {
-            own.InternalHandled = true; e.Effects = DragDropEffects.Copy;
-            Session.Notify("Already in Library · clips kept"); return;
+            if (Session.OwnDrag(e.Data) is { } own)
+            {
+                own.InternalHandled = true; e.Effects = DragDropEffects.Copy;
+                Session.Notify("Already in Library · clips kept"); return;
+            }
+            if (!TransferService.Supports(e.Data)) return;
+            Collect(() => { if (Session.Capture(e.Data, false)) e.Effects = DragDropEffects.Copy; });
         }
-        if (!TransferService.Supports(e.Data)) return;
-        try { Collect(() => { if (Session.Capture(e.Data, false)) e.Effects = DragDropEffects.Copy; }); }
-        catch (Exception ex) { Session.Error("Drop", ex); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { Session.Error("Drop", ex); }
     }
     private static ListBoxItem? Container(DependencyObject? node)
     {
@@ -451,13 +463,20 @@ public partial class MainWindow : Window
     private void OnThumbnailContext(object sender, DependencyPropertyChangedEventArgs e) { if (sender is Image { IsLoaded: true }) OnThumbnailLoaded(sender, new RoutedEventArgs()); }
     private async void OnThumbnailLoaded(object sender, RoutedEventArgs e)
     {
-        if (sender is Image { DataContext: ItemRow availability }) _ = availability.CheckAvailability();
-        if (sender is Image cleared) cleared.Source = null;
-        if (sender is Image image && image.DataContext is ItemRow { Item.FilePath: string path } row && (row.Item.Kind == ItemKind.Image || row.IsVideo))
+        try
         {
-            image.Source = null; var thumbnail = await _thumbnails.Get(path);
-            if (image.DataContext is ItemRow current && current.Item.FilePath == path) image.Source = thumbnail;
+            if (sender is not Image image) return;
+            if (image.DataContext is ItemRow availability) _ = availability.CheckAvailability();
+            if (image.DataContext is ItemRow { Item.FilePath: string path } row && (row.IsImage || row.IsVideo))
+            {
+                if (!string.Equals(image.Tag as string, path, StringComparison.OrdinalIgnoreCase))
+                { image.Source = null; image.Tag = path; }
+                var thumbnail = await _thumbnails.Get(path);
+                if (image.DataContext is ItemRow current && current.Item.FilePath == path) image.Source = thumbnail;
+            }
+            else { image.Source = null; image.Tag = null; }
         }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { Session.Diagnostics.Record("Library thumbnail", ex); }
     }
     private void OnKey(object sender, KeyEventArgs e)
     {

@@ -22,8 +22,9 @@ public sealed class ShareXFolderMonitor : IDisposable
     private Dictionary<string, (string Stamp, DateTimeOffset RetryUtc)> _failures = new(StringComparer.OrdinalIgnoreCase);
     private (bool Enabled, string Folder, DateTimeOffset? Since) _policy;
     private int _generation;
-    private bool _processing, _disposed, _ready;
+    private bool _processing, _again, _disposed, _ready;
     private string _lastStatus = "";
+    private string _lastError = "";
     public ShareXFolderMonitor(ShelfSession session, Action drain)
     {
         _session = session; _drain = drain;
@@ -55,7 +56,7 @@ public sealed class ShareXFolderMonitor : IDisposable
         var policy = (settings.ShareXEnabled, settings.ShareXWatchFolder, settings.ShareXWatchSinceUtc);
         if (_policy == policy) return;
         _policy = policy; Interlocked.Increment(ref _generation);
-        _watch?.Dispose(); _watch = null; _tracker = null; _failures = new(StringComparer.OrdinalIgnoreCase); _ready = false; _debounce.Stop();
+        _watch?.Dispose(); _watch = null; _tracker = null; _failures = new(StringComparer.OrdinalIgnoreCase); _ready = false; _lastError = ""; _debounce.Stop();
         if (!_policy.Enabled) { StatusChanged("Folder connection paused"); return; }
         if (_policy.Folder.Length == 0 || _policy.Since is null) { StatusChanged("Choose the ShareX screenshots folder to connect it"); return; }
         _debounce.Start();
@@ -69,7 +70,8 @@ public sealed class ShareXFolderMonitor : IDisposable
     }
     public async Task Scan()
     {
-        if (_disposed || _processing || !_policy.Enabled || _policy.Folder.Length == 0 || _policy.Since is null) return;
+        if (_disposed || !_policy.Enabled || _policy.Folder.Length == 0 || _policy.Since is null) return;
+        if (_processing) { _again = true; return; }
         _processing = true; var generation = Volatile.Read(ref _generation); var policy = _policy;
         bool Current() => generation == Volatile.Read(ref _generation) && !_disposed;
         try
@@ -123,6 +125,7 @@ public sealed class ShareXFolderMonitor : IDisposable
             if (accepted > 0) _drain();
             if (more) Schedule();
             if (failed == 0 && failuresNow.Count > 0) { failed = failuresNow.Count; firstError = "Some images are busy or unsupported; retrying without blocking other captures."; }
+            _lastError = "";
             StatusChanged(failed > 0 ? $"{failed} file(s) waiting · {firstError} Original files kept; retry is automatic." :
                 accepted > 0 ? $"{accepted} screenshot(s) queued · originals kept" : "Folder connected · waiting for new saved screenshots");
         }
@@ -130,10 +133,17 @@ public sealed class ShareXFolderMonitor : IDisposable
         {
             if (!Current()) return;
             _ready = false; _watch?.Dispose(); _watch = null;
-            StatusChanged("Folder connection needs attention · " + ex.Message);
-            _session.Diagnostics.Record("ShareX folder", ex);
+            var status = "Folder connection needs attention · " + ex.Message;
+            StatusChanged(status);
+            var key = ex.GetType().FullName + ":" + ex.Message;
+            if (_lastError != key) { _lastError = key; _session.Diagnostics.Record("ShareX folder", ex); }
         }
-        finally { _processing = false; }
+        finally
+        {
+            _processing = false;
+            if (!_disposed && _again && _policy.Enabled && _policy.Folder.Length > 0 && _policy.Since is not null)
+            { _again = false; Schedule(); }
+        }
     }
     public void Dispose()
     {
