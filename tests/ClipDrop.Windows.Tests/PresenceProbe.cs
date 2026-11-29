@@ -82,7 +82,7 @@ internal static class PresenceProbe
             check(Math.Abs(dock.Opacity - .35) < .001 && !dock.HasAnimatedProperties, "Idle setting updates live without animations when motion is disabled");
             var settings = new SettingsWindow(state.Settings, () => session.Change(), session.TrySave, session.Report, store.Root);
             settings.Show();
-            var idle = UiProbe.Find<CheckBox>(settings, c => c.Content as string == "Preview idle visibility"); idle.IsChecked = true;
+            var idle = UiProbe.Find<CheckBox>(settings, c => c.Content as string == "Idle"); idle.IsChecked = true;
             check(Math.Abs(settings.Preview.Opacity - .35) < .001, "Settings previews the actual dock at its configured idle visibility");
             settings.Close();
             session.Remove(new() { clip });

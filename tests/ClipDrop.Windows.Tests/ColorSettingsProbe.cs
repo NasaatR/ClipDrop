@@ -91,6 +91,8 @@ internal static class ColorSettingsProbe
             Clipboard.SetText("#ABC");
             UiProbe.Find<Button>(field, b => AutomationProperties.GetName(b) == "Paste Shared background color").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             state.DockColor = "#224466"; state.LibraryPalette = "Midnight"; library.Session.ChangeSettings();
+            var overrides = UiProbe.Find<Expander>(settings, e => (e.Header as string)?.StartsWith("Per-surface colors", StringComparison.Ordinal) == true);
+            overrides.IsExpanded = true; UiProbe.Pump();
             UiProbe.Find<Button>(settings, b => b.Content as string == "Use shared colors everywhere").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var sharedBrush = ((SolidColorBrush)settings.FindResource("Surface")).Color;
             var dockMatches = ((SolidColorBrush)settings.Preview.FindResource("Surface")).Color == sharedBrush;

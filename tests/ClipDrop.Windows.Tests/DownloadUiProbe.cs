@@ -40,7 +40,7 @@ internal static class DownloadUiProbe
             var button = UiProbe.Find<Button>(row, b => b.Name == "FolderButton");
             var title = UiProbe.Find<FileNameText>(row, t => t.FullText == Path.GetFileName(path)); var titleWidth = title.ActualWidth;
             UiProbe.Hover(UiProbe.Find<TextBlock>(stack, t => t.Text == "Downloads"));
-            check(button.Opacity == 0 && !button.IsHitTestVisible && row.Margin.Bottom == 4, "Unhovered downloads keep the folder action hidden and use the new row spacing");
+            check(button.Opacity == 0 && !button.IsHitTestVisible && row.Margin.Bottom == SurfaceSizing.DefaultRowSpacing, "Unhovered downloads keep the folder action hidden and use the default row spacing");
             UiProbe.Hover(row);
             check(button.Opacity == 1 && button.IsHitTestVisible && title.ActualWidth == titleWidth, "Hover reveals the folder button without reflowing the filename");
             UiProbe.CaptureWindow(stack, Path.Combine(output, "downloads-row-folder-action.png"));
@@ -71,7 +71,7 @@ internal static class DownloadUiProbe
             check(preview.IsVisible && ReferenceEquals(preview.Files.ItemContainerStyle, stack.DownloadList.ItemContainerStyle) && UiProbe.Find<DownloadRowView>(preview, _ => true).IsVisible,
                 "Downloads Settings keeps a persistent sample built from the same row component and style as the floating list");
             var spacing = UiProbe.Find<NumberField>(settings, f => f.Label == "Space between rows"); spacing.Input.Text = "12"; spacing.Commit(); UiProbe.Pump();
-            check(previewRow.Margin.Bottom == 12 && preview.Summary.Contains("594") && SurfaceSizing.Downloads(state.Settings).Height == 594,
+            check(previewRow.Margin.Bottom == 12 && preview.Summary.Contains("5 rows") && SurfaceSizing.Downloads(state.Settings).Height == 411,
                 "Changing row spacing updates shared preview spacing and full panel geometry together");
             var time = UiProbe.Find<CheckBox>(settings, c => c.Content as string == "Show download time");
             time.BringIntoView(); UiProbe.Pump(); UiProbe.Click(time);
@@ -111,11 +111,11 @@ internal static class DownloadUiProbe
             settings.Height = 600; UiProbe.Pump();
             state.Settings.DownloadsRevealMode = "WindowsExplorer"; session.ChangeSettings();
             var reset = UiProbe.Find<Button>(settings, b => System.Windows.Automation.AutomationProperties.GetName(b) == "Reset Downloads layout"); reset.BringIntoView(); UiProbe.Pump(); UiProbe.Click(reset);
-            check(state.Settings.DownloadsRowSpacing == 4 && state.Settings.DownloadsShowTime && !state.Settings.DownloadsAlwaysShowFolder && state.Settings.DownloadsRevealMode == "WindowsExplorer",
+            check(state.Settings.DownloadsRowSpacing == SurfaceSizing.DefaultRowSpacing && state.Settings.DownloadsShowTime && !state.Settings.DownloadsAlwaysShowFolder && state.Settings.DownloadsRevealMode == "WindowsExplorer",
                 "Reset restores row presentation while preserving the explicit file-manager preference");
             settings.ShowSection("Style"); check(!preview.IsVisible, "Downloads preview only occupies Settings space in its own section");
             settings.Close(); settings = null; session.TrySave();
-            var loaded = new StateStore(store.Root).Load(); check(loaded.Settings.DownloadsRevealMode == "WindowsExplorer" && loaded.Settings.DownloadsRowSpacing == 4, "Downloads reveal and spacing preferences survive closing Settings and restarting storage");
+            var loaded = new StateStore(store.Root).Load(); check(loaded.Settings.DownloadsRevealMode == "WindowsExplorer" && loaded.Settings.DownloadsRowSpacing == SurfaceSizing.DefaultRowSpacing, "Downloads reveal and spacing preferences survive closing Settings and restarting storage");
         }
         finally { settings?.Close(); stack.DisposeView(); IconAssets.Initialize(root); original.ShowDock(); library.ShowShelf(); }
     }
