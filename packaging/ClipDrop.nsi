@@ -35,15 +35,15 @@ VIAddVersionKey /LANG=1033 "FileVersion" "${MyAppVersion}"
 VIAddVersionKey /LANG=1033 "FileDescription" "ClipDrop ${MyAppRelease} Preview Setup"
 VIAddVersionKey /LANG=1033 "CompanyName" "NasaatR"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "Made by Nasaat"
-!define MUI_ICON "../src/ClipDrop.Windows/Assets/ClipDrop.ico"
-!define MUI_UNICON "../src/ClipDrop.Windows/Assets/ClipDrop.ico"
+!define MUI_ICON "..\src\ClipDrop.Windows\Assets\ClipDrop.ico"
+!define MUI_UNICON "..\src\ClipDrop.Windows\Assets\ClipDrop.ico"
 BrandingText "Made by Nasaat"
 !define MUI_DIRECTORYPAGE_TEXT_TOP "Choose the ClipDrop program folder. Updates keep the existing folder; clips and settings remain in your separate user-data folder."
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\ClipDrop.exe"
 !define MUI_FINISHPAGE_RUN_PARAMETERS "--show"
 !define MUI_FINISHPAGE_RUN_TEXT "Open ClipDrop"
-!insertmacro MUI_PAGE_LICENSE "../LICENSE"
+!insertmacro MUI_PAGE_LICENSE "..\LICENSE"
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -181,7 +181,7 @@ Section "ClipDrop application (required)" Core
   legacy_done:
  ${EndIf}
  SetOutPath "$INSTDIR"
- File /r "${PublishDir}/*"
+ File /r "${PublishDir}\*"
  WriteUninstaller "$INSTDIR\unins000.exe"
  CreateDirectory "$SMPROGRAMS\ClipDrop"
  CreateShortcut "$SMPROGRAMS\ClipDrop\ClipDrop.lnk" "$INSTDIR\ClipDrop.exe" "--show"
