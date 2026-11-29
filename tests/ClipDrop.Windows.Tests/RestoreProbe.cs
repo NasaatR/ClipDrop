@@ -21,8 +21,10 @@ internal static class RestoreProbe
         backupState.Items.AddRange(new[] { conflict, addition, image });
         var path = Path.Combine(root, "restore-ui.clipdrop.zip"); BackupArchive.Create(source.Root, source.CaptureSnapshot(backupState), path);
         var store = new StateStore(Path.Combine(root, "restore-ui-current")); var state = store.Load();
-        var current = ShelfItem.FromText("Locally edited text"); current.Id = conflict.Id; current.IsPinned = true;
-        state.Items.Add(current); state.Settings.DockOpacity = 0; state.Settings.AlwaysOnTop = false;
+        var current = ShelfItem.FromText("Locally edited text"); current.Id = conflict.Id;
+        state.Items.Add(current);
+        PanelSets.SetMembership(state, state.ActivePanelId, new[] { current.Id }, true);
+        state.Settings.DockOpacity = 0; state.Settings.AlwaysOnTop = false;
         using var session = new ShelfSession(store, state); session.Change(); check(session.TrySave(), "Restore UI baseline is durably saved");
         var settings = state.Settings; var panel = state.Panels.Single();
         var section = new BackupSection(store.Root, session.BackupSnapshot, session);
@@ -56,9 +58,13 @@ internal static class RestoreProbe
                 "Live restoration preserves unchanged item objects, settings and panel references across views");
             check(new StateStore(store.Root).Load().Items.Count == 3 && !state.Items.Single(i => i.Id == addition.Id).IsPinned,
                 "Restored additions are saved in Library without changing active dock membership");
-            var undo = UiProbe.Find<Button>(section, b => b.Content as string == "Undo restoration"); UiProbe.Click(undo);
-            check(section.StatusText.Contains("undone and saved") && session.BackupSnapshot().SequenceEqual(before),
-                "Undo restoration button recovers exact prior metadata and acknowledges its saved result");
+            var undo = UiProbe.Find<Button>(section, b => b.Content as string == "Undo restoration");
+            undo.BringIntoView(); UiProbe.Pump(); UiProbe.Click(undo);
+            check(section.StatusText.Contains("undone and saved"),
+                "Undo restoration acknowledges its saved result: " + section.StatusText);
+            check(session.BackupSnapshot().SequenceEqual(before) &&
+                File.ReadAllBytes(Path.Combine(store.Root, "shelf.json")).SequenceEqual(before),
+                "Undo restoration recovers exact prior metadata in memory and on disk");
             var recheck = section.InspectFrom(path); check(UiProbe.Until(() => recheck.IsCompleted, 10000), "Restore can be inspected again after Undo");
             var choice = UiProbe.Find<ComboBox>(section, _ => true); choice.SelectedIndex = 1;
             var apply = section.RestoreSelected();
