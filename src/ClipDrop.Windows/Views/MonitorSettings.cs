@@ -18,6 +18,8 @@ public sealed class MonitorSettings : StackPanel, IDisposable
     public void RefreshPreferences() => Refresh();
     private void Refresh()
     {
+        var focusedName = IsKeyboardFocusWithin && System.Windows.Input.Keyboard.FocusedElement is DependencyObject focused
+            ? System.Windows.Automation.AutomationProperties.GetName(focused) : "";
         Children.Clear(); var displays = _docks.Displays;
         void ResetRow(FrameworkElement control, string name, Action reset, bool changed)
         {
@@ -31,16 +33,19 @@ public sealed class MonitorSettings : StackPanel, IDisposable
         {
             var minX = displays.Min(d => d.Left); var minY = displays.Min(d => d.Top);
             var width = displays.Max(d => d.Left + d.Width) - minX; var height = displays.Max(d => d.Top + d.Height) - minY;
-            var scale = Math.Min(400 / width, 100 / height);
-            var map = new Canvas { Width = width * scale, Height = height * scale, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 12) };
-            foreach (var display in displays)
+            if (width > 0 && height > 0)
             {
-                var box = new Border { Width = Math.Max(30, display.Width * scale - 3), Height = Math.Max(24, display.Height * scale - 3), CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(1), ToolTip = display.Label,
-                    Child = new TextBlock { Text = display.Label.Split('·')[0].Trim(), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
-                box.SetResourceReference(Border.BackgroundProperty, "Control"); box.SetResourceReference(Border.BorderBrushProperty, "Stroke");
-                Canvas.SetLeft(box, (display.Left - minX) * scale); Canvas.SetTop(box, (display.Top - minY) * scale); map.Children.Add(box);
+                var scale = Math.Min(400 / width, 100 / height);
+                var map = new Canvas { Width = width * scale, Height = height * scale, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 12) };
+                foreach (var display in displays)
+                {
+                    var box = new Border { Width = Math.Max(30, display.Width * scale - 3), Height = Math.Max(24, display.Height * scale - 3), CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(1), ToolTip = display.Label,
+                        Child = new TextBlock { Text = display.Label.Split('·')[0].Trim(), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+                    box.SetResourceReference(Border.BackgroundProperty, "Control"); box.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+                    Canvas.SetLeft(box, (display.Left - minX) * scale); Canvas.SetTop(box, (display.Top - minY) * scale); map.Children.Add(box);
+                }
+                Children.Add(map);
             }
-            Children.Add(map);
             Children.Add(new TextBlock { Text = "Clip panel", Margin = new Thickness(0, 0, 0, 4) });
             var mode = new ComboBox { ItemsSource = new[] { "One movable panel", "Duplicate on every display", "Duplicate on selected displays" }, SelectedIndex = !_settings.MirrorDocks ? 0 : _settings.AllDockDisplays ? 1 : 2, MinHeight = 32 };
             System.Windows.Automation.AutomationProperties.SetName(mode, "Clip panel mode"); ResetRow(mode, "Clip panel mode", () => { _settings.MirrorDocks = false; _settings.AllDockDisplays = false; Commit(); }, _settings.MirrorDocks);
@@ -95,6 +100,15 @@ public sealed class MonitorSettings : StackPanel, IDisposable
         hint.SetResourceReference(TextBlock.ForegroundProperty, "Muted"); Children.Add(new Expander { Header = "Display help", Content = hint, Margin = new Thickness(0, 6, 0, 0) });
         var offline = _settings.Docks.Count(d => !displays.Any(s => DockPlanning.Same(s.Id, d.DisplayId)));
         if (offline > 0) Children.Add(new TextBlock { Text = $"{offline} disconnected display layout(s) kept", FontSize = 11, Margin = new Thickness(0, 5, 0, 0) });
+        if (!string.IsNullOrEmpty(focusedName)) RestoreFocus(this, focusedName);
+    }
+    private static bool RestoreFocus(DependencyObject node, string name)
+    {
+        if (node is UIElement { Focusable: true, IsEnabled: true } element && System.Windows.Automation.AutomationProperties.GetName(node) == name)
+        { element.Focus(); return true; }
+        foreach (var child in LogicalTreeHelper.GetChildren(node).OfType<DependencyObject>())
+            if (RestoreFocus(child, name)) return true;
+        return false;
     }
     public void Dispose() => _docks.DisplaysChanged -= Refresh;
 }

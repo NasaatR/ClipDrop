@@ -18,49 +18,73 @@ public sealed class FileNameText : TextBlock
     public bool PreserveEnd { get => (bool)GetValue(PreserveEndProperty); set => SetValue(PreserveEndProperty, value); }
     private string _signature = "";
     private double _width = double.NaN;
+    private double _fittedWidth = double.NaN;
     private bool _queued;
     public FileNameText()
     {
         TextWrapping = TextWrapping.NoWrap; TextTrimming = TextTrimming.CharacterEllipsis;
-        SizeChanged += (_, e) => Fit(e.NewSize.Width);
+        SizeChanged += (_, e) =>
+        {
+            if (double.IsNaN(Width) && HorizontalAlignment != HorizontalAlignment.Stretch && _width > 0 &&
+                !double.IsNaN(_fittedWidth) && Math.Abs(e.NewSize.Width - _fittedWidth) <= 1.5 && e.NewSize.Width < _width)
+                return;
+            Fit(e.NewSize.Width);
+        };
         Loaded += (_, _) => Fit(ActualWidth);
     }
     private static void Changed(DependencyObject owner, DependencyPropertyChangedEventArgs e)
     {
         var label = (FileNameText)owner;
         System.Windows.Automation.AutomationProperties.SetName(label, label.FullText ?? "");
-        if (label.ActualWidth > 0) label.Fit(label.ActualWidth);
-        else label.Text = label.FullText ?? "";
+        label._signature = ""; label._width = double.NaN; label._fittedWidth = double.NaN;
+        var budget = label.Budget(label.ActualWidth);
+        if (budget > 0) label.Fit(budget);
+        else { label.TextTrimming = TextTrimming.CharacterEllipsis; label.Text = label.FullText ?? ""; }
     }
     static FileNameText()
     {
         foreach (var property in new[] { FontFamilyProperty, FontSizeProperty, FontWeightProperty,
-            FontStyleProperty, FontStretchProperty, LanguageProperty, FlowDirectionProperty })
+            FontStyleProperty, FontStretchProperty, LanguageProperty, FlowDirectionProperty, PaddingProperty, WidthProperty, MaxWidthProperty })
             property.OverrideMetadata(typeof(FileNameText), new FrameworkPropertyMetadata(FormatChanged));
     }
-    private static void FormatChanged(DependencyObject owner, DependencyPropertyChangedEventArgs e) => ((FileNameText)owner).QueueFit();
+    private static void FormatChanged(DependencyObject owner, DependencyPropertyChangedEventArgs e)
+    {
+        var label = (FileNameText)owner;
+        label._signature = ""; label._width = double.NaN; label._fittedWidth = double.NaN;
+        label.QueueFit();
+    }
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
-    { base.OnDpiChanged(oldDpi, newDpi); QueueFit(); }
+    { base.OnDpiChanged(oldDpi, newDpi); _signature = ""; _width = double.NaN; _fittedWidth = double.NaN; QueueFit(); }
     private void QueueFit()
     {
         if (_queued || !IsLoaded) return;
         _queued = true;
         Dispatcher.BeginInvoke(() => { _queued = false; if (IsLoaded) Fit(ActualWidth); }, System.Windows.Threading.DispatcherPriority.Render);
     }
-    private void Fit(double width)
+    private double Budget(double actual)
     {
+        var width = double.IsFinite(Width) ? Width : actual;
+        if (double.IsFinite(MaxWidth)) width = Math.Min(width, MaxWidth);
+        return width;
+    }
+    private void Fit(double actual)
+    {
+        var width = Budget(actual);
+        if (!double.IsFinite(width) || width <= 0) return;
         var name = FullText ?? "";
         var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-        var signature = string.Join("|", name, PreserveEnd, FontFamily.Source, FontSize, FontWeight, FontStyle, FontStretch, Language.IetfLanguageTag, dpi, FlowDirection);
+        var available = Math.Max(0, width - Padding.Left - Padding.Right - .5);
+        var signature = string.Join("|", name, PreserveEnd, FontFamily.Source, FontSize, FontWeight, FontStyle, FontStretch, Language.IetfLanguageTag, dpi, FlowDirection, Padding);
         if (_signature == signature && _width.Equals(width)) return;
         _signature = signature; _width = width;
         if (!PreserveEnd)
-        { TextTrimming = TextTrimming.CharacterEllipsis; Text = name; return; }
+        { _fittedWidth = double.NaN; TextTrimming = TextTrimming.CharacterEllipsis; if (Text != name) Text = name; return; }
         CultureInfo culture;
         try { culture = Language.GetSpecificCulture(); } catch (InvalidOperationException) { culture = CultureInfo.CurrentUICulture; }
         var typeface = new Typeface(FontFamily, FontStyle, FontWeight, FontStretch);
-        var fitted = FileNameElision.Fit(name, Math.Max(0, width - .5), text => new FormattedText(text, culture, FlowDirection,
-            typeface, FontSize, Brushes.Black, dpi).WidthIncludingTrailingWhitespace);
+        double Measure(string text) => new FormattedText(text, culture, FlowDirection, typeface, FontSize, Brushes.Black, dpi).WidthIncludingTrailingWhitespace;
+        var fitted = FileNameElision.Fit(name, available, Measure);
+        _fittedWidth = Measure(fitted) + Padding.Left + Padding.Right;
         if (Text != fitted) Text = fitted;
     }
     protected override AutomationPeer OnCreateAutomationPeer() => new FullNamePeer(this);

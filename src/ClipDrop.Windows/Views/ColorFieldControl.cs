@@ -38,7 +38,8 @@ public sealed class ColorFieldControl : Grid
     private string _openingValue = "";
     private readonly Func<Action>? _captureRestore;
     private Action? _restoreOpening;
-    private bool _writing, _returnFocus, _ignoreClick;
+    private bool _writing, _returnFocus;
+    private long _ignoreClickUntil;
     private ColorPickerView.Draft? _draft;
     private string _draftValue = "";
     private RgbColor? _lastResolved;
@@ -57,7 +58,7 @@ public sealed class ColorFieldControl : Grid
         System.Windows.Automation.AutomationProperties.SetName(_picker, name + " color picker");
         _picker.Click += (_, _) =>
         {
-            if (_ignoreClick) { _ignoreClick = false; return; }
+            if (Environment.TickCount64 < _ignoreClickUntil) { _ignoreClickUntil = 0; return; }
             if (_popup?.IsOpen == true) Close(true);
             else Open();
         };
@@ -72,7 +73,7 @@ public sealed class ColorFieldControl : Grid
         System.Windows.Automation.AutomationProperties.SetLiveSetting(_status, System.Windows.Automation.AutomationLiveSetting.Polite); Children.Add(_status);
         _preview.Tick += (_, _) => Flush();
         Loaded += (_, _) => {
-            _ignoreClick = false; _owner = Window.GetWindow(this);
+            _ignoreClickUntil = 0; _owner = Window.GetWindow(this);
             if (_owner is not null) { _owner.Closing += OwnerClosing; _owner.LocationChanged += OwnerMoved; _owner.SizeChanged += OwnerResized; _owner.Deactivated += OwnerDeactivated; }
             Sync();
         };
@@ -179,7 +180,7 @@ public sealed class ColorFieldControl : Grid
             _popup = new Popup { PlacementTarget = _picker, Placement = PlacementMode.Custom, CustomPopupPlacementCallback = PlacePicker, AllowsTransparency = true, StaysOpen = false, PopupAnimation = PopupAnimation.None };
             Children.Add(_popup);
             _popup.Closed += (_, _) => {
-                _ignoreClick = Mouse.LeftButton == MouseButtonState.Pressed && _picker.IsMouseOver;
+                _ignoreClickUntil = Mouse.LeftButton == MouseButtonState.Pressed && _picker.IsMouseOver ? Environment.TickCount64 + 250 : 0;
                 _view?.CommitPendingInput(); Flush();
                 _draft = _view?.CaptureDraft(); _draftValue = _read();
                 if (_view is not null) { _view.Changed -= Preview; _view.CommitRequested -= Flush; }

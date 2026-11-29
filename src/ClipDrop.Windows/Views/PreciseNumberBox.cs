@@ -25,7 +25,12 @@ public sealed class PreciseNumberBox : NumberBox
         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && e.Key is Key.Up or Key.Down)
         {
             if ((double.TryParse(Text, NumberStyles.Float, CultureInfo.CurrentCulture, out var value) || double.TryParse(Text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)) && double.IsFinite(value))
-                Value = Math.Clamp(value + (e.Key == Key.Up ? 1 : -1) * SmallChange / 10, Minimum, Maximum);
+            {
+                var next = Math.Clamp(value + (e.Key == Key.Up ? 1 : -1) * SmallChange / 10, Minimum, Maximum);
+                Value = next;
+                Text = next.ToString(MaxDecimalPlaces > 0 ? "0." + new string('#', MaxDecimalPlaces) : "0", CultureInfo.CurrentCulture);
+                CaretIndex = Text.Length;
+            }
             e.Handled = true; return;
         }
         base.OnPreviewKeyDown(e);

@@ -12,7 +12,7 @@
    <Image x:Name="Thumbnail" Stretch="Uniform"/>
    <Border x:Name="ExtensionBadge" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Center" Background="{DynamicResource Surface}" CornerRadius="2" Padding="2,0"><TextBlock x:Name="ExtensionLabel" FontSize="8" FontWeight="Bold" Foreground="{DynamicResource Ink}"/></Border>
   </Grid>
-  <Grid x:Name="NameArea" Tag="{DynamicResource DownloadsDimOpacity}" Grid.Column="1">
+  <Grid x:Name="NameArea" Tag="{DynamicResource DownloadsDimOpacity}" Grid.Column="1" SizeChanged="OnRowSizeChanged">
    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
    <Grid x:Name="NameSlot" ClipToBounds="False"><views:FileNameText x:Name="FileName" FullText="{Binding File.Name}" HorizontalAlignment="Left" VerticalAlignment="Center" FontSize="{DynamicResource DownloadsNameFontSize}" FlowDirection="LeftToRight"/></Grid>
    <TextBlock x:Name="Timestamp" Grid.Column="1" Text="{Binding Time}" Visibility="{DynamicResource DownloadsTimeVisibility}" Foreground="{DynamicResource Muted}" FontSize="10" VerticalAlignment="Center" Margin="5,0,0,0"/>

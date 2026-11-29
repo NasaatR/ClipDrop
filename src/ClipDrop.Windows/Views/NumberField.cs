@@ -32,12 +32,14 @@ public sealed class NumberField : Grid
         Label = label; _unit = unit; _read = read; _write = write; _min = min; _max = max; _step = step; _decimals = decimals;
         _default = Math.Clamp(defaultValue ?? read(), min, max);
         ColumnDefinitions.Add(new ColumnDefinition()); ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(88) }); ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
-        Rail = new ScrubSlider { Minimum = min, Maximum = sliderMax ?? max, SmallChange = step, LargeChange = Math.Max(step, ((sliderMax ?? max) - min) / 10), MinWidth = 48, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), ToolTip = $"{label} · double-click to reset to {_default:0.##} {unit}" };
+        var unitSuffix = unit.Length > 0 ? " " + unit : "";
+        var unitTag = unit.Length > 0 ? $" ({unit})" : "";
+        Rail = new ScrubSlider { Minimum = min, Maximum = sliderMax ?? max, SmallChange = step, LargeChange = Math.Max(step, ((sliderMax ?? max) - min) / 10), MinWidth = 48, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), ToolTip = $"{label} · double-click to reset to {_default:0.##}{unitSuffix}" };
         _box = new PreciseNumberBox { Minimum = min, Maximum = max, SmallChange = step, LargeChange = Math.Max(step, (max - min) / 10), MaxDecimalPlaces = decimals,
             SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Hidden, ClearButtonEnabled = false, AcceptsExpression = false,
             MinHeight = 36, MinWidth = 0, Padding = new Thickness(6, 4, 6, 4), TextAlignment = TextAlignment.Right, VerticalContentAlignment = VerticalAlignment.Center,
-            Style = (Style)Application.Current.FindResource("PreciseNumberBoxStyle"), ToolTip = $"{label} ({unit}) · {min:0.##}–{max:0.##}" };
-        ResetButton = global::ClipDrop.Windows.Views.ResetButton.Create(label, $"Default: {_default:0.##} {unit} · double-click to reset · Shift-drag for fine control");
+            Style = (Style)Application.Current.FindResource("PreciseNumberBoxStyle"), ToolTip = $"{label}{unitTag} · {min:0.##}–{max:0.##}" };
+        ResetButton = global::ClipDrop.Windows.Views.ResetButton.Create(label, $"Default: {_default:0.##}{unitSuffix} · double-click to reset · Shift-drag for fine control");
         System.Windows.Automation.AutomationProperties.SetName(Input, label + " value"); System.Windows.Automation.AutomationProperties.SetName(Rail, label + " slider");
         System.Windows.Automation.AutomationProperties.SetName(ResetButton, "Reset " + label);
         Children.Add(Rail);
@@ -85,7 +87,8 @@ public sealed class NumberField : Grid
             var current = Normalize(_read());
             Rail.Value = current;
             _box.Value = current;
-            _box.Text = current.ToString("0.##", CultureInfo.CurrentCulture);
+            var format = _decimals > 0 ? "0." + new string('#', _decimals) : "0";
+            _box.Text = current.ToString(format, CultureInfo.CurrentCulture);
         }
         finally { _syncing = false; }
         Input.SetResourceReference(Control.BorderBrushProperty, "Stroke");
@@ -108,8 +111,9 @@ public sealed class NumberField : Grid
     public void UpdateDefault(double value)
     {
         _default = Math.Clamp(value, _min, _max);
-        ResetButton.ToolTip = $"Default: {_default:0.##} {_unit} · double-click to reset · Shift-drag for fine control";
-        Rail.ToolTip = $"{Label} · double-click to reset to {_default:0.##} {_unit}";
+        var unitSuffix = _unit.Length > 0 ? " " + _unit : "";
+        ResetButton.ToolTip = $"Default: {_default:0.##}{unitSuffix} · double-click to reset · Shift-drag for fine control";
+        Rail.ToolTip = $"{Label} · double-click to reset to {_default:0.##}{unitSuffix}";
         ResetButton.IsEnabled = Math.Abs(Normalize(_read()) - Normalize(_default)) > .00001;
     }
     public void ResetToDefault()
@@ -118,7 +122,13 @@ public sealed class NumberField : Grid
         if (_read() != _default) _write(_default);
         Sync();
     }
-    public void RestoreDraft(string text) { Input.Text = text; _invalidDraft = !TryDraft(out _); }
+    public void RestoreDraft(string text)
+    {
+        Input.Text = text;
+        _invalidDraft = !TryDraft(out _);
+        if (_invalidDraft) Input.BorderBrush = Brushes.IndianRed;
+        else Input.SetResourceReference(Control.BorderBrushProperty, "Stroke");
+    }
     public bool HasDraft => !TryDraft(out var value) || Math.Abs(value - Normalize(_read())) > .00001;
     private bool TryDraft(out double value) =>
         (double.TryParse(Input.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out value) || double.TryParse(Input.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)) && double.IsFinite(value) && value >= _min && value <= _max;

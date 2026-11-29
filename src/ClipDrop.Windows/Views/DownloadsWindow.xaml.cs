@@ -171,7 +171,8 @@ public partial class DownloadsWindow : Window
         if (_refreshing) return;
         // Keyboard navigation remains a normal ListBox interaction.
         _selection.Clear();
-        foreach (var row in Files.SelectedItems.Cast<Row>()) _selection.Click(_rows.Select(r => r.File.Path).ToArray(), row.File.Path, true, false, true);
+        var paths = _rows.Select(r => r.File.Path).ToArray();
+        foreach (var row in Files.SelectedItems.Cast<Row>()) _selection.Click(paths, row.File.Path, true, false, true);
         UpdateCount();
     }
     private void OnCapsule(object sender, RoutedEventArgs e) => _presence.Reveal();
@@ -220,9 +221,9 @@ public partial class DownloadsWindow : Window
     }
     private void OnRowUp(object sender, MouseButtonEventArgs e)
     {
-        if (!_origin.HasValue && IsRowAction(e.OriginalSource as DependencyObject)) return;
-        var open = _origin.HasValue && _pressClicks == 2 && _pressModifiers == ModifierKeys.None ? _pressedRow?.RowItem.Item : null;
-        if (_origin.HasValue && _pressedRow is Row row && _pressModifiers == ModifierKeys.None) { _selection.Single(row.File.Path); SyncSelection(); }
+        if (!_origin.HasValue) return;
+        var open = _pressClicks == 2 && _pressModifiers == ModifierKeys.None ? _pressedRow?.RowItem.Item : null;
+        if (_pressedRow is Row row && _pressModifiers == ModifierKeys.None) { _selection.Single(row.File.Path); SyncSelection(); }
         ClearGesture();
         if (open is not null) Open(open); else Refresh();
     }
@@ -248,7 +249,7 @@ public partial class DownloadsWindow : Window
         { var item = new MenuItem { Header = name, FontSize = 11.5, Padding = new Thickness(6, 3, 6, 3) }; item.Click += (_, _) => { menu.IsOpen = false; Dispatcher.BeginInvoke(action); }; menu.Items.Add(item); }
         Add(_feed.IsChrome ? "Connect Chrome" : "Open folder", () => OnSource(this, new()));
         Add("Refresh", _feed.RequestRefresh);
-        Add("Select all", () => { foreach (var row in _rows) if (!_selection.Ids.Contains(row.File.Path)) _selection.Click(_rows.Select(r => r.File.Path).ToArray(), row.File.Path, true, false, true); SyncSelection(); });
+        Add("Select all", () => { var paths = _rows.Select(r => r.File.Path).ToArray(); foreach (var row in _rows) if (!_selection.Ids.Contains(row.File.Path)) _selection.Click(paths, row.File.Path, true, false, true); SyncSelection(); });
         Add("Settings", () => { Dismiss(); _settings(); }); Add("Close downloads stack", _close);
     }
     private void OnRowMenu(object sender, MouseButtonEventArgs e)
@@ -270,12 +271,13 @@ public partial class DownloadsWindow : Window
         }
         if (clips.Length == 1) Add("Open", "Open", () => Open(clips[0]), "Enter");
         Add(clips.Length > 1 ? $"Copy {clips.Length}" : "Copy", "Copy", () => Copy(clips), "Ctrl+C");
-        if (clips.Any(ShelfSession.CanSendToFigma)) Add("Send to Figma", "SendToFigma", () => _session.SendToFigma(clips));
+        if (clips.Any(ShelfSession.CanSendToFigma)) Add("Send to Figma", "SendToFigma", () => { Dismiss(); _session.SendToFigma(clips); });
         Add("Save to Library", "Save", () => Save(clips));
         if (clips.Length == 1) Add("Show in Explorer", "Folder", () => RevealFolder(clips[0].FilePath!));
         menu.Items.Add(new Separator());
         Add(clips.Length > 1 ? "Copy file names" : "Copy file name", "CopyName", () => CopyFileNames(clips));
         Add(clips.Length > 1 ? "Copy paths" : "Copy path", "CopyPath", () => { if (_session.Copy(clips, true)) Dismiss(); });
+        menu.Closed += (_, _) => { if (ReferenceEquals(Files.ContextMenu, menu)) Files.ContextMenu = null; };
         Files.ContextMenu = menu; PopupDismiss.Attach(menu, this); ClipMenu.Show(menu, anchor, keyboard);
     }
     private void CopyFileNames(ShelfItem[] clips)

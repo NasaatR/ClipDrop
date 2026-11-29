@@ -179,7 +179,7 @@ internal sealed class IconSettingsEditor
         var custom = _settings.PngIcons.ContainsKey(key);
         _role.Text = AutomationProperties.GetName(selected) + (custom ? "  ·  Custom image" : "  ·  Glass icon");
         _reset.IsEnabled = !_busy && custom;
-        _paste.IsEnabled = _browse.IsEnabled = !_busy;
+        _paste.IsEnabled = _browse.IsEnabled = Gallery.IsEnabled = !_busy;
         foreach (var (role, styles) in _builtInStyles)
         {
             styles.Row.Visibility = key == role ? Visibility.Visible : Visibility.Collapsed;
@@ -228,7 +228,7 @@ internal sealed class IconSettingsEditor
             throw new InvalidDataException("Copy an image or a single image file, then click Paste image.");
         }
         catch (ExternalException) { _status.Text = "Clipboard busy · click Paste image again"; }
-        catch (Exception ex) when (ex is InvalidDataException or IOException or NotSupportedException or ArgumentException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         { _status.Text = ex.Message; }
     }
 

@@ -38,7 +38,7 @@ public sealed class BackupSection : StackPanel, IDisposable
         RefreshUndo();
         if (_session is not null) _session.Changed += RefreshUndo;
         _checkPlan.Click += async (_, _) => await CheckPlan();
-        _comparison.ChoicesChanged += () => { if (!_disposed && !IsExporting) _status.Text = "Choices changed · check restore plan again"; };
+        _comparison.ChoicesChanged += () => { if (!_disposed && !IsExporting) _status.Text = _session is null ? "Choices changed · check restore plan again" : "Choices changed · press Restore selected clips to apply"; };
         _status.SetResourceReference(TextBlock.ForegroundProperty, "Muted"); Children.Add(_status); Children.Add(_details); Children.Add(_comparison);
         var restoreActions = new WrapPanel(); restoreActions.Children.Add(_restore); restoreActions.Children.Add(_undo); Children.Add(restoreActions);
         var hint = new TextBlock { Text = "Backups include settings, icons, styles, clips, Trash, panels and clipboard content. Restore selected clips preserves your current settings and panels; new clips appear in Library. Archived Trash is not imported. External files remain references. Use Settings only above to transfer preferences.", FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 4) };

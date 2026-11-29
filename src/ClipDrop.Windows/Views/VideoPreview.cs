@@ -21,7 +21,7 @@ public sealed class VideoPreview : Grid, IDisposable
     private readonly TextBlock _time = new() { Text = "0:00", VerticalAlignment = VerticalAlignment.Center, MinWidth = 80, TextAlignment = TextAlignment.Right };
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly DispatcherTimer _loading = new() { Interval = TimeSpan.FromSeconds(8) };
-    private bool _opened, _playing, _scrubbing, _disposed;
+    private bool _opened, _playing, _ended, _scrubbing, _disposed;
     public MediaElement Media => _media;
     public bool HasOpened => _opened;
     public bool HasFailed { get; private set; }
@@ -52,11 +52,13 @@ public sealed class VideoPreview : Grid, IDisposable
             UpdateTime();
         };
         _media.MediaFailed += (_, _) => Failed();
-        _media.MediaEnded += (_, _) => { _playing = false; _play.Content = "Replay"; _tick.Stop(); UpdateTime(); };
+        _media.MediaEnded += (_, _) => { _playing = false; _ended = true; _play.Content = "Replay"; _tick.Stop(); UpdateTime(); };
         _seek.PreviewMouseLeftButtonDown += (_, _) => _scrubbing = true;
         _seek.PreviewMouseLeftButtonUp += (_, _) => { _scrubbing = false; Seek(); };
         _seek.LostMouseCapture += (_, _) => { if (_scrubbing) { _scrubbing = false; Seek(); } };
-        _seek.PreviewKeyUp += (_, e) => { if (e.Key is Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown) Seek(); };
+        _seek.PreviewKeyDown += (_, e) => { if (e.Key is Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown) _scrubbing = true; };
+        _seek.PreviewKeyUp += (_, e) => { if (e.Key is Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown) { _scrubbing = false; Seek(); } };
+        _seek.LostKeyboardFocus += (_, _) => { if (_scrubbing) { _scrubbing = false; Seek(); } };
         _tick.Tick += (_, _) => UpdateTime();
         _loading.Tick += (_, _) => Failed();
         IsVisibleChanged += (_, _) => { if (!IsVisible && _playing) { _media.Pause(); _playing = false; _play.Content = "Play"; _tick.Stop(); _loading.Stop(); } };
@@ -74,8 +76,8 @@ public sealed class VideoPreview : Grid, IDisposable
         try
         {
             if (_playing) { _media.Pause(); _playing = false; _play.Content = "Play"; _tick.Stop(); _loading.Stop(); return; }
-            if (!_opened) { HasFailed = false; _message.Text = "Loading preview…"; _message.Visibility = Visibility.Visible; _media.Source = new Uri(Path.GetFullPath(_path)); _loading.Start(); }
-            else if (_seek.IsEnabled && _media.Position.TotalSeconds >= _seek.Maximum - .1) _media.Position = TimeSpan.Zero;
+            if (!_opened) { HasFailed = false; _ended = false; _message.Text = "Loading preview…"; _message.Visibility = Visibility.Visible; _media.Source = new Uri(Path.GetFullPath(_path)); _loading.Start(); }
+            else if (_ended || (_seek.IsEnabled && _media.Position.TotalSeconds >= _seek.Maximum - .1)) { _media.Position = TimeSpan.Zero; _ended = false; }
             _media.Play(); _playing = true; _play.Content = "Pause"; _tick.Start();
         }
         catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or System.Runtime.InteropServices.COMException or IOException) { Failed(); }
@@ -95,8 +97,8 @@ public sealed class VideoPreview : Grid, IDisposable
     }
     private void Failed(string text = "Preview unavailable for this codec. Use Open in app.")
     {
-        HasFailed = true; _loading.Stop(); _tick.Stop(); _playing = false; _opened = false; _seek.IsEnabled = false;
-        _media.Close(); _play.Content = "Retry"; _poster.Visibility = Visibility.Visible; _message.Text = text; _message.Visibility = Visibility.Visible;
+        HasFailed = true; _loading.Stop(); _tick.Stop(); _playing = false; _opened = false; _ended = false; _seek.IsEnabled = false;
+        _media.Close(); _media.Source = null; _play.Content = "Retry"; _poster.Visibility = Visibility.Visible; _message.Text = text; _message.Visibility = Visibility.Visible;
     }
     public void Dispose()
     {

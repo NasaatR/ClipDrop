@@ -18,6 +18,7 @@ public partial class PanelsWindow : Window
     private string? _sourcePanel;
     private bool _closed, _refreshing;
     private string[] _pending = Array.Empty<string>();
+    private string[] _lastSelection = Array.Empty<string>();
     public PanelsWindow(ShelfSession session, DockCoordinator? docks = null)
     {
         _session = session; _docks = docks; InitializeComponent();
@@ -39,7 +40,7 @@ public partial class PanelsWindow : Window
     }
     private Row[] Selected() => PanelList.SelectedItems.Cast<Row>().ToArray();
     private string[] SelectedIds() => Selected().Select(r => r.Panel.Id).ToArray();
-    private string NewName(string prefix) => Enumerable.Range(1, 101).Select(i => prefix + " " + i).First(n => _session.State.Panels.All(p => p.Name != n));
+    private string NewName(string prefix) => Enumerable.Range(1, int.MaxValue).Select(i => prefix + " " + i).First(n => _session.State.Panels.All(p => p.Name != n));
     private void Refresh()
     {
         Appearance.Apply(_session.State.Settings, this); Topmost = _session.State.Settings.AlwaysOnTop;
@@ -77,7 +78,11 @@ public partial class PanelsWindow : Window
             OpenButton.Content = "Restore window";
         else OpenButton.Content = _closed ? "Restore & open" : "Use in dock";
         ClosePanelButton.IsEnabled = selected.Length > 0; MergeButton.IsEnabled = selected.Length > 1;
-        NameEditor.Text = selected.Length == 1 ? selected[0].Name : selected.Length > 1 ? "Combined" : "";
+        var ids = selected.Select(r => r.Panel.Id).ToArray();
+        var selectionChanged = !ids.SequenceEqual(_lastSelection);
+        _lastSelection = ids;
+        if (selectionChanged || !NameEditor.IsKeyboardFocusWithin)
+            NameEditor.Text = selected.Length == 1 ? selected[0].Name : selected.Length > 1 ? "Combined" : "";
         Hint.Text = selected.Length > 1 ? $"{selected.Length} panels · combine keeps the source panels" : "Ctrl/Shift to select several · closing keeps your clips";
     }
     private void OnSelection(object sender, SelectionChangedEventArgs e) { if (!_refreshing) UpdateActions(); }
@@ -144,6 +149,11 @@ public partial class PanelsWindow : Window
     private void OnKey(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape) { Close(); e.Handled = true; }
-        else if (e.Key == Key.Enter) { if (Keyboard.FocusedElement == NameEditor) OnRename(sender, e); else OnOpen(sender, e); e.Handled = true; }
+        else if (e.Key == Key.Enter)
+        {
+            if (Keyboard.FocusedElement == NameEditor) { OnRename(sender, e); e.Handled = true; }
+            else if (Keyboard.FocusedElement is not System.Windows.Controls.Primitives.ButtonBase and not ComboBox and not ComboBoxItem)
+            { OnOpen(sender, e); e.Handled = true; }
+        }
     }
 }

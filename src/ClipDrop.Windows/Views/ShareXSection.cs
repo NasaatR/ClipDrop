@@ -29,15 +29,26 @@ public sealed class ShareXSection : StackPanel, IDisposable
         System.Windows.Automation.AutomationProperties.SetName(selected, "Connected ShareX screenshots folder"); Children.Add(selected);
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(0, 4, 0, 4) };
         status.SetResourceReference(TextBlock.ForegroundProperty, "Muted"); Children.Add(status);
-        string? detected = null; string? localNotice = null;
-        void Update()
+        string? detected = null; string? localNotice = null; long noticeUntil = 0;
+        var refreshingStatus = false;
+        void SetNotice(string text) { localNotice = text; noticeUntil = Environment.TickCount64 + 6000; }
+        async void Update()
         {
             if (!IsVisible) return;
             selected.Text = settings.ShareXWatchFolder.Length == 0 ? "No folder connected" : settings.ShareXWatchFolder;
             disconnect.IsEnabled = settings.ShareXWatchFolder.Length > 0;
             detect.IsEnabled = detected is not null;
-            status.Text = localNotice ?? (!settings.ShareXEnabled ? "Receiving is paused · turn on Receive ShareX screenshots above" :
-                ShareXFolderMonitor.Status(root) + "\n" + ShareXIntake.Status(root));
+            if (localNotice is not null && Environment.TickCount64 < noticeUntil) { status.Text = localNotice; return; }
+            localNotice = null;
+            if (!settings.ShareXEnabled) { status.Text = "Receiving is paused · turn on Receive ShareX screenshots above"; return; }
+            if (refreshingStatus) return;
+            refreshingStatus = true;
+            try
+            {
+                var liveStatus = await Task.Run(() => ShareXFolderMonitor.Status(root) + "\n" + ShareXIntake.Status(root));
+                if (IsVisible && localNotice is null && settings.ShareXEnabled) status.Text = liveStatus;
+            }
+            finally { refreshingStatus = false; }
         }
         void Connect(string folder)
         {
@@ -47,9 +58,9 @@ public sealed class ShareXSection : StackPanel, IDisposable
                 if (!Directory.Exists(folder) || folder.StartsWith(@"\\", StringComparison.Ordinal)) throw new IOException("Choose an existing local screenshots folder.");
                 settings.ShareXWatchFolder = folder; settings.ShareXWatchSinceUtc = DateTimeOffset.UtcNow;
                 settings.ShareXEnabled = true; changed();
-                localNotice = save() ? "Folder connected · take a new screenshot. Existing older files are not imported." : "Connection not saved · retry Save now before capturing";
+                SetNotice(save() ? "Folder connected · take a new screenshot. Existing older files are not imported." : "Connection not saved · retry Save now before capturing");
             }
-            catch (Exception ex) when (ex is not OutOfMemoryException) { localNotice = "Could not connect folder · " + ex.Message; }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { SetNotice("Could not connect folder · " + ex.Message); }
             Update();
         }
         choose.Click += (_, _) => {
@@ -61,7 +72,7 @@ public sealed class ShareXSection : StackPanel, IDisposable
         detect.Click += (_, _) => { if (detected is not null) Connect(detected); };
         disconnect.Click += (_, _) => {
             settings.ShareXWatchFolder = ""; settings.ShareXWatchSinceUtc = null; changed();
-            localNotice = save() ? "Folder disconnected · direct ShareX Actions still work when receiving is enabled" : "Disconnect remains open · save failed"; Update();
+            SetNotice(save() ? "Folder disconnected · direct ShareX Actions still work when receiving is enabled" : "Disconnect remains open · save failed"); Update();
         };
         guide.Children.Add(new TextBlock { Text = "Only images saved after connection are accepted. Original files stay in place. Captures saved while ClipDrop is closed are picked up at its next start. This watches files, so no uploader or clipboard setup is needed.", TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(0, 3, 0, 8) });
         var advanced = new StackPanel();
@@ -85,21 +96,26 @@ public sealed class ShareXSection : StackPanel, IDisposable
         advanced.Children.Add(new TextBlock { Text = "Hidden window: ON · Output extension: empty · Delete input: OFF. Extensions: png,jpg,jpeg,webp,bmp,gif,avif,heif. Enable the action checkbox. In After capture tasks enable Save image to file AND Perform actions. For a custom hotkey, also check its own task overrides. Put ClipDrop after any image processors. The folder bridge and direct Action share one capture identity.", TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(0, 8, 0, 6) });
         var test = new Button { Content = "Test with a saved screenshot…", HorizontalAlignment = HorizontalAlignment.Left }; Children.Add(test);
         test.Click += async (_, _) => {
-            if (!settings.ShareXEnabled) { localNotice = "Enable Receive ShareX screenshots first"; Update(); return; }
+            if (!settings.ShareXEnabled) { SetNotice("Enable Receive ShareX screenshots first"); Update(); return; }
             var picker = new Microsoft.Win32.OpenFileDialog { Title = "Test the ClipDrop receiver with one saved screenshot", Filter = "Screenshot image|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.avif;*.heif", CheckFileExists = true };
             if (picker.ShowDialog(Window.GetWindow(this)) != true) return;
-            if (!save()) { localNotice = "Settings could not be saved · retry Save now"; Update(); return; }
+            if (!save()) { SetNotice("Settings could not be saved · retry Save now"); Update(); return; }
             test.IsEnabled = false;
             try
             {
                 var code = await Task.Run(() => ShareXIntake.Receive(new[] { "--import-sharex", picker.FileName }, root, () => { }));
-                localNotice = code == 0 ? "Test screenshot queued · check the dock or ShareX History" : ShareXIntake.Status(root);
+                SetNotice(code == 0 ? "Test screenshot queued · check the dock or ShareX History" : await Task.Run(() => ShareXIntake.Status(root)));
             }
             finally { test.IsEnabled = true; Update(); }
         };
-        _refresh.Tick += (_, _) => { localNotice = null; Update(); };
+        _refresh.Tick += (_, _) => Update();
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible) { Update(); _refresh.Start(); }
+            else _refresh.Stop();
+        };
         Loaded += async (_, _) => {
-            Update(); _refresh.Start();
+            if (IsVisible) { Update(); _refresh.Start(); }
             detected = await Task.Run(DetectFolder);
             if (IsLoaded) { detect.ToolTip = detected ?? "No standard ShareX screenshots folder found · use Connect screenshots folder"; Update(); }
         };

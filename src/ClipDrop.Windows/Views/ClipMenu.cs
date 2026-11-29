@@ -61,10 +61,11 @@ public static class ClipMenu
             }
             if (single)
             {
-                Add("Preview", "Preview", "Image", () => new PreviewWindow(selected[0]) { Owner = owner }.Show(), "Space");
+                Add("Preview", "Preview", "Image", () => new PreviewWindow(selected[0], owner).Show(), "Space");
                 var item = selected[0];
-                if (!new ItemRow(item).Missing && item.Kind is not (ItemKind.Text or ItemKind.Clipboard)) Add("Open in app", "Open", "Reveal", () => Open(item, session));
-                if (item.FilePath is not null && !new ItemRow(item).Missing) Add("Show in Explorer", "Reveal", "Folder", () => Reveal(item, session));
+                var available = item.FilePath is not string filePath || File.Exists(filePath) || Directory.Exists(filePath);
+                if (available && item.Kind is not (ItemKind.Text or ItemKind.Clipboard)) Add("Open in app", "Open", "Reveal", () => Open(item, session));
+                if (item.FilePath is not null && available) Add("Show in Explorer", "Reveal", "Folder", () => Reveal(item, session));
             }
             if (!trash && selected.Length > 0)
             {
@@ -75,7 +76,14 @@ public static class ClipMenu
                 Add("Save as panel…", "SavePanel", "Panels", () => session.ShowPanels(selected));
                 if (single && edit is not null) Add("Rename / group", "Edit", "Edit", () => edit(selected[0]), "F2");
             }
-            menu.Dispatcher.BeginInvoke(() => { if (menu.IsOpen) menu.Items.OfType<MenuItem>().FirstOrDefault(i => Equals(i.Tag, "Paste"))?.Focus(); }, DispatcherPriority.Input);
+            menu.Dispatcher.BeginInvoke(() =>
+            {
+                if (!menu.IsOpen) return;
+                var itemsList = menu.Items.OfType<MenuItem>().ToArray();
+                (itemsList.FirstOrDefault(i => Equals(i.Tag, "Paste")) ??
+                 itemsList.FirstOrDefault(i => Equals(i.Tag, "CopyText")) ??
+                 itemsList.FirstOrDefault(i => Equals(i.Tag, "Preview")))?.Focus();
+            }, DispatcherPriority.Input);
         };
         return menu;
     }

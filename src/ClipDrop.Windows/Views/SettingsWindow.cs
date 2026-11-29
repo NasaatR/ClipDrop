@@ -190,7 +190,7 @@ public sealed partial class SettingsWindow : Window
         ColorField("Accent", () => settings.AccentColor, settings.SetSharedAccent);
         var colorActions = new WrapPanel();
         var shareColors = new Button { Content = "Use shared colors everywhere", ToolTip = "Make Dock and Library inherit the app theme and background. Layout and saved styles stay unchanged." }; colorActions.Children.Add(shareColors);
-        shareColors.Click += (_, _) => { settings.UseSharedColors(); Change(); SyncFields(); _notice.Text = "Dock, Downloads, Library and menus follow shared colors"; };
+        shareColors.Click += (_, _) => { settings.UseSharedColors(); Change(); SyncFields(); _ = save(); _notice.Text = "Dock, Downloads, Library and menus follow shared colors"; };
         var resetColors = ResetButton.Create("shared colors", "Clear shared background and accent · keep the chosen theme and layout"); colorActions.Children.Add(resetColors);
         resetColors.Click += (_, _) => { settings.SharedBackgroundColor = settings.AccentColor = ""; settings.UseSharedColors(); Change(); SyncFields(); };
         Hint("Shared colors apply to Dock, Downloads, Library and menus. Editing a shared color links all surfaces.");
@@ -396,7 +396,7 @@ public sealed partial class SettingsWindow : Window
             try
             {
                 ChromeConnection.Connect(); settings.DownloadsSource = "Chrome"; Change(false);
-                SyncFields();
+                SyncFields(); _ = save();
                 _notice.Text = "Chrome connection registered · follow the opened instructions, then Sync now in the companion";
             }
             catch (Exception ex) { _notice.Text = "Could not connect Chrome: " + ex.Message; }
@@ -751,7 +751,7 @@ public sealed partial class SettingsWindow : Window
         }
         var shared = name is "Shared background" or "Accent";
         var field = new ColorFieldControl(name, read, value => { if (!_sync) { write(value); Change(); } },
-            () => ((surface?.TryFindResource(name == "Accent" ? "Accent" : "Surface") ?? TryFindResource(name == "Accent" ? "Accent" : "Surface")) as SolidColorBrush)?.Color ?? Colors.Gray, _copyPreferenceText,
+            () => { var rgb = DefaultColor(); return Color.FromRgb(rgb.R, rgb.G, rgb.B); }, _copyPreferenceText,
             shared ? () => _settings.HasColorOverrides : null, DefaultColor, shared ? CaptureSharedColor : null);
         _colors.Add(field); _syncControls.Add(() => field.Sync(true)); Row(name, field);
     }

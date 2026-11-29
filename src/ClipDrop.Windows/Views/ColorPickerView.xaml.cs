@@ -157,7 +157,9 @@ public partial class ColorPickerView : UserControl
         var validR = byte.TryParse(Red.Text, out var r); var validG = byte.TryParse(Green.Text, out var g); var validB = byte.TryParse(Blue.Text, out var b);
         if (!validR || !validG || !validB)
         {
-            if (!validR) Red.BorderBrush = Brushes.IndianRed; if (!validG) Green.BorderBrush = Brushes.IndianRed; if (!validB) Blue.BorderBrush = Brushes.IndianRed;
+            if (validR) Red.SetResourceReference(BorderBrushProperty, "Stroke"); else Red.BorderBrush = Brushes.IndianRed;
+            if (validG) Green.SetResourceReference(BorderBrushProperty, "Stroke"); else Green.BorderBrush = Brushes.IndianRed;
+            if (validB) Blue.SetResourceReference(BorderBrushProperty, "Stroke"); else Blue.BorderBrush = Brushes.IndianRed;
             Status.Text = "RGB channels use whole numbers from 0 to 255"; return;
         }
         ApplyExact(new(r, g, b));
@@ -214,7 +216,10 @@ public partial class ColorPickerView : UserControl
     {
         if (e.Key != Key.Escape) return;
         foreach (var field in new[] { _hue, _saturation, _brightness })
+        {
+            if (field.Rail.IsScrubbing) return;
             if (field.Input.IsKeyboardFocusWithin && field.HasDraft) { field.Sync(); e.Handled = true; return; }
+        }
         if (HexInput.IsKeyboardFocusWithin && (!ColorValues.TryParse(HexInput.Text, out var parsed) || parsed != _color)) return;
         if ((Red.IsKeyboardFocusWithin || Green.IsKeyboardFocusWithin || Blue.IsKeyboardFocusWithin) && ChannelsDraft()) return;
         CloseRequested?.Invoke(); e.Handled = true;

@@ -146,12 +146,19 @@ public partial class DockStrip : UserControl
         Stage.Background = compact ? null : ExpandedHitArea;
         SaveButton.SetResourceReference(BackgroundProperty, compact ? "Surface" : "Selected");
         Details.IsHitTestVisible = !compact;
+        var expandedFromCollapsed = false;
         if (!compact && Details.Visibility == Visibility.Collapsed)
         {
             Details.Visibility = Visibility.Visible;
             _measuringPreview = true;
             try { UpdateLayout(); }
             finally { _measuringPreview = false; }
+            expandedFromCollapsed = true;
+        }
+        if (expandedFromCollapsed && SaveButton.ActualWidth > 0 && Stage.ActualWidth > 0)
+        {
+            var center = SaveButton.TranslatePoint(new Point(SaveButton.ActualWidth / 2, SaveButton.ActualHeight / 2), Stage);
+            _revealClip.Rect = new Rect(center.X - SaveButton.ActualWidth / 2, center.Y - SaveButton.ActualHeight / 2, SaveButton.ActualWidth, SaveButton.ActualHeight);
         }
         SurfaceSize(true);
     }

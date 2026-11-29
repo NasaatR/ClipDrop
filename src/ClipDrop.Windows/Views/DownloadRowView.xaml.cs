@@ -80,21 +80,25 @@ public partial class DownloadRowView : UserControl
     { e.Handled = true; RaiseEvent(new RoutedEventArgs(ShowFolderRequestedEvent, this)); }
     private async void LoadThumbnail()
     {
-        var revision = ++_thumbnailRevision;
-        if (DataContext is not DownloadsWindow.Row row)
-        { _thumbnailPath = null; Thumbnail.Source = null; return; }
-        // Revalidating the same path must not flash the fallback icon first.
-        if (!string.Equals(_thumbnailPath, row.File.Path, StringComparison.OrdinalIgnoreCase)) { Thumbnail.Source = null; ExtensionBadge.Visibility = Visibility.Collapsed; }
-        _thumbnailPath = row.File.Path;
-        var media = row.RowItem.ImageVisible == Visibility.Visible;
-        if (row.IsPreview && media) { Thumbnail.Source = SampleImage; return; }
-        var bitmap = media ? await ThumbnailCache.Shared.Get(row.File.Path) : null;
-        var shell = bitmap is null ? await ShellFileIcons.Get(row.File.Path, row.IsPreview) : null;
-        if (!IsLoaded || revision != _thumbnailRevision || !ReferenceEquals(DataContext, row)) return;
-        Thumbnail.Source = bitmap ?? shell?.Image;
-        var extension = Path.GetExtension(row.File.Path).TrimStart('.').ToUpperInvariant();
-        ExtensionLabel.Text = extension switch { "TORRENT" => "TOR", "MARKDOWN" => "MD", _ => extension.Length > 4 ? extension[..4] : extension };
-        ExtensionBadge.Visibility = !media && (shell is null || shell.IsGeneric) && extension.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        try
+        {
+            var revision = ++_thumbnailRevision;
+            if (DataContext is not DownloadsWindow.Row row)
+            { _thumbnailPath = null; Thumbnail.Source = null; return; }
+            // Revalidating the same path must not flash the fallback icon first.
+            if (!string.Equals(_thumbnailPath, row.File.Path, StringComparison.OrdinalIgnoreCase)) { Thumbnail.Source = null; ExtensionBadge.Visibility = Visibility.Collapsed; }
+            _thumbnailPath = row.File.Path;
+            var media = row.RowItem.ImageVisible == Visibility.Visible;
+            if (row.IsPreview && media) { Thumbnail.Source = SampleImage; return; }
+            var bitmap = media ? await ThumbnailCache.Shared.Get(row.File.Path) : null;
+            var shell = bitmap is null ? await ShellFileIcons.Get(row.File.Path, row.IsPreview) : null;
+            if (!IsLoaded || revision != _thumbnailRevision || !ReferenceEquals(DataContext, row)) return;
+            Thumbnail.Source = bitmap ?? shell?.Image;
+            var extension = Path.GetExtension(row.File.Path).TrimStart('.').ToUpperInvariant();
+            ExtensionLabel.Text = extension switch { "TORRENT" => "TOR", "MARKDOWN" => "MD", _ => extension.Length > 4 ? extension[..4] : extension };
+            ExtensionBadge.Visibility = !media && (shell is null || shell.IsGeneric) && extension.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { }
     }
     private static ImageSource MakeSample()
     {

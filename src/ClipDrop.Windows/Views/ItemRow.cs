@@ -32,7 +32,7 @@ public sealed class ItemRow : System.ComponentModel.INotifyPropertyChanged
     public bool KeepAfterUse => System.Linq.Enumerable.All(Members, i => i.KeepAfterUse);
     public string DockHelp => Title + (IsStack ? "\nClick to open · drag to transfer all · right-click for stack actions" : "\nClick to paste · drop on center to stack · drop at an edge to reorder");
     public string KeepName => KeepHelp + ": " + Title;
-    public string KeepHelp => Item.KeepAfterUse ? "Keep after use · on" : "Keep after use · off";
+    public string KeepHelp => KeepAfterUse ? "Keep after use · on" : "Keep after use · off";
     public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
     private (string Title, string Group, string Content, string? Path, ItemKind Kind, bool Keep, int Formats, DateTimeOffset? Saved) _metadata;
     private void Notify(string? name) => PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(name));
@@ -47,7 +47,7 @@ public sealed class ItemRow : System.ComponentModel.INotifyPropertyChanged
         ItemKind.Link => "Link",
         ItemKind.Clipboard => $"Clipboard · {Item.Clipboard?.Formats.Count ?? 0} formats",
         ItemKind.Folder => "Folder",
-        _ => Path.GetExtension(Item.FilePath ?? "").TrimStart('.').ToUpperInvariant() + " file"
+        _ => Path.GetExtension(Item.FilePath ?? "").TrimStart('.').ToUpperInvariant() is { Length: > 0 } ext ? ext + " file" : "File"
     };
     public string Details => (_historyMode ? (Item.LastSavedUtc ?? Item.CreatedUtc).ToLocalTime().ToString("g") + " · " : "") + TypeDetails + (Item.Group.Length > 0 ? " · " + Item.Group : "");
     public string Help => Item.FilePath ?? Item.Content;
@@ -75,13 +75,15 @@ public sealed class ItemRow : System.ComponentModel.INotifyPropertyChanged
         }
         finally { _checking = false; Interlocked.Decrement(ref _pendingChecks); }
     }
-    public Visibility Pinned => Item.KeepAfterUse ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility Pinned => KeepAfterUse ? Visibility.Visible : Visibility.Collapsed;
     public Visibility ImageVisible => IsImage || IsVideo ? Visibility.Visible : Visibility.Collapsed;
     public ItemRow(ShelfItem item) { Item = item; Key = item.Id; Members = new[] { item }; Refresh(); }
     public void SetTile(DockTile tile)
     {
+        var previousPath = Item.FilePath;
         var changed = Key != tile.Key || StackId != tile.StackId || !System.Linq.Enumerable.SequenceEqual(Members, tile.Items);
         Item = tile.Items[0]; Key = tile.Key; StackId = tile.StackId; Members = tile.Items;
+        if (!string.Equals(previousPath, Item.FilePath, StringComparison.OrdinalIgnoreCase)) { _missing = false; _lastCheck = default; }
         Refresh(); if (changed) Notify(null);
     }
 }

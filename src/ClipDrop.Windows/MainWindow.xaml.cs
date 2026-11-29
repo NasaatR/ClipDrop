@@ -453,7 +453,7 @@ public partial class MainWindow : Window
         var item = row.Item;
         try
         {
-            if (item.Kind is ItemKind.Text or ItemKind.Clipboard || MediaFiles.IsVideo(item.FilePath)) { new PreviewWindow(item) { Owner = this }.Show(); return; }
+            if (item.Kind is ItemKind.Text or ItemKind.Clipboard || MediaFiles.IsVideo(item.FilePath)) { new PreviewWindow(item, this).Show(); return; }
             var target = item.FilePath ?? item.Content.Trim();
             if (item.Kind == ItemKind.Link && (!Uri.TryCreate(target, UriKind.Absolute, out var uri) || (uri.Scheme != "https" && uri.Scheme != "http"))) return;
             Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
@@ -497,11 +497,11 @@ public partial class MainWindow : Window
             }
         }
         else if (e.Key == Key.F2 && Keyboard.FocusedElement is not TextBox) { OnEdit(this, e); e.Handled = true; }
-        else if (e.Key == Key.Enter && Keyboard.FocusedElement is not TextBox) { if (_filter == "Trash") Session.RestoreTrash(Selected()); else Session.Paste(Selected()); e.Handled = true; }
+        else if (e.Key == Key.Enter && Keyboard.FocusedElement is not TextBox and not ButtonBase and not ComboBox and not ComboBoxItem) { if (_filter == "Trash") Session.RestoreTrash(Selected()); else Session.Paste(Selected()); e.Handled = true; }
         else if (e.Key == Key.Delete && Keyboard.FocusedElement is not TextBox) { OnRemove(this, e); e.Handled = true; }
         else if (e.Key == Key.Escape) { if (SearchBox.Text.Length > 0) SearchBox.Clear(); else Hide(); e.Handled = true; }
-        else if (e.Key == Key.Space && Keyboard.FocusedElement is not TextBox && Selected().Count == 1)
-        { new PreviewWindow(Selected()[0]) { Owner = this }.Show(); e.Handled = true; }
+        else if (e.Key == Key.Space && Keyboard.FocusedElement is not TextBox and not ButtonBase and not ComboBox and not ComboBoxItem && Selected().Count == 1)
+        { new PreviewWindow(Selected()[0], this).Show(); e.Handled = true; }
     }
     private void OnSettings(object sender, RoutedEventArgs e) => OpenSettings();
     private void OnToggleTop(object sender, RoutedEventArgs e) { Session.State.Settings.AlwaysOnTop = !Session.State.Settings.AlwaysOnTop; Session.Change(); }

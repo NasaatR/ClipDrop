@@ -114,7 +114,8 @@ public sealed partial class SettingsWindow
             _choosingDestination = false;
             ShowGroupNavigation();
         }
-        SizeChanged += (_, _) => FitNavigation(); Loaded += (_, _) => FitNavigation();
+        SizeChanged += (_, _) => { _findPopup.IsOpen = false; FitNavigation(); }; Loaded += (_, _) => FitNavigation();
+        LocationChanged += (_, _) => _findPopup.IsOpen = false;
         Deactivated += (_, _) => _findPopup.IsOpen = false;
         return heading;
     }

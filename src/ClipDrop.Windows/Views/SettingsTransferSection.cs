@@ -25,6 +25,7 @@ public sealed class SettingsTransferSection : StackPanel
     private readonly Button _undo = new() { Content = "Undo import", Visibility = Visibility.Collapsed };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(0, 5, 0, 4) };
     private ShelfSettings? _before;
+    private byte[]? _afterImport;
     public SettingsTransferSection(ShelfSettings settings, string root, Action changed, Func<bool> save, Action<string>? copyText = null, Action? prepare = null)
     {
         _settings = settings; _root = root; _changed = changed; _save = save; _copyText = copyText ?? Clipboard.SetText; _prepare = prepare;
@@ -40,9 +41,16 @@ public sealed class SettingsTransferSection : StackPanel
         _import.Click += async (_, _) => await Import();
         _undo.Click += (_, _) => {
             if (_before is null) return;
+            _prepare?.Invoke();
+            if (_afterImport is not null && !System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(_settings).AsSpan().SequenceEqual(_afterImport))
+            {
+                _before = null; _afterImport = null; _undo.Visibility = Visibility.Collapsed;
+                _status.Text = "Settings changed after import · undo skipped to preserve newer edits";
+                return;
+            }
             SettingsBundle.Apply(_before, _settings); _changed();
             _status.Text = _save() ? "Previous settings restored and saved" : "Previous settings restored · save failed; changes remain open";
-            _before = null; _undo.Visibility = Visibility.Collapsed;
+            _before = null; _afterImport = null; _undo.Visibility = Visibility.Collapsed;
         };
     }
     private void Busy(bool value) => _copy.IsEnabled = _copyBackup.IsEnabled = _export.IsEnabled = _import.IsEnabled = _undo.IsEnabled = !value;
@@ -58,7 +66,7 @@ public sealed class SettingsTransferSection : StackPanel
             var json = await Task.Run(() => Encoding.UTF8.GetString(fullBackup
                 ? SettingsBundle.Export(snapshot, _root)
                 : SettingsBundle.ExportDefaults(snapshot, _root)));
-            if (!IsLoaded || !IsVisible) return;
+            if (!IsLoaded || !IsVisible) { _status.Text = ""; return; }
             if (NativeClipboard.GetClipboardSequenceNumber() != sequence)
             { _status.Text = "Clipboard changed · click Copy again"; return; }
             _copyText(json);
@@ -101,9 +109,11 @@ public sealed class SettingsTransferSection : StackPanel
             { _status.Text = "Import cancelled"; return; }
             await Task.Run(() => SettingsBundle.InstallIcons(package, _root));
             if (!IsLoaded) return;
+            _prepare?.Invoke();
             _before = SettingsBundle.Clone(_settings);
             IconAssets.Refresh();
             SettingsBundle.Apply(package.Settings, _settings); _changed();
+            _afterImport = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(_settings);
             _undo.Visibility = Visibility.Visible;
             _status.Text = _save() ? "Settings imported and saved" : "Settings applied · save failed; changes remain open";
         }
