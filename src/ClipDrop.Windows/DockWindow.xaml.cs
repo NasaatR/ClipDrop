@@ -347,6 +347,7 @@ public partial class DockWindow : Window
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { Session.Error("Drop", ex); }
     }
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Image, string> _thumbnailPaths = new();
     private async void OnThumbnailLoaded(object sender, RoutedEventArgs e)
     {
         try
@@ -354,12 +355,12 @@ public partial class DockWindow : Window
             if (sender is not Image image) return;
             if (image.DataContext is ItemRow { Item.FilePath: string path } row && (row.IsImage || row.IsVideo))
             {
-                if (!string.Equals(image.Tag as string, path, StringComparison.OrdinalIgnoreCase))
-                { image.Source = null; image.Tag = path; }
+                if (!_thumbnailPaths.TryGetValue(image, out var loaded) || !string.Equals(loaded, path, StringComparison.OrdinalIgnoreCase))
+                { image.Source = null; _thumbnailPaths.AddOrUpdate(image, path); }
                 var bitmap = await _thumbnails.Get(path);
                 if (image.DataContext is ItemRow current && current.Item.FilePath == path) image.Source = bitmap;
             }
-            else { image.Source = null; image.Tag = null; }
+            else { image.Source = null; _thumbnailPaths.Remove(image); }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { Session.Diagnostics.Record("Dock thumbnail", ex); }
     }

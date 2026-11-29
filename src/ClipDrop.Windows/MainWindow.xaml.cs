@@ -460,6 +460,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) { Session.Error("Open", ex); }
     }
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Image, string> _thumbnailPaths = new();
     private void OnThumbnailContext(object sender, DependencyPropertyChangedEventArgs e) { if (sender is Image { IsLoaded: true }) OnThumbnailLoaded(sender, new RoutedEventArgs()); }
     private async void OnThumbnailLoaded(object sender, RoutedEventArgs e)
     {
@@ -469,12 +470,12 @@ public partial class MainWindow : Window
             if (image.DataContext is ItemRow availability) _ = availability.CheckAvailability();
             if (image.DataContext is ItemRow { Item.FilePath: string path } row && (row.IsImage || row.IsVideo))
             {
-                if (!string.Equals(image.Tag as string, path, StringComparison.OrdinalIgnoreCase))
-                { image.Source = null; image.Tag = path; }
+                if (!_thumbnailPaths.TryGetValue(image, out var loaded) || !string.Equals(loaded, path, StringComparison.OrdinalIgnoreCase))
+                { image.Source = null; _thumbnailPaths.AddOrUpdate(image, path); }
                 var thumbnail = await _thumbnails.Get(path);
                 if (image.DataContext is ItemRow current && current.Item.FilePath == path) image.Source = thumbnail;
             }
-            else { image.Source = null; image.Tag = null; }
+            else { image.Source = null; _thumbnailPaths.Remove(image); }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { Session.Diagnostics.Record("Library thumbnail", ex); }
     }
