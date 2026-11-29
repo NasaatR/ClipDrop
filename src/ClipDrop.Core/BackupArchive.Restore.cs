@@ -108,7 +108,7 @@ public static partial class BackupArchive
                 {
                     var directory = Path.Combine(root, "assets", "clipboard"); RestorePaths.EnsureDirectory(root, directory);
                     destination = Path.Combine(directory, expected.Sha256.ToUpperInvariant() + ".bin");
-                    if (RestorePaths.Exists(destination))
+                    void VerifyExistingBlob()
                     {
                         RestorePaths.Check(destination);
                         var existing = new FileStream(destination, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -117,7 +117,12 @@ public static partial class BackupArchive
                             throw new InvalidDataException("An existing clipboard payload is damaged. It was kept unchanged.");
                         File.Delete(staged); // only this new, unused staging file
                     }
-                    else File.Move(staged, destination); // no overwrite of live content
+                    if (RestorePaths.Exists(destination)) VerifyExistingBlob();
+                    else
+                    {
+                        try { File.Move(staged, destination); } // no overwrite of live content
+                        catch (IOException) when (RestorePaths.Exists(destination)) { VerifyExistingBlob(); }
+                    }
                 }
                 // On the Windows target, retain deny-write/deny-delete handles
                 // from verification until commit. Large assets need no second

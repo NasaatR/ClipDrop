@@ -66,13 +66,14 @@ public static class FigmaDelivery
         var failed = 0;
         var skipped = 0;
         var uncertain = 0;
+        var connectionBroken = false;
         string? problem = null;
         foreach (var file in files)
         {
             stop.ThrowIfCancellationRequested();
             Image image;
             try { image = prepare(file.Path); }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException or ArgumentException or FormatException)
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException or ArgumentException or FormatException or OverflowException)
             { skipped++; continue; }
 
             var id = Guid.NewGuid().ToString("N");
@@ -86,7 +87,9 @@ public static class FigmaDelivery
                     throw new InvalidDataException("Unexpected Figma reservation.");
                 if (Text(reserved, "targetId") != target)
                 {
-                    await call("cancel", new { id }, stop).ConfigureAwait(false);
+                    try { await call("cancel", new { id }, stop).ConfigureAwait(false); }
+                    catch (Exception ex) when (!stop.IsCancellationRequested && (ex is Rejected || ConnectionError(ex)))
+                    { connectionBroken = ex is not Rejected; }
                     problem = "The Figma destination changed. Select the intended collection before sending again.";
                     break;
                 }
@@ -112,13 +115,14 @@ public static class FigmaDelivery
             }
             catch (Exception ex) when (!stop.IsCancellationRequested && ConnectionError(ex))
             {
+                connectionBroken = true;
                 uncertain = sending ? 1 : 0;
                 problem = "Connection lost. Check the Send to Figma queue before trying again.";
                 break;
             }
         }
 
-        if (jobs.Count > 0)
+        if (jobs.Count > 0 && !connectionBroken)
         {
             queued(jobs.Count);
             using var confirmation = CancellationTokenSource.CreateLinkedTokenSource(stop);

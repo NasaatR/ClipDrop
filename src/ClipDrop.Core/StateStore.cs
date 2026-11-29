@@ -11,7 +11,7 @@ public sealed partial class StateStore
 {
     private readonly string _path;
     private bool _recovered;
-    private bool _loaded;
+    private volatile bool _loaded;
     private int? _migrationVersion;
     private string? _migrationSource;
     private readonly object _gate = new();
@@ -87,6 +87,7 @@ public sealed partial class StateStore
             // Still report future schemas explicitly even when their structure differs.
             if (document.RootElement.ValueKind == JsonValueKind.Object &&
                 document.RootElement.TryGetProperty("SchemaVersion", out var version) &&
+                version.ValueKind == JsonValueKind.Number &&
                 version.TryGetInt32(out var number) && number > ShelfState.CurrentSchema)
                 throw new NotSupportedException("This shelf requires a newer ClipDrop.");
             throw new InvalidDataException("The saved shelf structure is incomplete.");
@@ -111,18 +112,32 @@ public sealed partial class StateStore
         }
         InteractionSettings.Validate(state.Settings);
         if (state.Trash.Any(t => t is null || t.Item is null || !Guid.TryParse(t.Batch, out _))) throw new InvalidDataException("Invalid trash entry.");
+        JsonElement[] rawTrashItems = Array.Empty<JsonElement>();
+        if (originalVersion >= 2)
+        {
+            var rawTrash = document.RootElement.GetProperty("Trash");
+            if (rawTrash.ValueKind != JsonValueKind.Array) throw new InvalidDataException("Invalid trash entry.");
+            var parsedTrash = new System.Collections.Generic.List<JsonElement>(state.Trash.Count);
+            foreach (var entry in rawTrash.EnumerateArray())
+            {
+                if (entry.ValueKind != JsonValueKind.Object || !entry.TryGetProperty("Item", out var itemElement) || itemElement.ValueKind != JsonValueKind.Object)
+                    throw new InvalidDataException("Invalid trash entry.");
+                parsedTrash.Add(itemElement);
+            }
+            rawTrashItems = parsedTrash.ToArray();
+        }
         var all = state.Items.Concat(state.Trash.Select(t => t.Item)).ToArray();
         if (all.Any(i => i is null || !Guid.TryParse(i.Id, out _) || i.Title is null || i.Group is null || i.Group.Length > 40 || i.Content is null || !Enum.IsDefined(i.Kind)))
             throw new InvalidDataException("Invalid shelf item.");
         if (originalVersion >= 8 && document.RootElement.GetProperty("Items").EnumerateArray()
-            .Concat(document.RootElement.GetProperty("Trash").EnumerateArray().Select(t => t.GetProperty("Item")))
-            .Any(i => !i.TryGetProperty("InHistory", out _) || !i.TryGetProperty("HistoryOnly", out _) || !i.TryGetProperty("LastSavedUtc", out _)))
+            .Concat(rawTrashItems)
+            .Any(i => i.ValueKind != JsonValueKind.Object || !i.TryGetProperty("InHistory", out _) || !i.TryGetProperty("HistoryOnly", out _) || !i.TryGetProperty("LastSavedUtc", out _)))
             throw new InvalidDataException("The saved history structure is incomplete.");
         if (originalVersion is 1 or 2) PinOrdering.Migrate(state);
         if (all.Select(i => i.Id).Distinct().Count() != all.Length) throw new InvalidDataException("Duplicate shelf identities.");
         if (originalVersion >= 9 && document.RootElement.GetProperty("Items").EnumerateArray()
-            .Concat(document.RootElement.GetProperty("Trash").EnumerateArray().Select(t => t.GetProperty("Item")))
-            .Any(i => !i.TryGetProperty("CaptureOrigin", out _) || !i.TryGetProperty("CaptureReceiptId", out _)))
+            .Concat(rawTrashItems)
+            .Any(i => i.ValueKind != JsonValueKind.Object || !i.TryGetProperty("CaptureOrigin", out _) || !i.TryGetProperty("CaptureReceiptId", out _)))
             throw new InvalidDataException("The screenshot origin structure is incomplete.");
         foreach (var item in all)
         {
@@ -147,16 +162,21 @@ public sealed partial class StateStore
             throw new InvalidDataException("Invalid saved panels.");
         if (originalVersion >= 7 && document.RootElement.GetProperty("Panels").EnumerateArray().Any(p => !p.TryGetProperty("Stacks", out _)))
             throw new InvalidDataException("The saved clip stacks are incomplete.");
-        if (state.Panels.Any(p => p.Stacks is null || p.Stacks.Count > p.ClipIds.Count / 2 ||
-            p.Stacks.Any(s => s is null || !Guid.TryParse(s.Id, out _) || identities.Contains(s.Id) || s.ClipIds is null || s.ClipIds.Count < 2 || s.ClipIds.Any(id => !p.ClipIds.Contains(id))) ||
-            p.Stacks.Select(s => s.Id).Distinct().Count() != p.Stacks.Count ||
-            p.Stacks.SelectMany(s => s.ClipIds).Distinct().Count() != p.Stacks.Sum(s => s.ClipIds.Count)))
+        if (state.Panels.Any(p => {
+            if (p.Stacks is null || p.Stacks.Count > p.ClipIds.Count / 2) return true;
+            var panelClips = p.ClipIds.ToHashSet();
+            return p.Stacks.Any(s => s is null || !Guid.TryParse(s.Id, out _) || identities.Contains(s.Id) || s.ClipIds is null || s.ClipIds.Count < 2 || s.ClipIds.Any(id => !panelClips.Contains(id))) ||
+                p.Stacks.Select(s => s.Id).Distinct().Count() != p.Stacks.Count ||
+                p.Stacks.SelectMany(s => s.ClipIds).Distinct().Count() != p.Stacks.Sum(s => s.ClipIds.Count);
+        }))
             throw new InvalidDataException("Invalid clip stacks.");
         if (state.Panels.Count(p => p.Window?.IsOpen == true) > PanelSets.MaximumWindows ||
             state.Panels.Any(p => p.Window is { } w && (w.Layout is null || string.IsNullOrWhiteSpace(w.Layout.DisplayId) ||
                 w.Layout.DisplayId.Length > 1024 || w.IsOpen && (w.ClosedUtc is not null || p.ClosedUtc is not null) ||
                 w.Layout.OffsetX is double x && (!double.IsFinite(x) || Math.Abs(x) > 100000) ||
-                w.Layout.OffsetY is double y && (!double.IsFinite(y) || Math.Abs(y) > 100000))))
+                w.Layout.OffsetY is double y && (!double.IsFinite(y) || Math.Abs(y) > 100000) ||
+                w.Layout.AnchorX is double ax && (!double.IsFinite(ax) || Math.Abs(ax) > 100000) ||
+                w.Layout.AnchorY is double ay && (!double.IsFinite(ay) || Math.Abs(ay) > 100000))))
             throw new InvalidDataException("Invalid independent panel windows.");
         PanelSets.ApplyActive(state);
         var downloads = state.Settings.DownloadsLayout;
@@ -170,7 +190,7 @@ public sealed partial class StateStore
         foreach (var item in all.Where(i => i.Clipboard is not null))
         {
             var snapshot = item.Clipboard!;
-            if (snapshot.Formats is null || snapshot.Formats.Count is < 1 or > 128 || snapshot.Formats.Sum(f => f is null ? 0L : f.Length) > 64L * 1024 * 1024 ||
+            if (snapshot.Identity is null || snapshot.Formats is null || snapshot.Formats.Count is < 1 or > 128 || snapshot.Formats.Sum(f => f is null ? 0L : f.Length) > 64L * 1024 * 1024 ||
                 snapshot.Formats.Any(f => f is null || f.Hash is null || f.Hash.Length != 64 || !f.Hash.All(Uri.IsHexDigit) || f.Length is < 1 or > 64 * 1024 * 1024 || f.Name is null || f.Name.Length > 255))
                 throw new InvalidDataException("Invalid clipboard snapshot.");
         }
@@ -195,9 +215,18 @@ public sealed partial class StateStore
                 d.AnchorX is double ax && (!double.IsFinite(ax) || Math.Abs(ax) > 100000) || d.AnchorY is double ay && (!double.IsFinite(ay) || Math.Abs(ay) > 100000)) ||
             state.Settings.Docks.Select(d => d.DisplayId).Distinct(StringComparer.OrdinalIgnoreCase).Count() != state.Settings.Docks.Count)
             throw new InvalidDataException("Invalid monitor layout.");
+        if (state.Settings.MotionStyle is null || state.Settings.DownloadsDirection is null || state.Settings.DownloadsRevealMode is null)
+            throw new InvalidDataException("Invalid shelf settings.");
         foreach (var style in state.Settings.SavedStyles.Select(s => s.Style).Prepend(state.Settings))
+        {
+            if (style.Theme is null || style.DockPalette is null || style.LibraryPalette is null ||
+                style.DockColor is null || style.LibraryColor is null || style.AccentColor is null || style.SharedBackgroundColor is null ||
+                !AppearanceStyle.TryColor(style.DockColor, out _) || !AppearanceStyle.TryColor(style.LibraryColor, out _) ||
+                !AppearanceStyle.TryColor(style.AccentColor, out _) || !AppearanceStyle.TryColor(style.SharedBackgroundColor, out _))
+                throw new InvalidDataException("Invalid appearance settings.");
             if (style.PngIcons is null || style.PngIcons.Count > 64 || style.PngIcons.Any(p => p.Key.Length is < 1 or > 40 || p.Value is null || p.Value.Length != 64 || !p.Value.All(Uri.IsHexDigit)))
                 throw new InvalidDataException("Invalid icon preferences.");
+        }
         return state;
     }
 

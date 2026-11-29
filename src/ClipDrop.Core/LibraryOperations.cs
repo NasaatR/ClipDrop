@@ -10,9 +10,13 @@ public static class LibraryOperations
     public static int Remove(ShelfState state, IEnumerable<string> ids)
     {
         var selected = ids.ToHashSet(); var items = state.Items.Where(i => selected.Contains(i.Id)).ToArray();
+        if (items.Length == 0) return 0;
         if (state.Trash.Count + items.Length > 50000) throw new InvalidOperationException("Trash is full; items were kept in Library.");
+        if (state.Panels.Any(p => p.Id == state.ActivePanelId && p.ClosedUtc is null)) PanelSets.CaptureActive(state);
+        var removing = items.Select(i => i.Id).ToHashSet();
         var batch = Guid.NewGuid().ToString("N"); var now = DateTimeOffset.UtcNow;
-        foreach (var item in items) { state.Items.Remove(item); state.Trash.Add(new TrashEntry { Item = item, Batch = batch, DeletedUtc = now }); }
+        state.Items.RemoveAll(i => removing.Contains(i.Id));
+        foreach (var item in items) state.Trash.Add(new TrashEntry { Item = item, Batch = batch, DeletedUtc = now });
         return items.Length;
     }
     public static int ArchiveUsed(ShelfState state, IEnumerable<string> ids)
@@ -23,12 +27,17 @@ public static class LibraryOperations
     public static int Restore(ShelfState state, IEnumerable<string> ids)
     {
         var selected = ids.ToHashSet(); var entries = state.Trash.Where(t => selected.Contains(t.Item.Id)).ToArray();
+        if (entries.Length == 0) return 0;
         if (state.Items.Count + entries.Length > 5000) throw new InvalidOperationException("Library limit reached; items remain in Trash.");
+        var existing = state.Items.Select(i => i.Id).ToHashSet();
         foreach (var entry in entries)
-        {
-            if (state.Items.Any(i => i.Id == entry.Item.Id)) throw new InvalidDataException("The item already exists.");
-        }
-        foreach (var entry in entries) { state.Trash.Remove(entry); state.Items.Add(entry.Item); }
+            if (existing.Contains(entry.Item.Id)) throw new InvalidDataException("The item already exists.");
+        var hasActive = state.Panels.Any(p => p.Id == state.ActivePanelId && p.ClosedUtc is null);
+        if (hasActive) PanelSets.CaptureActive(state);
+        var restoring = entries.Select(e => e.Item.Id).ToHashSet();
+        state.Trash.RemoveAll(t => restoring.Contains(t.Item.Id));
+        foreach (var entry in entries) state.Items.Add(entry.Item);
+        if (hasActive) PanelSets.ApplyActive(state);
         return entries.Length;
     }
     public static int UndoRemove(ShelfState state)

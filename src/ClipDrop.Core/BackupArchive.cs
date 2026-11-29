@@ -159,12 +159,29 @@ public static partial class BackupArchive
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
-    private static byte[] ReadEntry(ZipArchiveEntry entry, int maximum)
+    private static byte[] ReadEntry(ZipArchiveEntry entry, int maximum, CancellationToken cancellation = default)
     {
         if (entry.Length <= 0 || entry.Length > maximum) throw new InvalidDataException("Backup metadata exceeds its size limit.");
-        var bytes = new byte[(int)entry.Length]; using var input = entry.Open(); input.ReadExactly(bytes);
-        if (input.ReadByte() != -1) throw new InvalidDataException("Backup metadata has an invalid length.");
-        return bytes;
+        var expected = entry.Length;
+        using var input = entry.Open();
+        using var output = new MemoryStream((int)Math.Min(expected, 65536));
+        var buffer = ArrayPool<byte>.Shared.Rent(81920);
+        try
+        {
+            long total = 0;
+            while (true)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var count = input.Read(buffer, 0, buffer.Length);
+                if (count == 0) break;
+                total += count;
+                if (total > expected || total > maximum) throw new InvalidDataException("Backup metadata has an invalid length.");
+                output.Write(buffer, 0, count);
+            }
+            if (total != expected) throw new InvalidDataException("Backup metadata has an invalid length.");
+            return output.ToArray();
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
     public static BackupSummary Verify(string path, CancellationToken cancellation = default) => VerifyContents(path, cancellation).Summary;
     public static BackupPreview Preview(string path, byte[] currentSnapshot, CancellationToken cancellation = default)
@@ -190,7 +207,9 @@ public static partial class BackupArchive
             {
                 var incoming = JsonSerializer.SerializeToElement(item, Json);
                 var live = JsonSerializer.SerializeToElement(existing, Json);
-                fields = Array.AsReadOnly(incoming.EnumerateObject().Where(p => !JsonElement.DeepEquals(p.Value, live.GetProperty(p.Name))).Select(p => p.Name).ToArray());
+                fields = Array.AsReadOnly(incoming.EnumerateObject()
+                    .Where(p => p.Name is not ("IsPinned" or "PinOrder") && !JsonElement.DeepEquals(p.Value, live.GetProperty(p.Name)))
+                    .Select(p => p.Name).ToArray());
                 if (fields.Count == 0) { status = BackupClipStatus.Identical; identical++; }
                 else { status = BackupClipStatus.ChangedMetadata; changed++; }
             }
@@ -212,17 +231,21 @@ public static partial class BackupArchive
             archive.Entries.Select(e => e.FullName).Distinct(StringComparer.OrdinalIgnoreCase).Count() != archive.Entries.Count)
             throw new InvalidDataException("Invalid or duplicate backup entry paths.");
         var header = archive.GetEntry("manifest.json") ?? throw new InvalidDataException("Backup manifest is missing.");
-        var headerBytes = ReadEntry(header, MaximumManifest);
+        var headerBytes = ReadEntry(header, MaximumManifest, cancellation);
         var manifest = JsonSerializer.Deserialize<Manifest>(headerBytes, Json) ?? throw new InvalidDataException("Backup manifest is empty.");
-        if (manifest.FormatVersion != 1) throw new NotSupportedException("This backup needs a newer ClipDrop.");
+        if (manifest.FormatVersion < 1) throw new InvalidDataException("Invalid backup manifest.");
+        if (manifest.FormatVersion > 1) throw new NotSupportedException("This backup needs a newer ClipDrop.");
         if (manifest.SourceRoot is null || !Path.IsPathFullyQualified(manifest.SourceRoot) || manifest.Entries is null || manifest.Entries.Count is < 1 or > MaximumEntries ||
             manifest.Entries.Any(e => e is null || !SafeName(e.Name) || e.Name == "manifest.json" || e.Length < 0 || e.Length > MaximumAsset || e.Sha256 is null || e.Sha256.Length != 64 || !e.Sha256.All(Uri.IsHexDigit)) ||
             manifest.Entries.Select(e => e.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != manifest.Entries.Count || manifest.Entries.Sum(e => e.Length) > MaximumTotal)
             throw new InvalidDataException("Invalid backup manifest.");
         var metadata = archive.GetEntry("shelf.json") ?? throw new InvalidDataException("Library metadata is missing.");
-        var metadataBytes = ReadEntry(metadata, MaximumMetadata);
+        var metadataBytes = ReadEntry(metadata, MaximumMetadata, cancellation);
         using var metadataDocument = JsonDocument.Parse(metadataBytes);
-        if (!metadataDocument.RootElement.TryGetProperty("SchemaVersion", out var dataSchema) || !dataSchema.TryGetInt32(out var schema) || schema != manifest.DataSchema) throw new InvalidDataException("Backup data schema does not match its manifest.");
+        if (metadataDocument.RootElement.ValueKind != JsonValueKind.Object ||
+            !metadataDocument.RootElement.TryGetProperty("SchemaVersion", out var dataSchema) ||
+            dataSchema.ValueKind != JsonValueKind.Number ||
+            !dataSchema.TryGetInt32(out var schema) || schema != manifest.DataSchema) throw new InvalidDataException("Backup data schema does not match its manifest.");
         var state = StateStore.ReadSnapshot(metadataBytes);
         var references = References(manifest.SourceRoot, state).ToDictionary(r => r.Name, StringComparer.OrdinalIgnoreCase);
         var names = references.Keys.Append("shelf.json").ToHashSet(StringComparer.OrdinalIgnoreCase);

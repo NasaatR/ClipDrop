@@ -14,14 +14,17 @@ public readonly record struct HoverTransition(double Position, double Velocity, 
     public MotionSample Sample(double seconds)
     {
         var duration = double.IsFinite(Duration) ? Math.Clamp(Duration, InteractionSettings.MinimumHoverResponse / 1000, InteractionSettings.MaximumHoverResponse / 1000) : DurationSeconds;
-        if (seconds >= duration) return new(Target, 0);
-        if (seconds <= 0) return new(Position, Velocity);
-        var offset = Position - Target;
+        var target = double.IsFinite(Target) ? Target : 0;
+        var position = double.IsFinite(Position) ? Position : target;
+        var velocity = double.IsFinite(Velocity) ? Velocity : 0;
+        if (!double.IsFinite(seconds) || seconds >= duration) return new(target, 0);
+        if (seconds <= 0) return new(position, velocity);
+        var offset = position - target;
         var frequency = Frequency * DurationSeconds / duration;
-        var momentum = Velocity + frequency * offset;
+        var momentum = velocity + frequency * offset;
         var decay = Math.Exp(-frequency * seconds);
-        return new(Target + (offset + momentum * seconds) * decay,
-            (Velocity - frequency * momentum * seconds) * decay);
+        return new(target + (offset + momentum * seconds) * decay,
+            (velocity - frequency * momentum * seconds) * decay);
     }
     public HoverTransition Retarget(double seconds, double target)
     { var sample = Sample(seconds); return new(sample.Position, sample.Velocity, target) { Duration = Duration }; }

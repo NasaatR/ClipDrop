@@ -16,7 +16,7 @@ public static class ColorValues
         color = default; var text = (input ?? "").Trim();
         if (text.StartsWith('#')) text = text[1..];
         if (text.Length == 3 && IsHex(text)) text = $"{text[0]}{text[0]}{text[1]}{text[1]}{text[2]}{text[2]}";
-        if (text.Length == 6 && uint.TryParse(text, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var rgb))
+        if (text.Length == 6 && IsHex(text) && uint.TryParse(text, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var rgb))
         { color = new((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb); return true; }
         text = (input ?? "").Trim();
         if (!text.StartsWith("rgb(", StringComparison.OrdinalIgnoreCase) || !text.EndsWith(')')) return false;

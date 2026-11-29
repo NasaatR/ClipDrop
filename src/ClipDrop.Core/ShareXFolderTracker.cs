@@ -48,11 +48,17 @@ public sealed class ShareXFolderTracker
             previous.Accepted.Any(p => p.Key.Length > 32767 || p.Value is null || p.Value.Length > 80))
             throw new InvalidDataException("ShareX folder journal is invalid; its recovery file was kept.");
         if (string.Equals(previous.Folder, _journal.Folder, StringComparison.OrdinalIgnoreCase) && previous.SinceUtc == sinceUtc)
-            _journal.Accepted = new(previous.Accepted, StringComparer.OrdinalIgnoreCase);
+        {
+            var accepted = new Dictionary<string, string>(previous.Accepted.Count, StringComparer.OrdinalIgnoreCase);
+            foreach (var pair in previous.Accepted)
+                if (!accepted.TryAdd(pair.Key, pair.Value))
+                    throw new InvalidDataException("ShareX folder journal has duplicate paths; its recovery file was kept.");
+            _journal.Accepted = accepted;
+        }
     }
     public ShareXFileStamp[] Candidates(Func<bool>? cancelled = null)
     {
-        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = false,
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true,
             AttributesToSkip = FileAttributes.ReparsePoint, MaxRecursionDepth = 32 };
         if ((File.GetAttributes(Folder) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException("Choose the actual local screenshots folder, not a redirected link.");
         var result = new List<ShareXFileStamp>(); var count = 0;
@@ -67,7 +73,7 @@ public sealed class ShareXFolderTracker
                 if (stamp.ModifiedTicks >= SinceUtc.UtcTicks && stamp.Length > 0 &&
                     (!_journal.Accepted.TryGetValue(stamp.Path, out var accepted) || accepted != stamp.Stamp)) result.Add(stamp);
             }
-            catch (FileNotFoundException) { } // A renamed temporary file will be found on the next pass.
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or IOException or UnauthorizedAccessException or InvalidDataException) { } // Transient, locked, renamed or redirected files are skipped without aborting the rest of the scan.
         }
         return result.OrderBy(p => p.ModifiedTicks).ThenBy(p => p.Path, StringComparer.OrdinalIgnoreCase).ToArray();
     }

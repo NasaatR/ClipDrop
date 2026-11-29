@@ -8,7 +8,7 @@ public static class ReleaseVersion
     public static string Label(string native)
     {
         var version = Version.Parse(native.Split('+')[0]);
-        return version.Major == 0 ? version.ToString(3) : $"{version.Major}.{version.Minor}";
+        return version.Major == 0 ? (version.Build >= 0 ? version.ToString(3) : $"{version.Major}.{version.Minor}.0") : $"{version.Major}.{version.Minor}";
     }
     public static string Next(string native)
     {

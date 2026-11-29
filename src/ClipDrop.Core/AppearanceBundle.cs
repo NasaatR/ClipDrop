@@ -47,11 +47,16 @@ public static class AppearanceBundle
         if (bytes.Length > SettingsBundle.MaximumBytes) throw new InvalidDataException("Appearance snapshot exceeds 64 MB.");
         using var document = JsonDocument.Parse(bytes);
         if (document.RootElement.ValueKind != JsonValueKind.Object ||
-            new[] { "Format", "Version", "Style", "Layout", "Icons" }.Any(name => !document.RootElement.TryGetProperty(name, out _)))
+            !document.RootElement.TryGetProperty("Format", out var format) ||
+            !document.RootElement.TryGetProperty("Version", out var version) ||
+            new[] { "Style", "Layout", "Icons" }.Any(name => !document.RootElement.TryGetProperty(name, out _)))
             throw new InvalidDataException("Appearance snapshot is incomplete.");
-        var package = document.RootElement.Deserialize<AppearancePackage>(Json);
-        if (package is null || package.Format != "ClipDrop.Appearance" || package.Version != 1)
+        if (format.ValueKind != JsonValueKind.String || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out var versionNumber))
+            throw new InvalidDataException("Appearance snapshot is incomplete.");
+        if (format.GetString() != "ClipDrop.Appearance" || versionNumber != 1)
             throw new NotSupportedException("Copy appearance from a compatible ClipDrop version.");
+        var package = document.RootElement.Deserialize<AppearancePackage>(Json)
+            ?? throw new InvalidDataException("Appearance snapshot is incomplete.");
         Validate(package);
         return package;
     }

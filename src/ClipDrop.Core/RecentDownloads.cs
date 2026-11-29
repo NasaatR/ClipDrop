@@ -41,7 +41,9 @@ public static class RecentDownloads
                     var info = new FileInfo(path);
                     if (!info.Exists || info.Length == 0 || File.Exists(path + ".part") || File.Exists(path + ".crdownload")) continue;
                     var added = new DateTimeOffset(info.CreationTimeUtc > info.LastWriteTimeUtc ? info.CreationTimeUtc : info.LastWriteTimeUtc);
-                    if (clock - added < TimeSpan.FromMilliseconds(800)) { settling = true; continue; }
+                    var age = clock - added;
+                    if (age >= TimeSpan.Zero && age < TimeSpan.FromMilliseconds(800)) { settling = true; continue; }
+                    if (added > clock) added = clock;
                     var entry = new DownloadFile(path, info.Name, info.Length, added);
                     ready.Add(entry); if (ready.Count > Maximum) ready.Remove(ready.Min!);
                 }

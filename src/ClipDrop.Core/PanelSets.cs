@@ -18,6 +18,19 @@ public static class PanelSets
         var main = new PanelSet { Name = "Main", ClipIds = state.Items.Concat(state.Trash.Select(t => t.Item)).Where(i => i.IsPinned).OrderBy(i => i.PinOrder).Select(i => i.Id).ToList() };
         state.Panels = new() { main }; state.ActivePanelId = main.Id;
     }
+    private static List<string> MergeDeletedSlots(List<string> liveIds, List<string> previousIds, HashSet<string> deleted)
+    {
+        var merged = new List<string>(liveIds.Count + previousIds.Count);
+        var p = 0;
+        for (var i = 0; i < previousIds.Count; i++)
+        {
+            if (!deleted.Contains(previousIds[i])) continue;
+            while (merged.Count < i && p < liveIds.Count) merged.Add(liveIds[p++]);
+            merged.Add(previousIds[i]);
+        }
+        while (p < liveIds.Count) merged.Add(liveIds[p++]);
+        return merged;
+    }
     public static void CaptureActive(ShelfState state)
     {
         var active = Active(state);
@@ -25,11 +38,7 @@ public static class PanelSets
         // Keep deleted references at their previous slots, so restoring Trash
         // recovers membership without resurrecting a manually unpinned clip.
         if (state.Trash.Count > 0)
-        {
-            var deleted = state.Trash.Select(t => t.Item.Id).ToHashSet();
-            for (var i = 0; i < active.ClipIds.Count; i++)
-                if (deleted.Contains(active.ClipIds[i])) pins.Insert(Math.Min(i, pins.Count), active.ClipIds[i]);
-        }
+            pins = MergeDeletedSlots(pins, active.ClipIds, state.Trash.Select(t => t.Item.Id).ToHashSet());
         if (!active.ClipIds.SequenceEqual(pins)) active.ClipIds = pins;
         PanelStacks.Prune(active);
         if (PanelStacks.Normalize(active)) ApplyActive(state);
@@ -50,10 +59,11 @@ public static class PanelSets
         var requested = ids.Distinct().ToArray(); var live = state.Items.Select(i => i.Id).ToHashSet();
         if (requested.Any(id => !live.Contains(id))) throw new InvalidOperationException("A clip is no longer in Library.");
         CaptureActive(state);
-        if (add) foreach (var item in state.Items.Where(i => requested.Contains(i.Id))) item.HistoryOnly = false;
+        var requestedSet = requested.ToHashSet();
+        if (add) foreach (var item in state.Items.Where(i => requestedSet.Contains(i.Id))) item.HistoryOnly = false;
         var next = panel.ClipIds.ToList();
         if (add) { var known = next.ToHashSet(); foreach (var id in requested) if (known.Add(id)) next.Add(id); }
-        else { var selected = requested.ToHashSet(); next.RemoveAll(selected.Contains); }
+        else next.RemoveAll(requestedSet.Contains);
         if (panel.ClipIds.SequenceEqual(next)) return false;
         panel.ClipIds = next;
         PanelStacks.Prune(panel);
@@ -85,7 +95,7 @@ public static class PanelSets
         if (!undo.PreviousIds.All(available.Contains)) return false;
 
         panel.ClipIds = undo.PreviousIds.ToList();
-        panel.Stacks = undo.PreviousStacks.ToList();
+        panel.Stacks = undo.PreviousStacks.Select(stack => new ClipStack { Id = stack.Id, ClipIds = stack.ClipIds.ToList() }).ToList();
         if (undo.PanelId == state.ActivePanelId) ApplyActive(state);
         return true;
     }
@@ -94,26 +104,25 @@ public static class PanelSets
     {
         var panel = Find(state, panelId);
         var selectedIds = ids.Distinct().ToArray();
+        var selected = selectedIds.ToHashSet();
         var liveIds = state.Items.Select(i => i.Id).ToHashSet();
         if (selectedIds.Any(id => !liveIds.Contains(id))) throw new InvalidOperationException("A clip is no longer in Library.");
-        foreach (var item in state.Items.Where(i => selectedIds.Contains(i.Id))) item.HistoryOnly = false;
-        var detached = PanelStacks.DetachPartial(state, panel, selectedIds.ToHashSet());
+        CaptureActive(state);
+        foreach (var item in state.Items.Where(i => selected.Contains(i.Id))) item.HistoryOnly = false;
+        var detached = PanelStacks.DetachPartial(state, panel, selected);
         if (panelId == state.ActivePanelId)
         {
             var changed = PinOrdering.Move(state, selectedIds, insertionIndex); CaptureActive(state); return changed || detached;
         }
-        var requested = selectedIds; var selected = requested.ToHashSet();
-        var live = state.Items.Select(i => i.Id).ToHashSet();
-        if (requested.Any(id => !live.Contains(id))) throw new InvalidOperationException("A clip is no longer in Library.");
-        var before = panel.ClipIds.Where(live.Contains).ToList();
-        var moving = before.Where(selected.Contains).Concat(requested.Where(id => !before.Contains(id))).ToArray();
+        var before = panel.ClipIds.Where(liveIds.Contains).ToList();
+        var beforeSet = before.ToHashSet();
+        var moving = before.Where(selected.Contains).Concat(selectedIds.Where(id => !beforeSet.Contains(id))).ToArray();
         var slot = Math.Clamp(insertionIndex, 0, before.Count);
         var adjusted = slot - before.Take(slot).Count(selected.Contains);
         var next = before.Where(id => !selected.Contains(id)).ToList(); next.InsertRange(adjusted, moving);
         if (before.SequenceEqual(next)) return detached;
-        var deleted = state.Trash.Select(t => t.Item.Id).ToHashSet();
-        for (var i = 0; i < panel.ClipIds.Count; i++)
-            if (deleted.Contains(panel.ClipIds[i])) next.Insert(Math.Min(i, next.Count), panel.ClipIds[i]);
+        if (state.Trash.Count > 0)
+            next = MergeDeletedSlots(next, panel.ClipIds, state.Trash.Select(t => t.Item.Id).ToHashSet());
         panel.ClipIds = next; PanelStacks.Normalize(panel); return true;
     }
     public static void OpenWindow(ShelfState state, string id, string displayId)

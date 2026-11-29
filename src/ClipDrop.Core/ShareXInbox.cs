@@ -22,7 +22,7 @@ public sealed class ShareXInbox
     public string DirectoryPath => _inbox;
     public ShareXInbox(string root)
     {
-        _root = Path.GetFullPath(root); _inbox = Path.Combine(_root, "sharex-inbox"); _assets = Path.Combine(_root, "assets", "sharex");
+        _root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)); _inbox = Path.Combine(_root, "sharex-inbox"); _assets = Path.Combine(_root, "assets", "sharex");
         _mutexName = "ClipDrop.ShareX." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(_root.ToUpperInvariant())))[..24];
     }
     private T Locked<T>(Func<T> action)
@@ -36,9 +36,14 @@ public sealed class ShareXInbox
         }
         finally { if (owned) mutex.ReleaseMutex(); }
     }
+    private void EnsureRoot()
+    {
+        if (!RestorePaths.Exists(_root)) Directory.CreateDirectory(_root);
+        CheckPath(_root);
+    }
     public bool IsPaused => File.Exists(Path.Combine(_root, "sharex-paused"));
     public void SetPaused(bool paused) => Locked(() => {
-        Directory.CreateDirectory(_root); CheckPath(_root);
+        EnsureRoot();
         var path = Path.Combine(_root, "sharex-paused");
         if (paused) SettingsBundle.WriteAtomic(path, Encoding.UTF8.GetBytes("Paused\n"));
         else if (File.Exists(path)) File.Delete(path);
@@ -56,7 +61,8 @@ public sealed class ShareXInbox
         var receipt = new ShareXReceipt(1, id, title.Length > 120 ? title[..120] : title, extension, bytes.Length, hash, DateTimeOffset.UtcNow);
         return Locked(() => {
             if (IsPaused || !enabled()) throw new InvalidOperationException("ShareX imports are paused. Enable them in ClipDrop settings.");
-            Directory.CreateDirectory(_inbox); Directory.CreateDirectory(_assets); CheckPath(_inbox); CheckPath(_assets);
+            EnsureRoot(); RestorePaths.EnsureDirectory(_root, _inbox); RestorePaths.EnsureDirectory(_root, _assets);
+            CheckPath(_inbox); CheckPath(_assets);
             var path = ReceiptPath(id);
             if (File.Exists(path)) { var existing = Read(id); return existing.Receipt; }
             var pending = PendingIds(); long total = 0;

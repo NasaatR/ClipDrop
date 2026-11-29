@@ -51,16 +51,17 @@ public static class PanelStacks
     public static bool Combine(ShelfState state, string panelId, string targetId, IEnumerable<string> incoming)
     {
         var panel = state.Panels.SingleOrDefault(p => p.Id == panelId && p.ClosedUtc is null) ?? throw new InvalidOperationException("Panel unavailable.");
+        PanelSets.CaptureActive(state);
         var requested = incoming.Distinct().ToArray(); var live = state.Items.Select(i => i.Id).ToHashSet();
         if (!live.Contains(targetId) || requested.Any(id => !live.Contains(id)) || !panel.ClipIds.Contains(targetId))
             throw new InvalidOperationException("A clip is no longer available.");
-        PanelSets.CaptureActive(state);
         var target = panel.Stacks.FirstOrDefault(s => s.ClipIds.Contains(targetId));
         var targetIds = target?.ClipIds.ToList() ?? new() { targetId };
         // The drop target owns the resulting stack's use behavior. Any kept
-        // target member also repairs mixed stacks created before this rule.
+        // live target member also repairs mixed stacks created before this rule.
+        var liveRecords = state.Items.ToDictionary(i => i.Id);
         var records = state.Items.Concat(state.Trash.Select(t => t.Item)).ToDictionary(i => i.Id);
-        var keep = targetIds.Any(id => records.TryGetValue(id, out var item) && item.KeepAfterUse);
+        var keep = targetIds.Any(id => liveRecords.TryGetValue(id, out var item) && item.KeepAfterUse);
         var moving = requested.Where(id => !targetIds.Contains(id)).ToList();
         if (moving.Count == 0) return false;
         // A whole visible source stack also carries its deleted references, so
@@ -77,7 +78,11 @@ public static class PanelStacks
         panel.Stacks.RemoveAll(s => s != target && s.ClipIds.Count < 2);
         if (target is null) { target = new ClipStack(); panel.Stacks.Add(target); }
         target.ClipIds = combined; panel.ClipIds = order;
-        foreach (var id in combined) if (records.TryGetValue(id, out var item)) item.KeepAfterUse = keep;
+        foreach (var id in combined)
+        {
+            if (records.TryGetValue(id, out var item)) item.KeepAfterUse = keep;
+            if (liveRecords.TryGetValue(id, out var liveItem)) liveItem.HistoryOnly = false;
+        }
         if (panelId == state.ActivePanelId) PanelSets.ApplyActive(state);
         return true;
     }

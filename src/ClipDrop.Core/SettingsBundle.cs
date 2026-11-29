@@ -29,6 +29,7 @@ public static class SettingsBundle
 
     public static void Apply(ShelfSettings source, ShelfSettings target)
     {
+        ValidateFinite(source);
         var copy = Clone(source);
         ValidateSettings(copy);
         foreach (var property in typeof(ShelfSettings).GetProperties().Where(p => p.CanWrite))
@@ -37,6 +38,7 @@ public static class SettingsBundle
     // A settings-only copy for choosing defaults, without workstation details.
     public static byte[] ExportDefaults(ShelfSettings snapshot, string dataRoot)
     {
+        ValidateFinite(snapshot);
         var portable = Clone(snapshot);
         portable.Left = portable.Top = portable.DockLeft = portable.DockTop = null;
         portable.HomeDisplayId = "";
@@ -54,6 +56,7 @@ public static class SettingsBundle
 
     private static byte[] Export(ShelfSettings snapshot, string dataRoot, bool shareDefaults)
     {
+        ValidateFinite(snapshot);
         var package = new SettingsPackage { Settings = Clone(snapshot) };
         if (shareDefaults) package.Format = "ClipDrop.SettingsDefaults";
         ValidateSettings(package.Settings);
@@ -68,18 +71,19 @@ public static class SettingsBundle
         if (bytes.Length > MaximumBytes) throw new InvalidDataException("Settings file exceeds 64 MB.");
         using var document = JsonDocument.Parse(bytes);
         if (document.RootElement.ValueKind != JsonValueKind.Object ||
-            !document.RootElement.TryGetProperty("Format", out _) || !document.RootElement.TryGetProperty("Version", out _) ||
-            !document.RootElement.TryGetProperty("Settings", out _) || !document.RootElement.TryGetProperty("Icons", out _))
+            !document.RootElement.TryGetProperty("Format", out var format) || !document.RootElement.TryGetProperty("Version", out var version) ||
+            !document.RootElement.TryGetProperty("Settings", out var preferences) || !document.RootElement.TryGetProperty("Icons", out _))
             throw new InvalidDataException("Settings file is incomplete.");
-        var preferences = document.RootElement.GetProperty("Settings");
+        if (format.ValueKind != JsonValueKind.String || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out var versionNumber))
+            throw new InvalidDataException("Settings file is incomplete.");
+        if (format.GetString() != "ClipDrop.Settings" || versionNumber != 1)
+            throw new NotSupportedException("Unsupported settings file. Use a matching ClipDrop version.");
         if (preferences.ValueKind != JsonValueKind.Object || typeof(ShelfSettings).GetProperties()
             .Where(p => p.CanWrite && !InteractionSettings.AdditiveFields.Contains(p.Name) && p.Name is not (nameof(ShelfSettings.ShareXWatchFolder) or nameof(ShelfSettings.ShareXWatchSinceUtc) or nameof(ShelfSettings.DockDirection) or nameof(ShelfSettings.MatchDownloadsDockSize) or nameof(ShelfSettings.UseDownloadsFolderIcon) or nameof(ShelfSettings.UseSaveBookmarkIcon)))
             .Any(p => !preferences.TryGetProperty(p.Name, out _)))
             throw new InvalidDataException("The settings snapshot is incomplete. Export it again from ClipDrop.");
         var package = JsonSerializer.Deserialize<SettingsPackage>(bytes, Json)
             ?? throw new InvalidDataException("Settings file is empty.");
-        if (package.Format != "ClipDrop.Settings" || package.Version != 1)
-            throw new NotSupportedException("Unsupported settings file. Use a matching ClipDrop version.");
         if (package.Settings is null || package.Icons is null || package.Icons.Count > 1344)
             throw new InvalidDataException("Settings file is incomplete.");
         if (!preferences.TryGetProperty(nameof(ShelfSettings.MatchDownloadsDockSize), out _)) package.Settings.MatchDownloadsDockSize = false;
@@ -162,13 +166,26 @@ public static class SettingsBundle
             !Convert.ToHexString(SHA256.HashData(bytes)).Equals(hash, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("A settings PNG is missing, invalid or changed.");
     }
-    internal static void ValidateSettings(ShelfSettings settings)
+    private static void ValidateFinite(ShelfSettings settings)
     {
-        // Reuse the canonical structure/identity/monitor checks without loading a store.
-        _ = StateStore.ReadSnapshot(JsonSerializer.SerializeToUtf8Bytes(new ShelfState { Settings = settings }));
+        if (settings is null) throw new InvalidDataException("Invalid shelf settings.");
         foreach (var property in typeof(ShelfSettings).GetProperties())
             if (property.GetValue(settings) is double number && !double.IsFinite(number))
                 throw new InvalidDataException("Nonfinite settings values are unsupported.");
+        if (settings.SavedStyles is null) throw new InvalidDataException("Invalid saved styles.");
+        foreach (var saved in settings.SavedStyles)
+        {
+            if (saved?.Style is null) continue;
+            foreach (var property in typeof(AppearanceStyle).GetProperties())
+                if (property.GetValue(saved.Style) is double number && !double.IsFinite(number))
+                    throw new InvalidDataException("Nonfinite settings values are unsupported.");
+        }
+    }
+    internal static void ValidateSettings(ShelfSettings settings)
+    {
+        ValidateFinite(settings);
+        // Reuse the canonical structure/identity/monitor checks without loading a store.
+        _ = StateStore.ReadSnapshot(JsonSerializer.SerializeToUtf8Bytes(new ShelfState { Settings = settings }));
         if (settings.Theme is not ("Dark" or "Light" or "Midnight") ||
             settings.MotionStyle is not ("Soft" or "Spring") ||
             settings.DownloadsDirection is not ("Auto" or "Above" or "Below") ||
@@ -178,6 +195,7 @@ public static class SettingsBundle
             if (style.Theme is not ("Dark" or "Light" or "Midnight") ||
                 style.DockPalette is not ("Shared" or "Dark" or "Light" or "Midnight") ||
                 style.LibraryPalette is not ("Shared" or "Dark" or "Light" or "Midnight") ||
+                style.AccentColor is null || style.SharedBackgroundColor is null || style.DockColor is null || style.LibraryColor is null ||
                 !AppearanceStyle.TryColor(style.AccentColor, out _) || !AppearanceStyle.TryColor(style.SharedBackgroundColor, out _) ||
                 !AppearanceStyle.TryColor(style.DockColor, out _) || !AppearanceStyle.TryColor(style.LibraryColor, out _))
                 throw new InvalidDataException("Unsupported appearance settings.");

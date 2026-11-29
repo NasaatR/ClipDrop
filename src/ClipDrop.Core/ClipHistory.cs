@@ -18,13 +18,18 @@ public static class ClipHistory
     {
         var selected = ids.ToHashSet(); var entries = Entries(state).Where(i => selected.Contains(i.Id)).ToArray();
         var saved = state.Panels.SelectMany(p => p.ClipIds).ToHashSet();
+        var purge = new HashSet<string>();
         foreach (var item in entries)
         {
             item.InHistory = false;
             // Only auto-captured, otherwise-unused records can be removed from
             // metadata. Existing Library/Trash/panel membership stays recoverable.
-            if (item.HistoryOnly && !item.IsPinned && !saved.Contains(item.Id))
-            { state.Items.Remove(item); state.Trash.RemoveAll(t => t.Item.Id == item.Id); }
+            if (item.HistoryOnly && !item.IsPinned && !saved.Contains(item.Id)) purge.Add(item.Id);
+        }
+        if (purge.Count > 0)
+        {
+            state.Items.RemoveAll(i => purge.Contains(i.Id));
+            state.Trash.RemoveAll(t => purge.Contains(t.Item.Id));
         }
         return entries.Length;
     }
@@ -33,8 +38,8 @@ public static class ClipHistory
         var selected = ids.ToHashSet(); var clips = Entries(state).Where(i => selected.Contains(i.Id)).ToArray();
         var target = panelId ?? state.ActivePanelId;
         if (!state.Panels.Any(p => p.Id == target && p.ClosedUtc is null)) throw new InvalidOperationException("Panel unavailable.");
+        PanelSets.CaptureActive(state);
         LibraryOperations.Restore(state, clips.Select(i => i.Id));
-        PanelSets.ApplyActive(state);
         foreach (var item in clips) item.HistoryOnly = false;
         PanelSets.SetMembership(state, target, clips.Select(i => i.Id), true);
         return clips;

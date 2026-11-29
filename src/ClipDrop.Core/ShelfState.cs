@@ -34,9 +34,11 @@ public sealed class ShelfItem
             throw new FileNotFoundException("The original file or folder is unavailable.");
         var folder = Directory.Exists(path);
         var image = MediaFiles.IsImage(path);
+        var trimmed = Path.TrimEndingDirectorySeparator(path);
+        var title = Path.GetFileName(trimmed);
         return new ShelfItem {
             Kind = folder ? ItemKind.Folder : image ? ItemKind.Image : ItemKind.File,
-            Title = Path.GetFileName(Path.TrimEndingDirectorySeparator(path)), FilePath = path
+            Title = string.IsNullOrEmpty(title) ? path : title, FilePath = path
         };
     }
 

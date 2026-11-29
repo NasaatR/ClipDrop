@@ -112,8 +112,8 @@ public static class BrowserDownloads
             {
                 cancellation.ThrowIfCancellationRequested();
                 if (ready.Count == RecentDownloads.Maximum) break;
-                if (!System.IO.Path.IsPathFullyQualified(file.Path) || file.Path.StartsWith(@"\\.\", StringComparison.Ordinal) ||
-                    file.Path.StartsWith(@"\\?\", StringComparison.Ordinal) || RecentDownloads.IsTemporary(System.IO.Path.GetFileName(file.Path))) continue;
+                if (!System.IO.Path.IsPathFullyQualified(file.Path) || file.Path.StartsWith(@"\\", StringComparison.Ordinal) ||
+                    file.Path.StartsWith("//", StringComparison.Ordinal) || RecentDownloads.IsTemporary(System.IO.Path.GetFileName(file.Path))) continue;
                 try
                 {
                     var info = new FileInfo(file.Path);

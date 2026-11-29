@@ -15,11 +15,11 @@ public sealed partial class AppearanceLayout
     public string DockDirection { get; set; } = "Auto";
     public bool CollapseWhenIdle { get; set; } = true;
     public double DownloadsWidth { get; set; } = 272;
-    public double DownloadsRows { get; set; } = 10;
-    public double DownloadsRowHeight { get; set; } = 34;
+    public double DownloadsRows { get; set; } = SurfaceSizing.DefaultRows;
+    public double DownloadsRowHeight { get; set; } = SurfaceSizing.DefaultRowHeight;
     public double DownloadsIconSize { get; set; } = 44;
     public bool? MatchDownloadsDockSize { get; set; }
-    public double DownloadsRowSpacing { get; set; } = 4;
+    public double DownloadsRowSpacing { get; set; } = SurfaceSizing.DefaultRowSpacing;
     public bool DownloadsShowTime { get; set; } = true;
     public bool DownloadsAlwaysShowFolder { get; set; }
     public string DownloadsDirection { get; set; } = "Auto";
