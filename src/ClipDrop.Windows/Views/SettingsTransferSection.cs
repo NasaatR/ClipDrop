@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
@@ -168,13 +169,15 @@ public sealed class SettingsTransferSection : StackPanel
             var scopeNote = isPortableDefaults
                 ? "Portable defaults snapshot · preserves your local folders and monitor positions."
                 : "Full workstation snapshot · updates folders and screen positions too.";
+            var changes = SettingsBundle.DescribeChanges(_settings, package.Settings, isPortableDefaults);
+            var diffPreview = changes.Count == 0
+                ? "No differences from your current settings."
+                : "Changes (" + changes.Count + "):\n" + string.Join("\n", changes.Take(8).Select(c => $"• {c.Label}: {c.CurrentValue} → {c.IncomingValue}")) +
+                  (changes.Count > 8 ? $"\n• +{changes.Count - 8} more changes" : "");
             var summary =
                 $"Apply settings from this {(isPortableDefaults ? "portable defaults snapshot" : "full settings backup")}?\n\n" +
-                $"Theme: {package.Settings.Theme}\n" +
-                $"Saved styles: {package.Settings.SavedStyles.Count}\n" +
-                $"Custom icons: {package.Icons.Count}\n" +
-                $"Clipboard auto-save: {(package.Settings.AutoSaveClipboard ? "on" : "off")}\n" +
-                $"ShareX: {(package.Settings.ShareXEnabled ? "on" : "off")}\n\n" +
+                $"Theme: {package.Settings.Theme} · Saved styles: {package.Settings.SavedStyles.Count} · Custom icons: {package.Icons.Count}\n\n" +
+                $"{diffPreview}\n\n" +
                 $"{scopeNote}\nClips remain unchanged. Undo stays available until Settings closes.";
             if (!ThemedDialog.Confirm(Window.GetWindow(this), "Import settings", summary, "Apply settings"))
             { _status.Text = "Import cancelled"; return; }

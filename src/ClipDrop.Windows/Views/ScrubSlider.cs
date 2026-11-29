@@ -18,6 +18,7 @@ public sealed class ScrubSlider : Slider
     public bool IsScrubbing { get; private set; }
     public event Action? ScrubCompleted;
     public event Action? ResetRequested;
+    public event Action? BoundaryInteracted;
     public ScrubSlider()
     {
         Style = (Style)Application.Current.FindResource("ScrubSliderStyle");
@@ -70,7 +71,18 @@ public sealed class ScrubSlider : Slider
     {
         if (IsScrubbing && e.Key == Key.Escape) { Value = _startValue; Finish(); e.Handled = true; return; }
         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && e.Key is Key.Left or Key.Right or Key.Up or Key.Down)
-        { Value = Math.Clamp(Value + (e.Key is Key.Right or Key.Up ? 1 : -1) * SmallChange / 10, Minimum, Maximum); e.Handled = true; return; }
+        {
+            Value = Math.Clamp(Value + (e.Key is Key.Right or Key.Up ? 1 : -1) * SmallChange / 10, Minimum, Maximum);
+            BoundaryInteracted?.Invoke();
+            e.Handled = true;
+            return;
+        }
+        if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)
+        {
+            base.OnPreviewKeyDown(e);
+            BoundaryInteracted?.Invoke();
+            return;
+        }
         base.OnPreviewKeyDown(e);
     }
     private void FromPoint(Point point, Track track)

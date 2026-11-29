@@ -55,7 +55,7 @@ public static class ClipMenu
             if (selected.Length > 0)
             {
                 var files = selected.All(i => i.FilePath is not null);
-                Add(files ? (single ? "Copy path" : "Copy paths") : "Copy as text", "CopyText", "Text", () => session.Copy(selected, true));
+                Add(files ? (single ? "Copy path" : "Copy paths") : "Copy as text", "CopyText", "Text", () => session.Copy(selected, true), "Ctrl+Shift+C");
                 if (files) Add(single ? "Copy file name" : "Copy file names", "CopyName", "Copy", () =>
                     session.Copy(new[] { ShelfItem.FromText(string.Join(Environment.NewLine, selected.Select(i => Path.GetFileName(i.FilePath!)))) }, true));
             }

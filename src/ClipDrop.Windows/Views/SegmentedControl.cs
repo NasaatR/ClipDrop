@@ -32,11 +32,13 @@ public sealed class SegmentedControl : Border
         SetResourceReference(BorderBrushProperty, "ControlStroke");
         AutomationProperties.SetName(this, accessibleName);
         KeyboardNavigation.SetDirectionalNavigation(this, KeyboardNavigationMode.Contained);
+        KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Once);
         Child = _items;
 
         var style = (Style)Application.Current.FindResource("SegmentedRadioStyle");
         for (var i = 0; i < values.Count; i++)
         {
+            var index = i;
             var value = values[i];
             var label = labels[i];
             var radio = new RadioButton
@@ -54,12 +56,41 @@ public sealed class SegmentedControl : Border
                 if (_syncing) return;
                 SelectInternal(value, notify: true);
             };
+            radio.PreviewKeyDown += (_, e) =>
+            {
+                var step = e.Key switch
+                {
+                    Key.Right or Key.Down => 1,
+                    Key.Left or Key.Up => -1,
+                    Key.Home => -_options.Count,
+                    Key.End => _options.Count,
+                    _ => 0
+                };
+                if (step == 0 || _options.Count == 0) return;
+                e.Handled = true;
+                var target = e.Key == Key.Home ? FindEnabled(0, 1)
+                    : e.Key == Key.End ? FindEnabled(_options.Count - 1, -1)
+                    : FindEnabled((index + step + _options.Count) % _options.Count, step);
+                if (target < 0) return;
+                _options[target].Button.Focus();
+                _options[target].Button.IsChecked = true;
+            };
             _options.Add((radio, value, label));
             _items.Children.Add(radio);
         }
 
         if (initialValue is not null) Select(initialValue);
         else if (values.Count > 0) Select(values[0]);
+    }
+
+    private int FindEnabled(int start, int step)
+    {
+        for (var visited = 0; visited < _options.Count; visited++)
+        {
+            var candidate = (start + visited * step + _options.Count * 2) % _options.Count;
+            if (_options[candidate].Button.IsEnabled) return candidate;
+        }
+        return -1;
     }
 
     public IReadOnlyList<RadioButton> Options => _options.Select(o => o.Button).ToArray();

@@ -11,9 +11,20 @@ internal static class ColorModelChecks
     {
         check(ColorValues.TryParse(" #aBc ", out var shortColor) && shortColor.Hex == "#AABBCC" &&
             ColorValues.TryParse("a1b2c3", out var plain) && plain.Hex == "#A1B2C3" &&
-            ColorValues.TryParse("rgb(18, 52, 86)", out var rgb) && rgb.Hex == "#123456", "Clipboard color parsing accepts common HEX and RGB formats without changing canonical storage");
-        check(new[] { "", "#12", "#12345678", "#GG0000", "rgb(256,0,0)", "rgb(1,2)", "red", "background: #123456" }.All(value => !ColorValues.TryParse(value, out _)),
-            "Invalid, alpha and unrelated clipboard text cannot silently become an RGB color");
+            ColorValues.TryParse("rgb(18, 52, 86)", out var rgb) && rgb.Hex == "#123456" &&
+            ColorValues.TryParse("rgb(18 52 86)", out var rgbSpaces) && rgbSpaces.Hex == "#123456" &&
+            ColorValues.TryParse("hsl(210, 67%, 34%)", out var hsl) && hsl.Hex == "#1D5791" &&
+            ColorValues.TryParse("hsl(210deg 67% 34%)", out var hslSpaces) && hslSpaces.Hex == "#1D5791" &&
+            ColorValues.TryParse("hsl(0, 100%, 50%)", out var hslRed) && hslRed.Hex == "#FF0000" &&
+            ColorValues.TryParse("hsl(0, 0%, 100%)", out var hslWhite) && hslWhite.Hex == "#FFFFFF",
+            "Clipboard color parsing accepts HEX, RGB (comma/space), and HSL formats without changing canonical storage");
+        check(new[] { "", "#12", "#12345678", "#GG0000", "rgb(256,0,0)", "rgb(1,2)", "hsl(0, 120%, 50%)", "hsl(0, 50, 50%)", "hsl(0, 50%, -1%)", "red", "background: #123456" }.All(value => !ColorValues.TryParse(value, out _)),
+            "Invalid, alpha, out-of-range HSL and unrelated clipboard text cannot silently become an RGB color");
+        var hslExact = true;
+        for (var r = 0; r <= 255; r += 51) for (var g = 0; g <= 255; g += 51) for (var b = 0; b <= 255; b += 51)
+        { var original = new RgbColor((byte)r, (byte)g, (byte)b); hslExact &= ColorValues.FromHsl(ColorValues.ToHsl(original)) == original; }
+        check(hslExact && ColorValues.FormatHsl(new RgbColor(255, 0, 0)) == "hsl(0, 100%, 50%)",
+            "RGB samples roundtrip cleanly through HSL and format consistently");
         var exact = true;
         for (var r = 0; r <= 255; r += 17) for (var g = 0; g <= 255; g += 17) for (var b = 0; b <= 255; b += 17)
         { var original = new RgbColor((byte)r, (byte)g, (byte)b); exact &= ColorValues.FromHsv(ColorValues.ToHsv(original)) == original; }

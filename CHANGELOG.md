@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.9 Preview
+
+- **Keyboard-first Library & Quick-Paste:** Added `Ctrl+1`–`Ctrl+9` quick-paste from top visible Library rows (even directly from `SearchBox`), `Ctrl+Shift+C` plain-text/path copy, `ArrowDown` / `ArrowUp` navigation between `SearchBox` and `ItemList`, and `TabNavigationMode.Once` + `Arrow` / `Home` / `End` selection on `SegmentedControl`.
+- **Settings UX & Pre-Flight Diffs:** Added an inline `N modified` quick-filter chip and clear (`×`) button inside `Find settings`, live pre-flight `current → incoming` change previews in `SettingsTransferSection` before importing snapshots (`SettingsBundle.DescribeChanges`), `Ctrl+S` committing valid focused numeric and inline color edits (`CommitIfFocused`), boundary interaction recovery on extended slider rails, and zero-flicker `ResetToDefault` focus guards.
+- **Color Formats (`HEX / RGB / HSL`):** Added `hsl(h, s%, l%)` and space-separated `rgb(r g b)` parsing/formatting (`ColorValues`) plus an interactive `HEX / RGB / HSL` format toggle in `ColorPickerView`.
+- **Chrome Companion (MV3) Upgrades & Hardening:** Expanded recent synced preview to 25 items with live `/` / `Ctrl+F` filtering, `ArrowUp` / `ArrowDown` keyboard navigation, `Show in folder` (`chrome.downloads.show`), `Paste & set default`, paste diff summaries, extended `< 10` rail feedback, and fixed `commitNumericInput` persistence + empty-draft validation.
+- **CI Maintenance:** Updated GitHub Actions workflow steps (`checkout@v7`, `setup-dotnet@v6`, `setup-node@v7`, `upload-artifact@v7`, `download-artifact@v8`) for native Node 24 support.
+
 ## 3.8 Preview
 
 - Enforce strict `R=G=B` neutral monochrome across Graphite (`#111111`), Paper (`#F5F5F5`), interactive control boundaries (`ControlStroke` >= 3:1 contrast), themed modal dialogs (`ThemedDialog`), Windows 11 DWM dark/light window chrome (`DwmWindowChrome`), and the Chrome MV3 companion popup.

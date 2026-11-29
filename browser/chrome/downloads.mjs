@@ -27,6 +27,28 @@ export function middleTruncateFileName(pathOrName, maxChars = 32) {
   return `${stem.slice(0, head)}…${stem.slice(Math.max(head, stem.length - tail))}${ext}`;
 }
 
+export function filterRecentItems(items, query = "") {
+  const list = Array.isArray(items) ? items : [];
+  const q = String(query ?? "").trim().toLowerCase();
+  if (!q) return list;
+  return list.filter(item => {
+    const name = String(item?.name ?? "").toLowerCase();
+    const path = String(item?.path ?? "").toLowerCase();
+    return name.includes(q) || path.includes(q);
+  });
+}
+
+export function formatSettingsDiff(current, next) {
+  const a = normalizePrefs(current);
+  const b = normalizePrefs(next);
+  const diffs = [];
+  if (a.enabled !== b.enabled) diffs.push(`Share: ${a.enabled ? "On" : "Off"} → ${b.enabled ? "On" : "Off"}`);
+  const fmtInt = v => (v === 0 ? "Manual" : `${v}m`);
+  if (a.syncIntervalMinutes !== b.syncIntervalMinutes) diffs.push(`Interval: ${fmtInt(a.syncIntervalMinutes)} → ${fmtInt(b.syncIntervalMinutes)}`);
+  if (a.maxItems !== b.maxItems) diffs.push(`Max entries: ${a.maxItems} → ${b.maxItems}`);
+  return diffs;
+}
+
 export function exportSettingsSnapshot(prefs, persistence = "Saved") {
   return {
     format: "ClipDrop.ChromeCompanion",
@@ -95,11 +117,22 @@ export function createSync(api, randomId = () => crypto.randomUUID(), clock = ()
     const payload = snapshot(items, profileId, revision, clock(), prefs.maxItems);
     const response = await api.runtime.sendNativeMessage(HOST, payload);
     if (response?.ok !== true) throw new Error("Native host did not acknowledge the snapshot.");
-    const recentPreview = payload.files.slice(0, 5).map(f => ({
-      name: middleTruncateFileName(f.path, 48),
-      path: f.path,
-      completedUtc: f.completedUtc
-    }));
+    const idByPath = new Map();
+    for (const item of items) {
+      if (typeof item?.filename === "string" && Number.isInteger(item?.id)) {
+        const key = item.filename.toLowerCase();
+        if (!idByPath.has(key)) idByPath.set(key, item.id);
+      }
+    }
+    const recentPreview = payload.files.slice(0, 25).map(f => {
+      const id = idByPath.get(f.path.toLowerCase());
+      return {
+        ...(Number.isInteger(id) ? {id} : {}),
+        name: middleTruncateFileName(f.path, 48),
+        path: f.path,
+        completedUtc: f.completedUtc
+      };
+    });
     await api.storage.local.set({
       status: !prefs.enabled
         ? "Paused · local list cleared"

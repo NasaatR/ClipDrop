@@ -48,6 +48,10 @@
       <span class="section-title">Recent synced files</span>
       <span id="recentCount" class="section-meta"></span>
     </div>
+    <div id="recentFilterWrap" class="filter-row" hidden>
+      <input id="recentFilter" type="search" placeholder="Filter recent files… (/)" aria-label="Filter recent synced files" autocomplete="off" spellcheck="false">
+      <button id="clearFilter" class="icon-btn" type="button" title="Clear filter · Escape" aria-label="Clear filter" hidden>&times;</button>
+    </div>
     <ul id="recentList" class="recent-list"></ul>
     <p id="recentEmpty" class="empty-hint">Completed files from any save folder appear here after sync.</p>
   </section>
@@ -87,13 +91,13 @@
       <div class="setting-block">
         <div class="setting-head">
           <label for="maxItemsInput">Max entries per sync</label>
-          <span class="hint-tag">Double-click slider to reset</span>
+          <span id="maxItemsHint" class="hint-tag">Double-click slider to reset</span>
         </div>
-        <div class="slider-row">
-          <input id="maxItemsSlider" type="range" min="10" max="200" step="5" value="200"
+        <div id="maxItemsRow" class="slider-row">
+          <input id="maxItemsSlider" type="range" min="10" max="200" step="1" value="200"
                  title="Max entries per sync · double-click to reset to 200 files"
                  aria-label="Max entries slider">
-          <div class="num-wrap">
+          <div id="maxItemsWrap" class="num-wrap">
             <input id="maxItemsInput" type="number" min="1" max="200" step="1" value="200" aria-label="Max entries value">
             <span class="unit">files</span>
           </div>
@@ -109,13 +113,15 @@
         <div class="snapshot-actions">
           <button id="copyPrefs" type="button" title="Copy portable profile preferences JSON">Copy settings</button>
           <button id="pastePrefs" type="button" title="Apply companion settings JSON from clipboard or box">Paste settings</button>
+          <button id="pasteDefault" type="button" title="Apply companion settings JSON and promote as your profile default">Paste &amp; set default</button>
           <button id="saveDefault" type="button" title="Save current preferences as your profile default">Set default</button>
-          <button id="restoreDefault" type="button" title="Restore saved profile default or factory defaults">Reset defaults</button>
+          <button id="restoreDefault" class="span-2" type="button" title="Restore saved profile default or factory defaults">Reset defaults</button>
         </div>
         <div id="jsonBoxWrap" class="json-wrap" hidden>
           <textarea id="jsonBox" rows="4" spellcheck="false" aria-label="Companion settings JSON"></textarea>
           <div class="json-actions">
-            <button id="applyJson" type="button">Apply JSON</button>
+            <button id="applyJsonDefault" type="button">Apply &amp; default</button>
+            <button id="applyJson" class="primary-btn" type="button">Apply JSON</button>
             <button id="closeJson" type="button">Close</button>
           </div>
         </div>

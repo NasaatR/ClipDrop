@@ -85,7 +85,7 @@
   </DockPanel>
   <Grid Grid.Row="7" Margin="14,0,14,12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <TextBlock x:Name="StatusLabel" Text="Ready" Foreground="{DynamicResource Muted}" FontSize="11" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" AutomationProperties.LiveSetting="Polite"/>
-   <TextBlock Grid.Column="1" Text="Ctrl+Alt+L" Foreground="{DynamicResource Muted}" FontSize="11" Margin="8,0,0,0"/>
+   <TextBlock Grid.Column="1" Text="Ctrl+1–9 paste · Ctrl+Alt+L" Foreground="{DynamicResource Muted}" FontSize="11" Margin="8,0,0,0"/>
   </Grid>
  </Grid></Border>
 </Window>

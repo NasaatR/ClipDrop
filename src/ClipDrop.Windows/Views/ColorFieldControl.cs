@@ -71,7 +71,7 @@ public sealed class ColorFieldControl : Grid
             else Open();
         };
         System.Windows.Automation.AutomationProperties.SetName(_hexInput, name + " HEX value");
-        _hexInput.ToolTip = "Type HEX (#123ABC, #ABC) or rgb(r,g,b) · Enter to apply";
+        _hexInput.ToolTip = "Type HEX (#123ABC, #ABC), rgb(r,g,b), or hsl(h,s%,l%) · Enter to apply";
         _hexInput.TextChanged += (_, _) => { if (!_syncingHex) _hexDirty = true; };
         _hexInput.PreviewKeyDown += (_, e) =>
         {
@@ -79,7 +79,7 @@ public sealed class ColorFieldControl : Grid
             else if (e.Key == Key.Escape) { SyncInlineHex(Resolved()); _status.Visibility = Visibility.Collapsed; e.Handled = true; }
         };
         _hexInput.LostKeyboardFocus += (_, _) => { if (_hexDirty) CommitInlineHex(); };
-        var paste = new Button { Content = new AppIcon { Kind = "Paste", Width = 15, Height = 15 }, Width = 32, Height = 32, MinHeight = 0, Padding = new Thickness(4), Margin = new Thickness(6, 0, 0, 0), ToolTip = "Paste color · HEX or rgb(r,g,b)" };
+        var paste = new Button { Content = new AppIcon { Kind = "Paste", Width = 15, Height = 15 }, Width = 32, Height = 32, MinHeight = 0, Padding = new Thickness(4), Margin = new Thickness(6, 0, 0, 0), ToolTip = "Paste color · HEX, rgb(r,g,b), or hsl(h,s%,l%)" };
         System.Windows.Automation.AutomationProperties.SetName(paste, "Paste " + name + " color"); paste.Click += (_, _) => Paste();
         _automatic = ResetButton.Create(name + " to theme color", "Use the theme color · remove this override");
         System.Windows.Automation.AutomationProperties.SetName(_automatic, "Reset " + name + " to theme color"); _automatic.Click += (_, _) => Set("");
@@ -149,6 +149,7 @@ public sealed class ColorFieldControl : Grid
     {
         _preview.Stop(); _pending = null;
         _draft = null;
+        _hexDirty = false;
         if (!AppearanceStyle.TryColor(value, out var normalized)) return;
         _writing = true;
         try
@@ -180,7 +181,7 @@ public sealed class ColorFieldControl : Grid
         if (!ColorValues.TryParse(text, out var color))
         {
             _hexInput.BorderBrush = Brushes.IndianRed;
-            ShowStatus("Enter #RRGGBB, #RGB, or rgb(r,g,b)");
+            ShowStatus("Enter #RRGGBB, #RGB, rgb(r,g,b), or hsl(h,s%,l%)");
             return;
         }
         _status.Visibility = Visibility.Collapsed;
@@ -189,6 +190,12 @@ public sealed class ColorFieldControl : Grid
     }
     private void Preview(string value)
     { _pending = value; if (!_preview.IsEnabled) _preview.Start(); }
+    public void CommitIfFocused()
+    {
+        if (_hexInput.IsKeyboardFocusWithin && _hexDirty && ColorValues.TryParse(_hexInput.Text, out _)) CommitInlineHex();
+        if (_view is not null) _view.CommitPendingInput();
+        Flush();
+    }
     public void Flush()
     { _view?.FlushChannels(); _preview.Stop(); if (_pending is not { } color) return; _pending = null; Set(color); }
     private void Paste()
@@ -196,7 +203,7 @@ public sealed class ColorFieldControl : Grid
         try
         {
             if (!Clipboard.ContainsText() || !ColorValues.TryParse(Clipboard.GetText(), out var color))
-            { ShowStatus("Copy a color such as #123ABC, #ABC or rgb(18,52,86)"); return; }
+            { ShowStatus("Copy a color such as #123ABC, #ABC, rgb(18,52,86), or hsl(210,50%,40%)"); return; }
             Set(color.Hex); _view?.SetColor(color); ShowStatus("Color pasted");
         }
         catch (System.Runtime.InteropServices.ExternalException) { ShowStatus("Clipboard busy · retry Paste"); }

@@ -48,6 +48,8 @@ public sealed partial class SettingsWindow : Window
     private readonly Border _downloadsButtonSample = new();
     private readonly AppIcon _downloadsSampleGlyph = new() { Kind = "Downloads" };
     private Action _syncColorScope = () => { };
+    private readonly Func<bool> _saveShortcut;
+    internal bool SaveFromShortcut() => _saveShortcut();
     private readonly Action<string>? _copyPreferenceText;
     private readonly List<FrameworkElement> _fieldBoxes = new();
     public DockStrip Preview { get; } = new() { FitCompactPreview = true };
@@ -68,18 +70,30 @@ public sealed partial class SettingsWindow : Window
             _syncColorScope();
             _syncDownloadSource();
             _syncPanelSizes();
+            RefreshModifiedBadge();
         };
         _section = _panel;
         Topmost = settings.AlwaysOnTop; Title = "ClipDrop settings"; Width = 884; Height = 740; MinWidth = 500; MinHeight = 460;
         SetResourceReference(BackgroundProperty, "Surface");
         SetResourceReference(ForegroundProperty, "Ink");
         DwmWindowChrome.Attach(this);
+        _saveShortcut = () =>
+        {
+            FlushColors();
+            var ok = save();
+            _notice.Text = ok ? "Settings saved" : "Save failed · copy diagnostics";
+            return ok;
+        };
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == System.Windows.Input.Key.S && System.Windows.Input.Keyboard.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Control))
             {
-                FlushColors();
-                _notice.Text = save() ? "Settings saved" : "Save failed · copy diagnostics";
+                SaveFromShortcut();
+                e.Handled = true;
+            }
+            else if (e.Key == System.Windows.Input.Key.Escape && _findPopup.IsOpen)
+            {
+                _findPopup.IsOpen = false;
                 e.Handled = true;
             }
         };
@@ -511,6 +525,7 @@ public sealed partial class SettingsWindow : Window
         }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException) { }
         if (!_sections.ContainsKey(_aliases.GetValueOrDefault(lastSection, lastSection))) lastSection = "Appearance";
+        RefreshModifiedBadge();
         ShowSection(lastSection);
         void FitFields()
         {
@@ -596,7 +611,11 @@ public sealed partial class SettingsWindow : Window
         _sync = true;
         try { foreach (var sync in _syncControls) sync(); } finally { _sync = false; }
     }
-    private void FlushColors() { foreach (var number in _numbers) number.Flush(); foreach (var color in _colors) color.Flush(); }
+    private void FlushColors()
+    {
+        foreach (var number in _numbers) number.CommitIfFocused();
+        foreach (var color in _colors) color.CommitIfFocused();
+    }
     private void Group(string title)
     {
         _searchGroup = title;

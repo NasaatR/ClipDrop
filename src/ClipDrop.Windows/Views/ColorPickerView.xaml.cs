@@ -11,6 +11,7 @@ namespace ClipDrop.Windows.Views;
 
 public partial class ColorPickerView : UserControl
 {
+    private enum DisplayFormat { Hex, Rgb, Hsl }
     public sealed record Draft(string Hex, string Red, string Green, string Blue, string? Hue = null, string? Saturation = null, string? Brightness = null);
     public static readonly string[] Palette = { "#111111", "#1E1E1E", "#F5F5F5", "#141C2B", "#334155", "#2563EB", "#7C3AED", "#E11D48", "#F59E0B", "#16A34A", "#06B6D4", "#FFFFFF" };
     private readonly List<(Button Button, string Color)> _swatches = new();
@@ -18,6 +19,7 @@ public partial class ColorPickerView : UserControl
     private readonly NumberField _hue, _saturation, _brightness;
     private HsvColor _hsv;
     private RgbColor _color;
+    private DisplayFormat _format;
     private bool _sync;
     private (RgbColor From, RgbColor To)? _saturationStops, _brightnessStops;
     private RgbColor? _displayedColor;
@@ -130,7 +132,7 @@ public partial class ColorPickerView : UserControl
             var colorChanged = _displayedColor != _color;
             if (colorChanged) CurrentFace.Background = Brush(_color);
             _displayedColor = _color;
-            if (force || !HexInput.IsKeyboardFocusWithin) { HexInput.Text = _color.Hex; HexInput.SetResourceReference(BorderBrushProperty, "Stroke"); }
+            if (force || !HexInput.IsKeyboardFocusWithin) { HexInput.Text = FormattedColor(); HexInput.SetResourceReference(BorderBrushProperty, "Stroke"); }
             void Channel(TextBox box, byte value)
             { if (force || !box.IsKeyboardFocusWithin) { box.Text = value.ToString(CultureInfo.InvariantCulture); box.SetResourceReference(BorderBrushProperty, "Stroke"); } }
             Channel(Red, _color.R); Channel(Green, _color.G); Channel(Blue, _color.B);
@@ -144,11 +146,25 @@ public partial class ColorPickerView : UserControl
         }
         finally { _sync = false; }
     }
+    private string FormattedColor() => _format switch
+    {
+        DisplayFormat.Rgb => _color.RgbString,
+        DisplayFormat.Hsl => ColorValues.FormatHsl(_color),
+        _ => _color.Hex
+    };
+    private void OnFormatToggle(object sender, RoutedEventArgs e)
+    {
+        _format = (DisplayFormat)(((int)_format + 1) % 3);
+        FormatToggle.Content = _format switch { DisplayFormat.Rgb => "RGB", DisplayFormat.Hsl => "HSL", _ => "HEX" };
+        HexInput.Text = FormattedColor();
+        HexInput.SetResourceReference(BorderBrushProperty, "Stroke");
+        Status.Text = "";
+    }
     private void CommitHex()
     {
         if (_sync) return;
         if (!ColorValues.TryParse(HexInput.Text, out var color))
-        { HexInput.BorderBrush = Brushes.IndianRed; Status.Text = "Enter an RGB color, for example #123ABC or rgb(18,52,86)"; return; }
+        { HexInput.BorderBrush = Brushes.IndianRed; Status.Text = "Enter #RRGGBB, #RGB, rgb(r,g,b), or hsl(h,s%,l%)"; return; }
         ApplyExact(color);
     }
     private void CommitChannels()
@@ -175,7 +191,7 @@ public partial class ColorPickerView : UserControl
         else
         {
             // Keeping the same HEX must not quantize precise HSV or make an inherited color custom.
-            HexInput.Text = _color.Hex;
+            HexInput.Text = FormattedColor();
             HexInput.SetResourceReference(BorderBrushProperty, "Stroke");
             foreach (var channel in new[] { Red, Green, Blue }) channel.SetResourceReference(BorderBrushProperty, "Stroke");
         }
@@ -229,7 +245,7 @@ public partial class ColorPickerView : UserControl
     private void OnAutomatic(object sender, RoutedEventArgs e) { AutomaticRequested?.Invoke(); CloseRequested?.Invoke(); }
     private void OnCopy(object sender, RoutedEventArgs e)
     {
-        try { CommitPendingInput(); _copy(_color.Hex); Status.Text = "HEX color copied"; }
+        try { CommitPendingInput(); _copy(FormattedColor()); Status.Text = $"{FormatToggle.Content} color copied"; }
         catch (System.Runtime.InteropServices.ExternalException) { Status.Text = "Clipboard busy · retry Copy"; }
     }
 }

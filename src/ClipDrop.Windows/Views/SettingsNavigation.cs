@@ -33,10 +33,37 @@ public sealed partial class SettingsWindow
     private int _navigationRevision;
     private readonly ComboBox _destination = new() { MinWidth = 108, MinHeight = 32 };
     private readonly TextBox _find = new() { MinHeight = 32, Padding = new Thickness(9, 5, 9, 5), MaxLength = 80 };
+    private readonly Button _modifiedChip = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), Padding = new Thickness(6, 2, 6, 2), MinHeight = 22, MinWidth = 0, FontSize = 10.5, Visibility = Visibility.Collapsed, ToolTip = "Show customized settings" };
+    private readonly Button _clearFind = new() { Content = "×", Width = 24, Height = 24, MinHeight = 0, MinWidth = 0, Padding = new Thickness(0), Margin = new Thickness(0, 0, 4, 0), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Visibility = Visibility.Collapsed, ToolTip = "Clear search · Escape" };
+    private TextBlock? _findPrompt;
     private readonly ListBox _results = new() { MaxHeight = 320, BorderThickness = new Thickness(0) };
     private Popup _findPopup = null!;
     private string _buildingSection = "Appearance", _searchGroup = "";
     private bool _choosingDestination;
+    private void RefreshModifiedBadge()
+    {
+        if (_findPrompt is null) return;
+        var hasQuery = _find.Text.Length > 0;
+        var modifiedCount = _searchTargets.Count(t => t.IsModified?.Invoke() == true);
+        _clearFind.Visibility = hasQuery ? Visibility.Visible : Visibility.Collapsed;
+        _modifiedChip.Visibility = !hasQuery && modifiedCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (!hasQuery && modifiedCount > 0)
+        {
+            _modifiedChip.Content = $"{modifiedCount} modified";
+            _findPrompt.Text = "Find settings";
+            _find.Padding = new Thickness(9, 5, 78, 5);
+        }
+        else if (hasQuery)
+        {
+            _find.Padding = new Thickness(9, 5, 30, 5);
+        }
+        else
+        {
+            _findPrompt.Text = "Find settings  Ctrl+F";
+            _find.Padding = new Thickness(9, 5, 9, 5);
+        }
+        _findPrompt.Visibility = hasQuery ? Visibility.Collapsed : Visibility.Visible;
+    }
     private FrameworkElement BuildNavigation(Border sidebar)
     {
         var heading = new Grid { Margin = new Thickness(16, 10, 16, 8) };
@@ -61,8 +88,17 @@ public sealed partial class SettingsWindow
         var search = new Grid(); Grid.SetColumn(search, 2); heading.Children.Add(search);
         AutomationProperties.SetName(_find, "Find settings"); _find.ToolTip = "Find a setting · Ctrl+F";
         search.Children.Add(_find);
-        var prompt = new TextBlock { Text = "Find settings  Ctrl+F", Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, FontSize = 11, IsHitTestVisible = false };
+        var prompt = _findPrompt = new TextBlock { Text = "Find settings  Ctrl+F", Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, FontSize = 11, IsHitTestVisible = false };
         prompt.SetResourceReference(TextBlock.ForegroundProperty, "Muted"); search.Children.Add(prompt);
+        _modifiedChip.SetResourceReference(Control.BackgroundProperty, "Control");
+        _modifiedChip.SetResourceReference(Control.BorderBrushProperty, "ControlStroke");
+        _modifiedChip.BorderThickness = new Thickness(1);
+        AutomationProperties.SetName(_modifiedChip, "Filter modified settings");
+        _modifiedChip.Click += (_, _) => { _find.Focus(); _find.Text = "modified"; _find.CaretIndex = _find.Text.Length; };
+        AutomationProperties.SetName(_clearFind, "Clear settings search");
+        _clearFind.Click += (_, _) => { _find.Clear(); _findPopup.IsOpen = false; _find.Focus(); };
+        search.Children.Add(_modifiedChip);
+        search.Children.Add(_clearFind);
         var resultBody = new StackPanel(); resultBody.Children.Add(_results);
         var empty = new TextBlock { Text = "No matching settings", Margin = new Thickness(10, 9, 10, 9), Visibility = Visibility.Collapsed }; empty.SetResourceReference(TextBlock.ForegroundProperty, "Muted"); resultBody.Children.Add(empty);
         var resultFace = new Border { Child = resultBody, Padding = new Thickness(4), CornerRadius = new CornerRadius(7), BorderThickness = new Thickness(1), MinWidth = 300, MaxWidth = 430 };
@@ -75,7 +111,7 @@ public sealed partial class SettingsWindow
         _findPopup = new Popup { Child = resultFace, PlacementTarget = _find, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, VerticalOffset = 5 };
         search.Children.Add(_findPopup);
         _find.TextChanged += (_, _) => {
-            prompt.Visibility = _find.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            RefreshModifiedBadge();
             var query = _find.Text.Trim();
             var words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             var filterModified = words.Any(w => w.Equals("modified", StringComparison.OrdinalIgnoreCase) || w.Equals("custom", StringComparison.OrdinalIgnoreCase) || w.Equals("changed", StringComparison.OrdinalIgnoreCase) || w.Equals("изменено", StringComparison.OrdinalIgnoreCase));
@@ -101,6 +137,7 @@ public sealed partial class SettingsWindow
         };
         _results.PreviewKeyDown += (_, e) => {
             if (e.Key == Key.Enter) { JumpToResult(); e.Handled = true; }
+            else if (e.Key == Key.Up && _results.SelectedIndex <= 0) { _find.Focus(); _find.CaretIndex = _find.Text.Length; e.Handled = true; }
             else if (e.Key == Key.Escape) { _find.Clear(); _findPopup.IsOpen = false; _find.Focus(); e.Handled = true; }
         };
         _results.PreviewMouseLeftButtonUp += (_, e) => { if (ItemsControl.ContainerFromElement(_results, e.OriginalSource as DependencyObject) is ListBoxItem item) { _results.SelectedItem = item.DataContext; JumpToResult(); e.Handled = true; } };

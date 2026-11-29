@@ -9,6 +9,7 @@
     <ApplicationIcon>Assets/ClipDrop.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
+  <ItemGroup><InternalsVisibleTo Include="ClipDrop.Windows.Tests" /></ItemGroup>
   <ItemGroup><Resource Include="Assets/ClipDrop.ico;Assets/Glass/*.png"/></ItemGroup>
   <ItemGroup><ProjectReference Include="../ClipDrop.Core/ClipDrop.Core.csproj" /></ItemGroup>
   <ItemGroup><PackageReference Include="SkiaSharp" Version="4.154.0" /></ItemGroup>

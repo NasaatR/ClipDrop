@@ -23,6 +23,7 @@ public sealed class NumberField : Grid
     private readonly PreciseNumberBox _box;
     private bool _syncing, _invalidDraft;
     private double? _pending;
+    private long _resetRevision;
     public string Label { get; }
     public System.Windows.Controls.TextBox Input => _box;
     public ScrubSlider Rail { get; }
@@ -57,7 +58,9 @@ public sealed class NumberField : Grid
         _preview.Tick += (_, _) => Flush();
         Rail.ValueChanged += (_, _) => { if (!_syncing) { Display(Rail.Value); Queue(Rail.Value); } };
         _box.ValueChanged += (_, _) => { if (!_syncing && !_box.RetainingDraft && _box.Value is double value && double.IsFinite(value)) { Queue(value); Flush(); } };
-        Rail.ScrubCompleted += Flush; Rail.LostKeyboardFocus += (_, _) => Flush();
+        Rail.ScrubCompleted += () => { ClampExtendedFromRail(); Flush(); };
+        Rail.BoundaryInteracted += () => { ClampExtendedFromRail(); Flush(); };
+        Rail.LostKeyboardFocus += (_, _) => Flush();
         Rail.PreviewMouseWheel += (_, e) => { if (Rail.IsKeyboardFocused) { Rail.Value = Math.Clamp(Rail.Value + Math.Sign(e.Delta) * step, Rail.Minimum, Rail.Maximum); e.Handled = true; } };
         Rail.ScaleExponent = exponent;
         Input.LostKeyboardFocus += (_, _) => Commit();
@@ -112,6 +115,7 @@ public sealed class NumberField : Grid
     }
     public bool Commit()
     {
+        if (_syncing) return false;
         if (_box.RetainingDraft || !TryDraft(out var value)) { _invalidDraft = true; Input.BorderBrush = Brushes.IndianRed; return false; }
         _preview.Stop(); _pending = null; value = Normalize(value);
         if (_read() != value) _write(value); Sync(); return true;
@@ -124,11 +128,30 @@ public sealed class NumberField : Grid
         System.Windows.Automation.AutomationProperties.SetHelpText(Rail, $"Double-click to reset to {_default:0.##}{unitSuffix}");
         Sync();
     }
+    private void ClampExtendedFromRail()
+    {
+        if (_syncing) return;
+        var current = _read();
+        if (current < Rail.Minimum - .00001 || current > Rail.Maximum + .00001)
+            Queue(Rail.Value);
+    }
+    public void CommitIfFocused()
+    {
+        if (Input.IsKeyboardFocusWithin && HasDraft && TryDraft(out _)) Commit();
+        Flush();
+    }
     public void ResetToDefault()
     {
+        var revision = ++_resetRevision;
         _preview.Stop(); _pending = null; _invalidDraft = false; Rail.CancelScrub();
-        if (Input.IsKeyboardFocusWithin) Rail.Focus();
-        if (_read() != _default) _write(_default);
+        _syncing = true;
+        try
+        {
+            if (Input.IsKeyboardFocusWithin) Rail.Focus();
+            if (revision != _resetRevision) return;
+            if (_read() != _default) _write(_default);
+        }
+        finally { _syncing = false; }
         Sync();
     }
     public void RestoreDraft(string text)

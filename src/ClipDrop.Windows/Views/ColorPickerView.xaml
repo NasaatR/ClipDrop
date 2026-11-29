@@ -21,10 +21,10 @@
     </StackPanel>
    </Button>
    <Grid Grid.Column="1">
-    <TextBox x:Name="HexInput" MaxLength="32" MinHeight="32" Padding="35,5,6,5" VerticalContentAlignment="Center" AutomationProperties.Name="Exact HEX color" ToolTip="HEX or rgb(r,g,b) · Enter to apply" PreviewKeyDown="OnHexKey" LostKeyboardFocus="OnHexLostFocus"/>
-    <TextBlock Text="HEX" Margin="8,0,0,0" FontSize="10" VerticalAlignment="Center" HorizontalAlignment="Left" Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>
+    <TextBox x:Name="HexInput" MaxLength="48" MinHeight="32" Padding="38,5,6,5" VerticalContentAlignment="Center" AutomationProperties.Name="Exact color value" ToolTip="HEX, rgb(r,g,b), or hsl(h,s%,l%) · Enter to apply" PreviewKeyDown="OnHexKey" LostKeyboardFocus="OnHexLostFocus"/>
+    <Button x:Name="FormatToggle" Content="HEX" Click="OnFormatToggle" Width="32" Height="24" MinHeight="0" Padding="2,0" Margin="4,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Left" FontSize="10" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Muted}" ToolTip="Cycle display &amp; copy format (HEX / RGB / HSL)" AutomationProperties.Name="Color format"/>
    </Grid>
-   <Button x:Name="CopyButton" Grid.Column="2" Width="32" Height="32" MinHeight="0" Padding="5" Margin="5,0,0,0" Click="OnCopy" ToolTip="Copy HEX color" AutomationProperties.Name="Copy HEX color"><views:AppIcon Kind="Copy" Width="16" Height="16"/></Button>
+   <Button x:Name="CopyButton" Grid.Column="2" Width="32" Height="32" MinHeight="0" Padding="5" Margin="5,0,0,0" Click="OnCopy" ToolTip="Copy color in active format" AutomationProperties.Name="Copy color"><views:AppIcon Kind="Copy" Width="16" Height="16"/></Button>
    <Button x:Name="ThemeReset" Grid.Column="3" Click="OnAutomatic"/>
   </Grid>
   <StackPanel x:Name="Channels" Margin="0,0,0,4"/>

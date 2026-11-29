@@ -7,6 +7,8 @@ import {
   DEFAULT_PREFS,
   normalizePrefs,
   middleTruncateFileName,
+  filterRecentItems,
+  formatSettingsDiff,
   exportSettingsSnapshot,
   parseSettingsSnapshot
 } from "../../browser/chrome/downloads.mjs";
@@ -121,6 +123,8 @@ test("Chrome popup uses strict R=G=B neutral monochrome and accessible controls"
   const html = await readFile(new URL("../../browser/chrome/popup.html", import.meta.url), "utf8");
   assert.ok(html.includes('role="switch"') && html.includes('role="radiogroup"'));
   assert.ok(html.includes('name="color-scheme" content="dark light"'));
+  assert.ok(html.includes('id="recentFilter"') && html.includes('id="pasteDefault"') && html.includes('id="applyJsonDefault"'));
+  assert.ok(css.includes("min-width: 320px") && css.includes("min-height: 24px"));
   assert.equal(html.includes("📥"), false);
   // Check every neutral surface/text/border variable uses equal R=G=B channels
   for (const match of css.matchAll(/--(?:canvas|surface|control|hover|selected|hairline|border|ink|muted|accent|on-accent):[^;]*;/g)) {
@@ -129,5 +133,203 @@ test("Chrome popup uses strict R=G=B neutral monochrome and accessible controls"
       assert.equal(h.slice(0, 2), h.slice(2, 4), `Expected R=G in ${hex[0]}`);
       assert.equal(h.slice(2, 4), h.slice(4, 6), `Expected G=B in ${hex[0]}`);
     }
+  }
+});
+
+test("recentPreview retains up to 25 items with download id and filterRecentItems/formatSettingsDiff work accurately", async () => {
+  const many = Array.from({length: 30}, (_, i) => ({...file(`D:\\Shot_${i}.png`, -i * 1000), id: 100 + i}));
+  const state = {};
+  const api = {
+    storage: {local: {get: async () => ({...state}), set: async v => Object.assign(state, v)}},
+    downloads: {search: async () => many},
+    runtime: {sendNativeMessage: async () => ({ok: true})},
+    action: {setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {}}
+  };
+  const sync = createSync(api, () => id, () => now);
+  await sync();
+  assert.equal(state.recentPreview.length, 25);
+  assert.equal(state.recentPreview[0].id, 100);
+  assert.equal(JSON.stringify(state.recentPreview).includes("private.example"), false);
+
+  const filtered = filterRecentItems(state.recentPreview, "shot_2");
+  assert.ok(filtered.some(x => x.path.includes("Shot_2.png")));
+  assert.ok(filtered.every(x => x.path.toLowerCase().includes("shot_2")));
+  assert.equal(filterRecentItems(state.recentPreview, "").length, 25);
+
+  const diffs = formatSettingsDiff({enabled: true, maxItems: 200, syncIntervalMinutes: 5}, {enabled: false, maxItems: 25, syncIntervalMinutes: 0});
+  assert.deepEqual(diffs, ["Share: On → Off", "Interval: 5m → Manual", "Max entries: 200 → 25"]);
+});
+
+test("popup.mjs handles numeric commits, invalid/empty drafts, extended rail, dblclick reset, filtering, and Paste & set default", async () => {
+  class FakeElement {
+    constructor(tag, id = "") {
+      this.tagName = tag.toUpperCase();
+      this.id = id;
+      this.className = "";
+      this.dataset = {};
+      this.attributes = new Map();
+      this.listeners = new Map();
+      this.children = [];
+      this.value = "";
+      this.checked = false;
+      this.disabled = false;
+      this.hidden = false;
+      this.tabIndex = 0;
+      this.title = "";
+      this._textContent = "";
+    }
+    get textContent() { return this._textContent; }
+    set textContent(v) {
+      this._textContent = String(v ?? "");
+      if (v === "") this.children = [];
+    }
+    setAttribute(k, v) { this.attributes.set(k, String(v)); }
+    getAttribute(k) { return this.attributes.get(k) ?? null; }
+    removeAttribute(k) { this.attributes.delete(k); }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    append(...nodes) { this.children.push(...nodes); }
+    focus() { fakeDoc.activeElement = this; }
+    select() {}
+    querySelectorAll(sel) {
+      if (sel === ".recent-item") return this.children.filter(c => c.className === "recent-item");
+      return [];
+    }
+    querySelector(sel) { return this.querySelectorAll(sel)[0] ?? null; }
+    async dispatch(type, extra = {}) {
+      const event = {type, target: this, preventDefault() {}, stopPropagation() {}, ...extra};
+      for (const fn of this.listeners.get(type) ?? []) await fn(event);
+    }
+  }
+
+  const ids = [
+    "enabled", "status", "stateBadge", "stateLabel", "sync", "recentFilterWrap", "recentFilter",
+    "clearFilter", "recentList", "recentCount", "recentEmpty", "saveState", "resetCadence",
+    "maxItemsHint", "maxItemsRow", "maxItemsSlider", "maxItemsWrap", "maxItemsInput", "resetMaxItems",
+    "copyPrefs", "pastePrefs", "pasteDefault", "saveDefault", "restoreDefault",
+    "jsonBoxWrap", "jsonBox", "applyJsonDefault", "applyJson", "closeJson", "prefsFeedback"
+  ];
+  const byId = new Map(ids.map(k => [k, new FakeElement(k.includes("Input") || k.includes("Filter") || k.includes("Slider") || k === "enabled" ? "input" : "div", k)]));
+  const cadenceBtns = [1, 5, 15, 0].map(interval => {
+    const b = new FakeElement("button");
+    b.className = "seg-btn";
+    b.dataset.interval = String(interval);
+    return b;
+  });
+  const docListeners = new Map();
+  const fakeDoc = {
+    activeElement: null,
+    querySelector(sel) { return sel.startsWith("#") ? byId.get(sel.slice(1)) ?? null : null; },
+    querySelectorAll(sel) { return sel === "#cadenceGroup .seg-btn" ? cadenceBtns : []; },
+    createElement(tag) { return new FakeElement(tag); },
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    }
+  };
+
+  const storageData = {
+    enabled: true,
+    maxItems: 200,
+    syncIntervalMinutes: 5,
+    status: "Connected · 2 files synced",
+    syncedCount: 2,
+    recentPreview: [
+      {id: 1, name: "alpha_sheet.webp", path: "D:\\Art\\alpha_sheet.webp", completedUtc: now.toISOString()},
+      {id: 2, name: "beta_archive.zip", path: "D:\\Work\\beta_archive.zip", completedUtc: now.toISOString()}
+    ]
+  };
+  let clipboardText = "";
+  const prevGlobals = {
+    document: globalThis.document,
+    chrome: globalThis.chrome,
+    navigator: globalThis.navigator,
+    HTMLInputElement: globalThis.HTMLInputElement,
+    HTMLTextAreaElement: globalThis.HTMLTextAreaElement
+  };
+  globalThis.HTMLInputElement = FakeElement;
+  globalThis.HTMLTextAreaElement = FakeElement;
+  globalThis.document = fakeDoc;
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: {clipboard: {readText: async () => clipboardText, writeText: async t => { clipboardText = t; }}}
+  });
+  globalThis.chrome = {
+    downloads: {show: () => {}},
+    storage: {
+      local: {
+        get: async keys => {
+          if (Array.isArray(keys)) return Object.fromEntries(keys.filter(k => k in storageData).map(k => [k, storageData[k]]));
+          return {...storageData};
+        },
+        set: async patch => Object.assign(storageData, patch)
+      },
+      onChanged: {addListener: () => {}}
+    },
+    runtime: {sendMessage: async () => ({ok: true})}
+  };
+
+  try {
+    await import(`../../browser/chrome/popup.mjs?domtest=${Date.now()}`);
+    await new Promise(r => setTimeout(r, 20));
+
+    // 1. Valid numeric input + blur persists to storage (fixes Wave 1 mutation bug)
+    const maxInput = byId.get("maxItemsInput");
+    maxInput.focus();
+    maxInput.value = "50";
+    fakeDoc.activeElement = null;
+    await maxInput.dispatch("blur");
+    await new Promise(r => setTimeout(r, 10));
+    assert.equal(storageData.maxItems, 50);
+
+    // 2. Empty/invalid input flags aria-invalid and preserves 50
+    maxInput.focus();
+    maxInput.value = "";
+    fakeDoc.activeElement = null;
+    await maxInput.dispatch("blur");
+    assert.equal(maxInput.getAttribute("aria-invalid"), "true");
+    assert.equal(storageData.maxItems, 50);
+
+    // 3. Extended value (<10) marks extended rail cleanly
+    maxInput.focus();
+    maxInput.value = "4";
+    await maxInput.dispatch("keydown", {key: "Enter"});
+    await new Promise(r => setTimeout(r, 10));
+    assert.equal(storageData.maxItems, 4);
+    assert.equal(byId.get("maxItemsRow").dataset.extended, "true");
+
+    // 4. Double-click slider resets back to 200 and clears extended state
+    await byId.get("maxItemsSlider").dispatch("dblclick");
+    await new Promise(r => setTimeout(r, 10));
+    assert.equal(storageData.maxItems, 200);
+    assert.equal(byId.get("maxItemsRow").dataset.extended, "false");
+
+    // 5. Recent filter narrows rendered items and Escape clears filter
+    const filterInput = byId.get("recentFilter");
+    filterInput.value = "alpha";
+    await filterInput.dispatch("input");
+    assert.equal(byId.get("recentList").children.length, 1);
+    assert.equal(byId.get("recentCount").textContent, "1 / 2");
+    await filterInput.dispatch("keydown", {key: "Escape"});
+    assert.equal(filterInput.value, "");
+    assert.equal(byId.get("recentList").children.length, 2);
+
+    // 6. Paste & set default applies snapshot, promotes defaultPrefs, and outputs diff
+    clipboardText = JSON.stringify(exportSettingsSnapshot({enabled: false, maxItems: 35, syncIntervalMinutes: 1}, "Saved"));
+    await byId.get("pasteDefault").dispatch("click");
+    await new Promise(r => setTimeout(r, 10));
+    assert.equal(storageData.enabled, false);
+    assert.equal(storageData.maxItems, 35);
+    assert.equal(storageData.syncIntervalMinutes, 1);
+    assert.deepEqual(storageData.defaultPrefs, {enabled: false, maxItems: 35, syncIntervalMinutes: 1});
+    assert.match(byId.get("prefsFeedback").textContent, /Share: On → Off/);
+  } finally {
+    globalThis.document = prevGlobals.document;
+    globalThis.chrome = prevGlobals.chrome;
+    if (prevGlobals.navigator !== undefined) Object.defineProperty(globalThis, "navigator", {configurable: true, value: prevGlobals.navigator});
+    globalThis.HTMLInputElement = prevGlobals.HTMLInputElement;
+    globalThis.HTMLTextAreaElement = prevGlobals.HTMLTextAreaElement;
   }
 });

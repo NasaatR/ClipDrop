@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -7,6 +8,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace ClipDrop.Core;
+
+public sealed record SettingChange(string Label, string CurrentValue, string IncomingValue);
 
 // Portable preferences, never clips, clipboard formats or library membership.
 public sealed class SettingsPackage
@@ -74,6 +77,100 @@ public static class SettingsBundle
         var defaults = new ShelfSettings();
         if (preserveMachinePaths) ApplyDefaults(defaults, target);
         else Apply(defaults, target);
+    }
+
+    public static IReadOnlyList<SettingChange> DescribeChanges(ShelfSettings current, ShelfSettings incoming, bool portableDefaultsOnly)
+    {
+        var changes = new List<SettingChange>();
+        static string FormatValue(string name, object? value) => value switch
+        {
+            null => "unset",
+            bool flag => flag ? "on" : "off",
+            double number => number.ToString("0.##", CultureInfo.InvariantCulture),
+            string text when text.Length == 0 => name.EndsWith("Color", StringComparison.Ordinal) ? "Theme" : "default",
+            string text => text,
+            _ => value.ToString() ?? ""
+        };
+        void Compare(string label, string key, object? before, object? after)
+        {
+            var beforeText = FormatValue(key, before);
+            var afterText = FormatValue(key, after);
+            if (!string.Equals(beforeText, afterText, StringComparison.Ordinal))
+                changes.Add(new SettingChange(label, beforeText, afterText));
+        }
+
+        Compare("App theme", nameof(ShelfSettings.Theme), current.Theme, incoming.Theme);
+        Compare("Shared background", nameof(ShelfSettings.SharedBackgroundColor), current.SharedBackgroundColor, incoming.SharedBackgroundColor);
+        Compare("Accent", nameof(ShelfSettings.AccentColor), current.AccentColor, incoming.AccentColor);
+        Compare("Dock palette", nameof(ShelfSettings.DockPalette), current.DockPalette, incoming.DockPalette);
+        Compare("Dock color", nameof(ShelfSettings.DockColor), current.DockColor, incoming.DockColor);
+        Compare("Library palette", nameof(ShelfSettings.LibraryPalette), current.LibraryPalette, incoming.LibraryPalette);
+        Compare("Library color", nameof(ShelfSettings.LibraryColor), current.LibraryColor, incoming.LibraryColor);
+        Compare("Animations", nameof(ShelfSettings.AnimationsEnabled), current.AnimationsEnabled, incoming.AnimationsEnabled);
+        Compare("Motion style", nameof(ShelfSettings.MotionStyle), current.MotionStyle, incoming.MotionStyle);
+        Compare("Animation duration", nameof(ShelfSettings.MotionDuration), current.MotionDuration, incoming.MotionDuration);
+        Compare("Text size", nameof(ShelfSettings.FontSize), current.FontSize, incoming.FontSize);
+        Compare("Row spacing", nameof(ShelfSettings.RowSpacing), current.RowSpacing, incoming.RowSpacing);
+        Compare("Row corners", nameof(ShelfSettings.CornerRadius), current.CornerRadius, incoming.CornerRadius);
+        Compare("Dock size", nameof(ShelfSettings.DockButtonSize), current.DockButtonSize, incoming.DockButtonSize);
+        Compare("Match Downloads size", nameof(ShelfSettings.MatchDownloadsDockSize), current.MatchDownloadsDockSize, incoming.MatchDownloadsDockSize);
+        Compare("Downloads icon size", nameof(ShelfSettings.DownloadsIconSize), current.DownloadsIconSize, incoming.DownloadsIconSize);
+        Compare("Dock icon corners", nameof(ShelfSettings.DockTileRadius), current.DockTileRadius, incoming.DockTileRadius);
+        Compare("Downloads icon corners", nameof(ShelfSettings.DownloadsTileRadius), current.DownloadsTileRadius, incoming.DownloadsTileRadius);
+        Compare("Artwork corners", nameof(ShelfSettings.IconArtworkRadius), current.IconArtworkRadius, incoming.IconArtworkRadius);
+        Compare("Expand clips", nameof(ShelfSettings.DockDirection), current.DockDirection, incoming.DockDirection);
+        Compare("Maximum panel width", nameof(ShelfSettings.DockMaxWidth), current.DockMaxWidth, incoming.DockMaxWidth);
+        Compare("Dock spacing", nameof(ShelfSettings.DockSpacing), current.DockSpacing, incoming.DockSpacing);
+        Compare("Tray corners", nameof(ShelfSettings.DockRadius), current.DockRadius, incoming.DockRadius);
+        Compare("Dock opacity", nameof(ShelfSettings.DockOpacity), current.DockOpacity, incoming.DockOpacity);
+        Compare("Idle delay", nameof(ShelfSettings.DockIdleDelay), current.DockIdleDelay, incoming.DockIdleDelay);
+        Compare("Idle fade", nameof(ShelfSettings.DockFadeDuration), current.DockFadeDuration, incoming.DockFadeDuration);
+        Compare("Idle visibility", nameof(ShelfSettings.IdleDockOpacity), current.IdleDockOpacity, incoming.IdleDockOpacity);
+        Compare("Collapse when idle", nameof(ShelfSettings.CollapseWhenIdle), current.CollapseWhenIdle, incoming.CollapseWhenIdle);
+        Compare("Middle-click deletes", nameof(ShelfSettings.MiddleClickDeletes), current.MiddleClickDeletes, incoming.MiddleClickDeletes);
+        Compare("Shake to show", nameof(ShelfSettings.ShakeToShow), current.ShakeToShow, incoming.ShakeToShow);
+        Compare("Shake trigger", nameof(ShelfSettings.ShakeTrigger), current.ShakeTrigger, incoming.ShakeTrigger);
+        Compare("Shake sensitivity", nameof(ShelfSettings.ShakeSensitivity), current.ShakeSensitivity, incoming.ShakeSensitivity);
+        Compare("Show near pointer", nameof(ShelfSettings.ShakeNearPointer), current.ShakeNearPointer, incoming.ShakeNearPointer);
+        Compare("Pause in fullscreen", nameof(ShelfSettings.ShakeIgnoreFullscreen), current.ShakeIgnoreFullscreen, incoming.ShakeIgnoreFullscreen);
+        Compare("Downloads stack", nameof(ShelfSettings.DownloadsEnabled), current.DownloadsEnabled, incoming.DownloadsEnabled);
+        Compare("Downloads source", nameof(ShelfSettings.DownloadsSource),
+            portableDefaultsOnly ? current.EffectiveDownloadsSource : current.DownloadsSource,
+            portableDefaultsOnly ? incoming.EffectiveDownloadsSource : incoming.DownloadsSource);
+        Compare("Downloads width", nameof(ShelfSettings.DownloadsWidth), current.DownloadsWidth, incoming.DownloadsWidth);
+        Compare("Visible rows", nameof(ShelfSettings.DownloadsRows), current.DownloadsRows, incoming.DownloadsRows);
+        Compare("Row height", nameof(ShelfSettings.DownloadsRowHeight), current.DownloadsRowHeight, incoming.DownloadsRowHeight);
+        Compare("Space between rows", nameof(ShelfSettings.DownloadsRowSpacing), current.DownloadsRowSpacing, incoming.DownloadsRowSpacing);
+        Compare("Show download time", nameof(ShelfSettings.DownloadsShowTime), current.DownloadsShowTime, incoming.DownloadsShowTime);
+        Compare("Always show folder button", nameof(ShelfSettings.DownloadsAlwaysShowFolder), current.DownloadsAlwaysShowFolder, incoming.DownloadsAlwaysShowFolder);
+        Compare("Show in Explorer", nameof(ShelfSettings.DownloadsRevealMode), current.DownloadsRevealMode, incoming.DownloadsRevealMode);
+        Compare("List opens", nameof(ShelfSettings.DownloadsDirection), current.DownloadsDirection, incoming.DownloadsDirection);
+        Compare("Hover icon zoom", nameof(ShelfSettings.HoverIconScale), current.HoverIconScale, incoming.HoverIconScale);
+        Compare("Hover text zoom", nameof(ShelfSettings.HoverTextScale), current.HoverTextScale, incoming.HoverTextScale);
+        Compare("Hover response", nameof(ShelfSettings.HoverResponse), current.HoverResponse, incoming.HoverResponse);
+        Compare("Inactive visibility", nameof(ShelfSettings.InactiveVisibility), current.InactiveVisibility, incoming.InactiveVisibility);
+        Compare("Dim inactive labels", nameof(ShelfSettings.DimInactiveLabels), current.DimInactiveLabels, incoming.DimInactiveLabels);
+        Compare("Dimming transition", nameof(ShelfSettings.DimmingDuration), current.DimmingDuration, incoming.DimmingDuration);
+        Compare("Follow dock", nameof(ShelfSettings.LibraryFollowsDock), current.LibraryFollowsDock, incoming.LibraryFollowsDock);
+        Compare("Auto-save clipboard", nameof(ShelfSettings.AutoSaveClipboard), current.AutoSaveClipboard, incoming.AutoSaveClipboard);
+        Compare("Fetch dropped images", nameof(ShelfSettings.FetchDroppedImages), current.FetchDroppedImages, incoming.FetchDroppedImages);
+        Compare("Receive ShareX", nameof(ShelfSettings.ShareXEnabled), current.ShareXEnabled, incoming.ShareXEnabled);
+        Compare("ShareX target", nameof(ShelfSettings.ShareXHistoryOnly), current.ShareXHistoryOnly, incoming.ShareXHistoryOnly);
+        Compare("Always on top", nameof(ShelfSettings.AlwaysOnTop), current.AlwaysOnTop, incoming.AlwaysOnTop);
+        Compare("Start hidden", nameof(ShelfSettings.StartHidden), current.StartHidden, incoming.StartHidden);
+        Compare("Alt+F4 hides to tray", nameof(ShelfSettings.CloseToTray), current.CloseToTray, incoming.CloseToTray);
+        Compare("Mirror docks", nameof(ShelfSettings.MirrorDocks), current.MirrorDocks, incoming.MirrorDocks);
+        Compare("All dock displays", nameof(ShelfSettings.AllDockDisplays), current.AllDockDisplays, incoming.AllDockDisplays);
+        Compare("Mirror Downloads", nameof(ShelfSettings.MirrorDownloads), current.MirrorDownloads, incoming.MirrorDownloads);
+        Compare("Custom icons", "Count", current.PngIcons.Count, incoming.PngIcons.Count);
+        Compare("Saved styles", "Count", current.SavedStyles.Count, incoming.SavedStyles.Count);
+        if (!portableDefaultsOnly)
+        {
+            Compare("Downloads folder", nameof(ShelfSettings.DownloadsFolder), current.DownloadsFolder, incoming.DownloadsFolder);
+            Compare("ShareX watch folder", nameof(ShelfSettings.ShareXWatchFolder), current.ShareXWatchFolder, incoming.ShareXWatchFolder);
+            Compare("Main display", nameof(ShelfSettings.HomeDisplayId), current.HomeDisplayId, incoming.HomeDisplayId);
+        }
+        return changes;
     }
 
     private static DockLayout CloneLayout(DockLayout layout) => new()

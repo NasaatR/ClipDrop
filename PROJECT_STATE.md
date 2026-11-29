@@ -1,26 +1,23 @@
-# ClipDrop 3.8 Preview
+# ClipDrop 3.9 Preview
 
 ClipDrop is a local Windows dock for storing and transferring files, images,
-text and clipboard formats. This release builds on 3.7 Preview and retains
-the per-user application identity, saved panels, library, and appearance
+text and clipboard formats. This release builds on 3.8 Preview (Wave 1) and
+retains the per-user application identity, saved panels, library, and appearance
 overrides. Current data schema: 15.
 
-- **Monochrome & Chrome:** Pure `R=G=B` Graphite (`#111111`) and Paper
-  (`#F5F5F5`), WCAG >= 3:1 `ControlStroke` borders, Windows 11 DWM dark/light
-  title bars, and themed modal dialogs (`ThemedDialog`).
-- **Control Semantics & Settings UX:** Segmented controls for 2–4 mutually
-  exclusive choices across Settings/Displays/Backup diffs, square checkboxes for
-  multi-select/filters, inline HEX editing on color rows, focus-safe
-  double-click slider reset, extended numeric bounds, `modified` search
-  filtering, `Paste settings` (`ClipDrop.SettingsDefaults`), `Reset all
-  settings…`, and `Paste & set default`.
-- **Chrome MV3 Companion:** Pure monochrome popup with `role="switch"`, status
-  badge, recent synced files peek with middle-truncated names and path copy,
-  segmented auto-sync interval (`1m / 5m / 15m / Manual`), slider + numeric
-  max-entries with double-click reset, and snapshot copy/paste/defaults.
-- **Docs:** Refactored `README.md` / `README.ru.md` and archived detailed notes
-  in `docs/HISTORY.md` / `docs/HISTORY.ru.md`.
-
-Verification commands are in `AGENTS.md` and `README.md`.
-Next: push `main`, verify Windows GitHub Actions CI (`windows-2022`) green,
-and sync release artifacts to `D:\YandexDisk\GitHub\ClipDrop`.
+- **Keyboard-First Library & Quick-Paste:** `Ctrl+1`–`Ctrl+9` quick-paste from
+  visible Library rows, `Ctrl+Shift+C` plain-text/path copy, `SearchBox` ↔
+  `ItemList` `ArrowDown` / `ArrowUp` flow, and WAI-ARIA single-stop `Tab` +
+  `Arrow` / `Home` / `End` navigation on `SegmentedControl`.
+- **Settings Pre-Flight Diff & Stress Hardening:** Inline `N modified` badge +
+  clear button in `Find settings`, `SettingsBundle.DescribeChanges` pre-flight
+  diffs before import, `Ctrl+S` commit of valid focused numeric/color fields,
+  extended-rail boundary recovery on `ScrubSlider`, and monotonic reset guards.
+- **HEX / RGB / HSL Color Editing:** `ColorValues` + `ColorFieldControl` +
+  `ColorPickerView` format cycling across `HEX`, comma/space `RGB`, and `HSL`.
+- **Chrome MV3 Companion:** 25-item recent preview with instant `/` / `Ctrl+F`
+  filtering, keyboard row navigation, **Show in folder** (`chrome.downloads.show`),
+  `Paste & set default`, diff feedback, extended `< 10` rail indicator, and
+  fixed `commitNumericInput` persistence.
+- **CI:** Updated GitHub Actions to native Node 24 action majors (`checkout@v7`,
+  `setup-dotnet@v6`, `setup-node@v7`, `upload-artifact@v7`, `download-artifact@v8`).

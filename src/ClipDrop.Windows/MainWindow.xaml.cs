@@ -479,12 +479,32 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { Session.Diagnostics.Record("Library thumbnail", ex); }
     }
+    internal bool QuickPasteSlot(int slot)
+    {
+        if (_editing is not null || _filter == "Trash" || slot < 0 || slot >= _rows.Count) return false;
+        var row = _rows[slot];
+        ItemList.SelectedItems.Clear();
+        ItemList.SelectedItem = row;
+        ItemList.ScrollIntoView(row);
+        Session.Paste(new[] { row.Item });
+        return true;
+    }
+    internal bool CopySelectedText() => Session.Copy(Selected(), true);
     private void OnKey(object sender, KeyEventArgs e)
     {
         if (_editing is not null && e.Key is Key.Enter or Key.Escape)
         { if (e.Key == Key.Enter) OnSaveEdit(this, e); else OnCancelEdit(this, e); e.Handled = true; return; }
+        if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.C && Keyboard.FocusedElement is not TextBox)
+        { CopySelectedText(); e.Handled = true; return; }
         if (Keyboard.Modifiers == ModifierKeys.Control)
         {
+            var slot = e.Key is >= Key.D1 and <= Key.D9 ? e.Key - Key.D1 : e.Key is >= Key.NumPad1 and <= Key.NumPad9 ? e.Key - Key.NumPad1 : -1;
+            if (slot >= 0 && _editing is null)
+            {
+                QuickPasteSlot(slot);
+                e.Handled = true;
+                return;
+            }
             if (e.Key == Key.V && Keyboard.FocusedElement is not TextBox) { Collect(() => Session.SaveClipboard(false)); e.Handled = true; }
             else if (e.Key == Key.F) { SearchBox.Focus(); SearchBox.SelectAll(); e.Handled = true; }
             else if (e.Key == Key.O) { OnAddFiles(this, e); e.Handled = true; }
@@ -497,6 +517,16 @@ public partial class MainWindow : Window
                 e.Handled = true;
             }
         }
+        else if (e.Key == Key.Down && SearchBox.IsKeyboardFocusWithin && _rows.Count > 0)
+        {
+            if (ItemList.SelectedIndex < 0) ItemList.SelectedIndex = 0;
+            ItemList.UpdateLayout();
+            var container = ItemList.ItemContainerGenerator.ContainerFromIndex(Math.Max(0, ItemList.SelectedIndex)) as UIElement;
+            if (container is null || !container.Focus()) ItemList.Focus();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Up && ItemList.IsKeyboardFocusWithin && ItemList.SelectedIndex <= 0 && SearchBox.IsVisible)
+        { SearchBox.Focus(); SearchBox.CaretIndex = SearchBox.Text.Length; e.Handled = true; }
         else if (e.Key == Key.F2 && Keyboard.FocusedElement is not TextBox) { OnEdit(this, e); e.Handled = true; }
         else if (e.Key == Key.Enter && Keyboard.FocusedElement is not TextBox and not ButtonBase and not ComboBox and not ComboBoxItem) { if (_filter == "Trash") Session.RestoreTrash(Selected()); else Session.Paste(Selected()); e.Handled = true; }
         else if (e.Key == Key.Delete && Keyboard.FocusedElement is not TextBox) { OnRemove(this, e); e.Handled = true; }
