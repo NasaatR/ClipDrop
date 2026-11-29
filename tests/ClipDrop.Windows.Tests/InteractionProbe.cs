@@ -185,11 +185,12 @@ internal static class InteractionProbe
         UiProbe.Click(floppy);
         check(!settings.UseSaveBookmarkIcon && ReferenceEquals(originalSave, Application.Current.Resources["IconImage.Save"]),
             "Switching back restores the original cached Save artwork");
-        gallery.SelectedIndex = 1;
+        gallery.SelectedIndex = 1; UiProbe.Pump();
         var chosen = (string)items[1].Tag;
         var arrow = UiProbe.Find<Button>(window, b => AutomationProperties.GetName(b) == "Down arrow");
         var folder = UiProbe.Find<Button>(window, b => AutomationProperties.GetName(b) == "Folder + arrow");
         var defaultIcon = Application.Current.Resources["IconImage.Downloads"];
+        folder.BringIntoView(); UiProbe.Pump();
         UiProbe.Click(folder);
         check(settings.UseDownloadsFolderIcon && !ReferenceEquals(defaultIcon, Application.Current.Resources["IconImage.Downloads"]) &&
               AutomationProperties.GetItemStatus(folder) == "Current style", "Choosing the folder switches the live Downloads artwork");
