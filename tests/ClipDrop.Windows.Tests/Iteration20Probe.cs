@@ -76,7 +76,7 @@ internal static class Iteration20Probe
                 "Native Undo appearance restores the previous complete layout");
             settings.ShowSection("Downloads"); UiProbe.Pump();
             var row = UiProbe.Find<DownloadRowView>(settings.DownloadPreview, _ => true);
-            var content = (Grid)row.FindName("RowContent");
+            var content = UiProbe.Find<Grid>(row, grid => grid.Name == "RowContent");
             check(content.ToolTip is ToolTip { MaxWidth: 320, MaxHeight: 76 }, "Downloads uses the compact two-line tooltip bounds");
             UiProbe.CaptureWindow(settings, Path.Combine(output, "iteration20-downloads-dark.png"));
             settings.ShowSection("ShareX"); UiProbe.Pump(); UiProbe.CaptureWindow(settings, Path.Combine(output, "iteration20-sharex-dark.png"));
