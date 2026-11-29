@@ -55,7 +55,8 @@ internal static class Iteration20Probe
             UiProbe.Find<Button>(settings, b => b.Content as string == "Save preset").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             check(state.Settings.SavedStyles.Single().Layout is { DownloadsWidth: 360, DownloadsShowTime: false, AnimationsEnabled: false },
                 "Save preset includes actual Downloads and motion values through the settings UI");
-            UiProbe.Find<Button>(settings, b => b.Content as string == "Copy appearance").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var copyAppearance = UiProbe.Find<Button>(settings, b => b.Content as string == "Copy appearance");
+            copyAppearance.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             check(UiProbe.Until(() => Clipboard.ContainsText() && Clipboard.GetText().Contains("ClipDrop.Appearance", StringComparison.Ordinal), 12000),
                 "The actual one-click appearance action writes structured JSON to the Windows clipboard");
             var snapshot = JsonSerializer.Deserialize<AppearancePackage>(Clipboard.GetText())!;
@@ -63,10 +64,11 @@ internal static class Iteration20Probe
                 "Clipboard appearance reflects acknowledged values and excludes the local capture path");
             UiProbe.Pump(400); check(state.Items.Count == 1, "Copy appearance is suppressed from automatic clipboard History instead of creating a settings clip");
             state.Settings.AutoSaveClipboard = false; session.ChangeSettings();
-            UiProbe.Find<Button>(settings, b => b.Content as string == "Copy appearance").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Clipboard.SetText("A newer user clipboard value"); UiProbe.Pump(600);
+            copyAppearance.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Clipboard.SetText("A newer user clipboard value");
+            check(UiProbe.Until(() => copyAppearance.IsEnabled, 12000), "The superseded appearance copy finishes and re-enables its controls");
             check(Clipboard.GetText() == "A newer user clipboard value", "A pending appearance copy cannot replace a newer user clipboard write");
-            UiProbe.Find<Button>(settings, b => System.Windows.Automation.AutomationProperties.GetName(b) == "Reset default appearance").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            UiProbe.Find<Button>(settings, b => b.Content as string == "Factory appearance").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             check(state.Settings.DownloadsWidth == 272 && state.Settings.AnimationsEnabled && state.Settings.SavedStyles.Count == 1 && !state.Settings.ShareXEnabled && state.Items.Count == 1,
                 "Native appearance reset restores complete visual defaults while preserving presets, paused intake and clips");
             UiProbe.Find<Button>(settings, b => b.Content as string == "Undo appearance change").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

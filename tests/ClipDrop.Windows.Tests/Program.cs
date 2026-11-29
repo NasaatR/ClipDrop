@@ -18,7 +18,15 @@ internal static class Program
     private static int _passed;
     private static void Check(bool value, string name) { if (!value) throw new Exception(name); Console.WriteLine("PASS " + name); _passed++; }
     [STAThread]
-    public static int Main(string[] args) => ClientAnimationProbe.RunProgram(() => Run(args));
+    public static int Main(string[] args) => ClientAnimationProbe.RunProgram(() =>
+    {
+        // Programmatic routed clicks must capture the same WPF context as real UI input.
+        var oldContext = System.Threading.SynchronizationContext.Current;
+        System.Threading.SynchronizationContext.SetSynchronizationContext(
+            new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+        try { return Run(args); }
+        finally { System.Threading.SynchronizationContext.SetSynchronizationContext(oldContext); }
+    });
     private static int Run(string[] args)
     {
         if (args.Length == 2 && args[0] == "--paste-target") return PasteProbe.RunTarget(args[1]);
