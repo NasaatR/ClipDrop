@@ -30,10 +30,13 @@ public sealed class Diagnostics
     internal static string Sanitize(string text)
     {
         if (string.IsNullOrEmpty(text)) return "";
-        var cleaned = text.Replace(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "%USERPROFILE%", StringComparison.OrdinalIgnoreCase);
-        cleaned = Regex.Replace(cleaned, @"https?://\S+", "[URL]");
+        var cleaned = Regex.Replace(text, @"https?://\S+", "[URL]");
         cleaned = Regex.Replace(cleaned, @"[A-Za-z]:\\(?:(?!\s*\[URL\])[^\r\n\""<>|'])*", "[path]");
         cleaned = Regex.Replace(cleaned, @"\\\\(?:(?!\s*\[URL\])[^\r\n\""<>|'])+", "[unc]");
+        cleaned = Regex.Replace(cleaned, @"%USERPROFILE%(?:\\(?:(?!\s*\[URL\])[^\r\n\""<>|'])*)?", "[path]", RegexOptions.IgnoreCase);
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrEmpty(userProfile))
+            cleaned = cleaned.Replace(userProfile, "[path]", StringComparison.OrdinalIgnoreCase);
         return cleaned.Length > 500 ? cleaned[..500] : cleaned;
     }
 

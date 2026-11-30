@@ -49,6 +49,7 @@ let saveRevision = 0;
 let suppressSliderCommitUntil = 0;
 let syncInFlight = false;
 let jsonPromoteDefault = false;
+let jsonReturnTarget = pastePrefs;
 const timeFormatter = new Intl.DateTimeFormat([], {hour: "2-digit", minute: "2-digit"});
 
 function formatTime(iso) {
@@ -201,8 +202,13 @@ function renderRecent(state) {
         const isRowButton = e.target !== li && ((typeof HTMLButtonElement === "function" && e.target instanceof HTMLButtonElement) || String(e.target?.tagName || "").toUpperCase() === "BUTTON");
         if (isRowButton) return;
         e.preventDefault();
-        if (e.shiftKey && Number.isInteger(item.id) && typeof chrome?.downloads?.show === "function") {
-          chrome.downloads.show(item.id);
+        if (e.shiftKey) {
+          if (Number.isInteger(item.id) && typeof chrome?.downloads?.show === "function") {
+            try { chrome.downloads.show(item.id); }
+            catch { prefsFeedback.textContent = "Could not open folder for this file."; }
+          } else {
+            prefsFeedback.textContent = "Folder view unavailable for this entry.";
+          }
         } else {
           await copyFilePath(item, copy);
         }
@@ -280,10 +286,11 @@ async function persistPrefs(nextPrefs, messageType = "sync") {
     await chrome.storage.local.set(normalized);
   } catch {
     if (revision === saveRevision) saveState.textContent = "Save failed";
-    return;
+    return false;
   }
   if (revision === saveRevision) saveState.textContent = "Saved";
   await synchronize(messageType);
+  return true;
 }
 
 function queueMaxItemsSave(value, messageType = "sync") {
@@ -435,7 +442,10 @@ async function applyParsedSnapshot(text, promoteDefault) {
   maxItemsInput.removeAttribute("aria-invalid");
   maxItemsInput.value = String(parsed.maxItems);
   renderPrefsUI(parsed);
-  await persistPrefs(parsed, "reconfigure");
+  if (!await persistPrefs(parsed, "reconfigure")) {
+    prefsFeedback.textContent = "Could not save companion settings.";
+    return false;
+  }
   if (promoteDefault) {
     await chrome.storage.local.set({defaultPrefs: parsed});
   }
@@ -443,6 +453,7 @@ async function applyParsedSnapshot(text, promoteDefault) {
   prefsFeedback.textContent = promoteDefault
     ? `Applied & set as profile default (${summary}).`
     : `Settings applied (${summary}).`;
+  return true;
 }
 
 copyPrefs.addEventListener("click", async () => {
@@ -451,6 +462,7 @@ copyPrefs.addEventListener("click", async () => {
     await navigator.clipboard.writeText(payload);
     prefsFeedback.textContent = "Companion settings copied to clipboard.";
   } catch {
+    jsonReturnTarget = copyPrefs;
     jsonBox.value = payload;
     jsonBoxWrap.hidden = false;
     jsonBox.focus();
@@ -461,6 +473,7 @@ copyPrefs.addEventListener("click", async () => {
 
 async function startPaste(promoteDefault) {
   jsonPromoteDefault = promoteDefault;
+  jsonReturnTarget = promoteDefault ? pasteDefault : pastePrefs;
   let text = "";
   try {
     text = await navigator.clipboard.readText();
@@ -481,6 +494,7 @@ async function startPaste(promoteDefault) {
   } catch (err) {
     jsonBox.value = text;
     jsonBoxWrap.hidden = false;
+    jsonBox.focus();
     prefsFeedback.textContent = err.message;
   }
 }
@@ -490,8 +504,7 @@ pasteDefault.addEventListener("click", () => void startPaste(true));
 
 applyJson.addEventListener("click", async () => {
   try {
-    await applyParsedSnapshot(jsonBox.value, jsonPromoteDefault);
-    jsonBoxWrap.hidden = true;
+    if (await applyParsedSnapshot(jsonBox.value, jsonPromoteDefault)) closeJsonEditor();
   } catch (err) {
     prefsFeedback.textContent = err.message;
   }
@@ -499,8 +512,7 @@ applyJson.addEventListener("click", async () => {
 
 applyJsonDefault.addEventListener("click", async () => {
   try {
-    await applyParsedSnapshot(jsonBox.value, true);
-    jsonBoxWrap.hidden = true;
+    if (await applyParsedSnapshot(jsonBox.value, true)) closeJsonEditor();
   } catch (err) {
     prefsFeedback.textContent = err.message;
   }
@@ -508,7 +520,7 @@ applyJsonDefault.addEventListener("click", async () => {
 
 function closeJsonEditor() {
   jsonBoxWrap.hidden = true;
-  (jsonPromoteDefault ? pasteDefault : pastePrefs).focus();
+  jsonReturnTarget.focus();
 }
 
 closeJson.addEventListener("click", closeJsonEditor);
@@ -534,8 +546,11 @@ restoreDefault.addEventListener("click", async () => {
   maxItemsInput.removeAttribute("aria-invalid");
   maxItemsInput.value = String(next.maxItems);
   renderPrefsUI(next);
-  await persistPrefs(next, "reconfigure");
-  prefsFeedback.textContent = stored.defaultPrefs ? "Profile default restored." : "Factory defaults restored.";
+  if (await persistPrefs(next, "reconfigure")) {
+    prefsFeedback.textContent = stored.defaultPrefs ? "Profile default restored." : "Factory defaults restored.";
+  } else {
+    prefsFeedback.textContent = "Could not save restored defaults.";
+  }
 });
 
 document.addEventListener("keydown", e => {

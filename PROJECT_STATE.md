@@ -1,23 +1,26 @@
-# ClipDrop 4.2 Preview
+# ClipDrop 4.3 Preview
 
 ClipDrop is a local Windows dock for storing and transferring files, images,
-text and clipboard formats. This release finishes Wave 4 edge-case hardening
-and release-artifact sync on top of 4.1 Preview and retains the per-user
-application identity, saved panels, library, and appearance overrides. Current
-data schema: 15.
+text and clipboard formats. This release completes Wave 5 final polish,
+diagnostics/cap hardening, and release lock on top of 4.2 Preview and retains
+the per-user application identity, saved panels, library, and appearance
+overrides. Current data schema: 15.
 
-- **Atomic Snapshot & Default Promotion Rollback:** `SettingsTransferSection.CommitImportedPackage`
-  and `AppearanceActions.Import` now roll back `_settings` atomically when
-  `Paste & set default` hits the 20-preset limit without an `IsDefault` slot
-  (plus matching `"Paste & set default appearance"` prompt dialog metadata).
-- **Keyboard & Focus Parity:** `Alt+1`–`Alt+4` (`D1`–`D4`) switches Library
-  filter tabs directly from `SearchBox` while preserving the active query;
-  `SettingsWindow` normalizes IME/system shortcut keys and returns focus from
-  `Find settings` results to the search box on `Escape`; `DownloadsWindow`
-  row/window menus surface `Ctrl+A`, `Shift+Enter`, and `Ctrl+Shift+C`
-  shortcut hints; Chrome `popup.mjs` avoids hijacking `Enter` on focused row
-  action buttons and ignores `/` inside `contentEditable` or `<select>` targets.
-- **Docs & Release:** `README.md`, `README.ru.md`, `CHANGELOG.md`,
-  `docs/HISTORY.md`, `docs/HISTORY.ru.md`, and `docs/RELEASE.md` synced to 4.2
-  Preview (`4.2.0` from `4.1.0` per `docs/VERSIONING.md`), with `v4.1` and
-  `v4.2` release artifacts synced to `D:\YandexDisk\GitHub\ClipDrop`.
+- **Diagnostics & Cap Hardening:** `Diagnostics.Sanitize` redacts
+  `Environment.SpecialFolder.UserProfile` and `%USERPROFILE%` subpaths cleanly
+  to `[path]` (without leaking relative filenames or throwing on empty profile
+  strings); `SettingsBundle.MergeSavedStyles` prioritizes incoming `IsDefault`
+  slots over non-default candidates near the 20-preset cap while keeping atomic
+  rollback when 20 non-default presets block promotion.
+- **Chrome Companion & Keyboard Parity:** `browser/chrome/popup.mjs` wraps
+  `Shift+Enter` folder opens in error handling and avoids falling back to path
+  copy when `Shift` is held, restores JSON fallback editor focus accurately to
+  `Copy settings` / `Paste settings` / `Paste & set default` across `Escape`,
+  `Close`, and `Apply`, and validates `chrome.storage.local.set` return status;
+  `SettingsNavigation` normalizes `Key.System` and excludes AltGr on `Ctrl+F`.
+- **Verification & Release Lock:** Zero-warning `Release` builds (`AnalysisLevel=latest`),
+  Core suite (`tests/ClipDrop.Core.Tests`, 526 checks), Windows UI audit
+  (`tests/ClipDrop.Windows.Tests -- --ui-audit-only`, 99 focused checks; full
+  Windows/Chrome/installer pipeline in `.github/workflows/windows.yml`), Chrome
+  MV3 companion tests (`tests/browser/downloads.test.mjs`, 15 checks), and
+  `4.3 Preview` release packaging synced to `D:\YandexDisk\GitHub\ClipDrop`.

@@ -1,20 +1,22 @@
-# ClipDrop 4.2 Preview
+# ClipDrop 4.3 Preview
 
-Close ClipDrop and run ClipDrop_v4.2_windows-x64_setup.exe over the current
+Close ClipDrop and run ClipDrop_v4.3_windows-x64_setup.exe over the current
 installation. Clips, panels, settings and custom icon overrides carry forward.
 
-## Highlights in 4.2 Preview
+## Highlights in 4.3 Preview
 
-- **Atomic Snapshot & Default Promotion Safety:** `Paste & set default` in
-  `Settings → Backups` and `Settings → Appearance` now rolls back atomically if
-  the 20-preset cap is reached without an existing `IsDefault` entry.
-- **Keyboard & Focus Polish:** `Alt+1`–`Alt+4` switches Library tabs directly
-  from `SearchBox` while keeping the search query, `SettingsWindow` restores
-  focus from `Find settings` results to the input on `Escape` and normalizes
-  IME/system shortcut keys, `DownloadsWindow` menus display `Ctrl+A` /
-  `Shift+Enter` / `Ctrl+Shift+C` hints, and the Chrome companion lets focused
-  row buttons handle `Enter` natively.
-- **Includes all 4.1 Preview features:** `Ctrl+K`, `Ctrl+P`, `Ctrl+Shift+N`,
-  `Ctrl+Shift+F` (`To Figma`), `ClearSearchButton`, `matched / total` counts,
-  Russian-layout `KeyboardEvent.code` shortcuts, saved-style merging on import,
-  and sanitized TXT **`Export diagnostics…`**.
+- **Diagnostics Privacy Hardening:** `Diagnostics.Sanitize` now strips
+  user-profile and `%USERPROFILE%` subpaths completely to `[path]`, preventing
+  relative filenames from leaking in `Copy diagnostics` / `Export diagnostics…`.
+- **20-Preset Cap Merge Safety:** `SettingsBundle.MergeSavedStyles` keeps
+  incoming `IsDefault` presets ahead of non-default candidates near the 20-preset
+  limit while preserving atomic rollback when 20 non-default local presets exist.
+- **Chrome Companion & Settings Navigation Polish:** `browser/chrome/popup.mjs`
+  handles `Shift+Enter` folder errors cleanly, preserves JSON fallback editor
+  focus back to `Copy settings` / `Paste settings` / `Paste & set default`, and
+  guards `storage.local.set` errors; `SettingsNavigation` `Ctrl+F` normalizes
+  `Key.System` and ignores AltGr chords.
+- **Includes all 4.2 & 4.1 Preview features:** Atomic snapshot rollback,
+  `Alt+1`–`Alt+4` tab switching from Search, `Ctrl+K`/`Ctrl+P`/`Ctrl+Shift+N`/
+  `Ctrl+Shift+F` (`To Figma`), `ClearSearchButton`, layout-independent Chrome
+  companion shortcuts, and sanitized TXT diagnostics export.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.3 Preview
+
+- **Diagnostics Redaction, Preset Cap Merge & Chrome Companion Focus Polish:** Fixed `Diagnostics.Sanitize` so user-profile and `%USERPROFILE%\...` subpaths redact completely to `[path]` (and empty profile paths never throw), updated `SettingsBundle.MergeSavedStyles` to preserve incoming `IsDefault` presets over non-default additions when merging near the 20-preset cap, normalized `Key.System` + AltGr filtering on `SettingsNavigation` `Ctrl+F`, and hardened `browser/chrome/popup.mjs` with `Shift+Enter` folder error handling, accurate JSON editor focus return across `Copy settings` / `Apply JSON`, and storage-failure checks on snapshot apply/restore.
+
 ## 4.2 Preview
 
 - **Atomic Snapshot Rollback & Focus/Keyboard Edge Cases:** Added atomic `_settings` rollback when `Paste & set default` hits the 20-preset cap without an existing `IsDefault` slot in `SettingsTransferSection.CommitImportedPackage` and `AppearanceActions.Import` (with matching `"Paste & set default appearance"` prompt copy), allowed `Alt+1`–`Alt+4` tab switching directly from Library `SearchBox`, normalized IME/system keys and restored `Find settings` input focus when closing results with `Escape` in `SettingsWindow`, surfaced `Ctrl+A` / `Shift+Enter` / `Ctrl+Shift+C` gesture hints in `DownloadsWindow` menus, and prevented `popup.mjs` row `Enter` handling from hijacking focused child action buttons or `contentEditable`/`<select>` fields.

@@ -29,6 +29,14 @@ internal static class Wave4Checks
         check(reserved.Count == 19,
             "MergeSavedStyles reserves a 20th slot when promoting a default preset with no prior IsDefault");
 
+        var incomingDefaultMixed = SettingsBundle.MergeSavedStyles(fullExisting, new[]
+        {
+            new SavedStyle { Id = Guid.NewGuid().ToString("N"), Name = "Extra First", Style = new AppearanceStyle() },
+            new SavedStyle { Id = Guid.NewGuid().ToString("N"), Name = "Incoming Default", Style = new AppearanceStyle { Theme = "Light" }, IsDefault = true }
+        }, reserveDefaultSlot: true);
+        check(incomingDefaultMixed.Count == 20 && incomingDefaultMixed.Count(s => s.IsDefault) == 1 && incomingDefaultMixed.Any(s => s.Name == "Incoming Default" && s.IsDefault),
+            "MergeSavedStyles prioritizes incoming IsDefault over non-default candidates at the 20-preset cap");
+
         var remoteFolder = Path.Combine(root, "wave4-remote");
         var localFolder = Path.Combine(root, "wave4-local");
         Directory.CreateDirectory(remoteFolder);

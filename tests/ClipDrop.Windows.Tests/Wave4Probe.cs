@@ -35,8 +35,13 @@ internal static class Wave4Probe
         var photo = ShelfItem.FromPath(sampleImage);
         session.Add(new[] { alpha, beta, photo }, pin: true);
 
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var profileSecret = string.IsNullOrEmpty(userProfile)
+            ? @"C:\Users\profile-fallback\Documents\client-nda.txt"
+            : Path.Combine(userProfile, "Documents", "client-nda.txt");
         session.Diagnostics.Record("Test error", new IOException(@"Failed reading C:\Users\tester\secret.txt from https://private.example/token"));
         session.Diagnostics.Note("Test note", @"Opened D:\Secret\folder via https://intranet.local/api");
+        session.Diagnostics.Note("Profile note", $"Saved {profileSecret} and %USERPROFILE%\\Desktop\\private-notes.txt");
 
         var library = new MainWindow(session);
         var settings = new SettingsWindow(state.Settings, session.ChangeSettings, session.TrySave, session.Report, store.Root,
@@ -202,10 +207,12 @@ internal static class Wave4Probe
                   report.Contains("[path]") &&
                   report.Contains("[URL]") &&
                   !report.Contains("secret.txt") &&
+                  !report.Contains("client-nda.txt") &&
+                  !report.Contains("private-notes.txt") &&
                   !report.Contains("private.example") &&
                   !report.Contains("intranet.local") &&
                   !report.Contains("Alpha wave4 note"),
-                "DiagnosticReport includes sanitized runtime context and strips paths, URLs, and clip contents");
+                "DiagnosticReport includes sanitized runtime context and strips profile/drive paths, URLs, and clip contents");
 
             var diagPath = Path.Combine(probeRoot, "exported-diagnostics.txt");
             check(settings.ExportDiagnosticsTo(diagPath) && File.Exists(diagPath) && File.ReadAllText(diagPath).Contains("ClipDrop "),

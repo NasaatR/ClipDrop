@@ -81,12 +81,15 @@ public static class SettingsBundle
     public static List<SavedStyle> MergeSavedStyles(IReadOnlyList<SavedStyle> existing, IReadOnlyList<SavedStyle> incoming, bool reserveDefaultSlot = false)
     {
         var merged = CloneStyles(existing);
-        var limit = reserveDefaultSlot && !merged.Any(style => style.IsDefault) && !incoming.Any(style => style.IsDefault) ? 19 : 20;
-        if (merged.Count >= limit) return merged.Take(20).ToList();
         var hasDefault = merged.Any(style => style.IsDefault);
-        foreach (var candidate in CloneStyles(incoming))
+        if (merged.Count >= 20) return merged.Take(20).ToList();
+        var candidates = CloneStyles(incoming);
+        if (reserveDefaultSlot && !hasDefault && merged.Count + candidates.Count > 20)
+            candidates = candidates.OrderByDescending(style => style.IsDefault).ToList();
+        foreach (var candidate in candidates)
         {
-            if (merged.Count >= limit) break;
+            var effectiveLimit = reserveDefaultSlot && !hasDefault && !candidate.IsDefault ? 19 : 20;
+            if (merged.Count >= effectiveLimit) continue;
             if (merged.Any(style => style.Id == candidate.Id ||
                 style.Name.Equals(candidate.Name, StringComparison.OrdinalIgnoreCase)))
                 continue;

@@ -250,6 +250,8 @@ test("popup.mjs handles numeric commits, invalid/empty drafts, extended rail, db
     ]
   };
   let clipboardText = "";
+  let clipboardFail = false;
+  const shownIds = [];
   const prevGlobals = {
     document: globalThis.document,
     chrome: globalThis.chrome,
@@ -262,10 +264,18 @@ test("popup.mjs handles numeric commits, invalid/empty drafts, extended rail, db
   globalThis.document = fakeDoc;
   Object.defineProperty(globalThis, "navigator", {
     configurable: true,
-    value: {clipboard: {readText: async () => clipboardText, writeText: async t => { clipboardText = t; }}}
+    value: {
+      clipboard: {
+        readText: async () => clipboardText,
+        writeText: async t => {
+          if (clipboardFail) throw new Error("clipboard blocked");
+          clipboardText = t;
+        }
+      }
+    }
   });
   globalThis.chrome = {
-    downloads: {show: () => {}},
+    downloads: {show: id => shownIds.push(id)},
     storage: {
       local: {
         get: async keys => {
@@ -383,6 +393,28 @@ test("popup.mjs handles numeric commits, invalid/empty drafts, extended rail, db
     assert.ok(rowShowBtn && rowShowBtn.tagName === "BUTTON");
     await renderedRows[0].dispatch("keydown", {key: "Enter", target: rowShowBtn});
     assert.equal(clipboardText, "");
+
+    // 11. Shift+Enter invokes chrome.downloads.show, ArrowDown/ArrowUp moves between filter and rows, and Ctrl+Shift+C copies path
+    await renderedRows[0].dispatch("keydown", {key: "Enter", shiftKey: true});
+    assert.deepEqual(shownIds, [1]);
+    filterInput.focus();
+    await filterInput.dispatch("keydown", {key: "ArrowDown"});
+    assert.equal(fakeDoc.activeElement, renderedRows[0]);
+    await renderedRows[0].dispatch("keydown", {key: "ArrowUp"});
+    assert.equal(fakeDoc.activeElement, filterInput);
+    clipboardText = "";
+    await renderedRows[0].dispatch("keydown", {key: "C", code: "KeyC", ctrlKey: true, shiftKey: true, altKey: false, metaKey: false});
+    assert.equal(clipboardText, "D:\\Art\\alpha_sheet.webp");
+
+    // 12. Copy settings clipboard fallback opens JSON box and Escape restores focus to copyPrefs
+    clipboardFail = true;
+    await byId.get("copyPrefs").dispatch("click");
+    assert.equal(byId.get("jsonBoxWrap").hidden, false);
+    assert.equal(fakeDoc.activeElement, byId.get("jsonBox"));
+    await byId.get("jsonBox").dispatch("keydown", {key: "Escape"});
+    assert.equal(byId.get("jsonBoxWrap").hidden, true);
+    assert.equal(fakeDoc.activeElement, byId.get("copyPrefs"));
+    clipboardFail = false;
 
     const editable = new FakeElement("div");
     editable.isContentEditable = true;

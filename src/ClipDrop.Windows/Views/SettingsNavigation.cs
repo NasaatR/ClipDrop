@@ -165,8 +165,9 @@ public sealed partial class SettingsWindow
         _results.PreviewMouseLeftButtonUp += (_, e) => { if (ItemsControl.ContainerFromElement(_results, e.OriginalSource as DependencyObject) is ListBoxItem item) { _results.SelectedItem = item.DataContext; JumpToResult(); e.Handled = true; } };
         PreviewKeyDown += (_, e) =>
         {
-            var key = e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
-            if (key == Key.F && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) { _find.Focus(); _find.SelectAll(); e.Handled = true; }
+            var key = e.Key == Key.System ? e.SystemKey : e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
+            if (key == Key.F && (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Alt)) == ModifierKeys.Control)
+            { _find.Focus(); _find.SelectAll(); e.Handled = true; }
         };
         void FitNavigation()
         {

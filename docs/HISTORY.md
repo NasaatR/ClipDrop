@@ -2,6 +2,17 @@
 
 Detailed version-by-version notes moved from [README.md](../README.md). See also [CHANGELOG.md](../CHANGELOG.md).
 
+## New in 4.3 Preview
+
+Wave 5 release-lock polish closes remaining privacy, snapshot-cap, and
+extension focus edge cases: `Diagnostics.Sanitize` redacts real user-profile and
+`%USERPROFILE%` subpaths to `[path]` without leaking relative filenames,
+`SettingsBundle.MergeSavedStyles` prioritizes incoming `IsDefault` slots over
+non-default candidates at the 20-preset cap, `SettingsNavigation` `Ctrl+F`
+normalizes `Key.System` and ignores AltGr combinations, and the Chrome companion
+popup (`popup.mjs`) adds `Shift+Enter` error guards, exact JSON editor trigger
+focus return across `Copy settings` / `Apply JSON`, and storage-error feedback.
+
 ## New in 4.2 Preview
 
 Wave 4 completion polish hardens edge-case keyboard focus and snapshot safety:
