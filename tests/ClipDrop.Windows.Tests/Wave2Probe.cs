@@ -138,8 +138,8 @@ internal static class Wave2Probe
             var view = bgField.ColorPopup is { IsOpen: true, Child: { } popupChild }
                 ? UiProbe.Find<ColorPickerView>(popupChild, _ => true)
                 : new ColorPickerView("Shared background", new RgbColor(51, 102, 153));
-            var formatToggle = UiProbe.Find<Button>(view, b => b.Name == "FormatToggle");
-            var pickerHex = UiProbe.Find<TextBox>(view, t => t.Name == "HexInput");
+            var formatToggle = (Button)view.FindName("FormatToggle");
+            var pickerHex = (TextBox)view.FindName("HexInput");
             formatToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             UiProbe.Pump();
             check(Equals(formatToggle.Content, "RGB") && pickerHex.Text == "rgb(51, 102, 153)",

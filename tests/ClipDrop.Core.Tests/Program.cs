@@ -36,6 +36,7 @@ try
     ClipboardImageChecks.Run(root, Check);
     await AuditRegressionChecks.Run(root, Check);
     Wave2Checks.Run(root, Check);
+    Wave4Checks.Run(root, Check);
     var idleStyle = new ShelfSettings();
     Check(idleStyle.IdleDockOpacity == 20, "Idle dock visibility defaults to twenty percent");
     idleStyle.IdleDockOpacity = 5; var idleSnapshot = idleStyle.Snapshot();

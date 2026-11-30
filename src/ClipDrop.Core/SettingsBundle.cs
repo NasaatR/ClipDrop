@@ -66,11 +66,39 @@ public static class SettingsBundle
         target.ShareXWatchSinceUtc = shareXSince;
     }
 
-    public static void ApplyPackage(SettingsPackage package, ShelfSettings target)
+    public static void ApplyPackage(SettingsPackage package, ShelfSettings target) =>
+        ApplyPackage(package, target, mergeSavedStyles: false);
+
+    public static void ApplyPackage(SettingsPackage package, ShelfSettings target, bool mergeSavedStyles, bool reserveDefaultSlot = false)
     {
+        var preserved = mergeSavedStyles ? CloneStyles(target.SavedStyles) : null;
         if (IsDefaultsFormat(package.Format)) ApplyDefaults(package.Settings, target);
         else Apply(package.Settings, target);
+        if (preserved is not null)
+            target.SavedStyles = MergeSavedStyles(preserved, package.Settings.SavedStyles, reserveDefaultSlot);
     }
+
+    public static List<SavedStyle> MergeSavedStyles(IReadOnlyList<SavedStyle> existing, IReadOnlyList<SavedStyle> incoming, bool reserveDefaultSlot = false)
+    {
+        var merged = CloneStyles(existing);
+        var limit = reserveDefaultSlot && !merged.Any(style => style.IsDefault) && !incoming.Any(style => style.IsDefault) ? 19 : 20;
+        if (merged.Count >= limit) return merged.Take(20).ToList();
+        var hasDefault = merged.Any(style => style.IsDefault);
+        foreach (var candidate in CloneStyles(incoming))
+        {
+            if (merged.Count >= limit) break;
+            if (merged.Any(style => style.Id == candidate.Id ||
+                style.Name.Equals(candidate.Name, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            if (candidate.IsDefault && hasDefault) candidate.IsDefault = false;
+            else if (candidate.IsDefault) hasDefault = true;
+            merged.Add(candidate);
+        }
+        return merged;
+    }
+
+    private static List<SavedStyle> CloneStyles(IReadOnlyList<SavedStyle> styles) =>
+        JsonSerializer.Deserialize<List<SavedStyle>>(JsonSerializer.SerializeToUtf8Bytes(styles, Json), Json) ?? new();
 
     public static void ResetAllToDefaults(ShelfSettings target, bool preserveMachinePaths = true)
     {

@@ -205,6 +205,9 @@ test("popup.mjs handles numeric commits, invalid/empty drafts, extended rail, db
     }
   }
 
+  class FakeInput extends FakeElement {}
+  class FakeTextArea extends FakeElement {}
+
   const ids = [
     "enabled", "status", "stateBadge", "stateLabel", "sync", "recentFilterWrap", "recentFilter",
     "clearFilter", "recentList", "recentCount", "recentEmpty", "saveState", "resetCadence",
@@ -212,7 +215,11 @@ test("popup.mjs handles numeric commits, invalid/empty drafts, extended rail, db
     "copyPrefs", "pastePrefs", "pasteDefault", "saveDefault", "restoreDefault",
     "jsonBoxWrap", "jsonBox", "applyJsonDefault", "applyJson", "closeJson", "prefsFeedback"
   ];
-  const byId = new Map(ids.map(k => [k, new FakeElement(k.includes("Input") || k.includes("Filter") || k.includes("Slider") || k === "enabled" ? "input" : "div", k)]));
+  const byId = new Map(ids.map(k => {
+    const isInput = k.includes("Input") || k.includes("Filter") || k.includes("Slider") || k === "enabled";
+    const el = k === "jsonBox" ? new FakeTextArea("textarea", k) : isInput ? new FakeInput("input", k) : new FakeElement("div", k);
+    return [k, el];
+  }));
   const cadenceBtns = [1, 5, 15, 0].map(interval => {
     const b = new FakeElement("button");
     b.className = "seg-btn";
@@ -250,8 +257,8 @@ test("popup.mjs handles numeric commits, invalid/empty drafts, extended rail, db
     HTMLInputElement: globalThis.HTMLInputElement,
     HTMLTextAreaElement: globalThis.HTMLTextAreaElement
   };
-  globalThis.HTMLInputElement = FakeElement;
-  globalThis.HTMLTextAreaElement = FakeElement;
+  globalThis.HTMLInputElement = FakeInput;
+  globalThis.HTMLTextAreaElement = FakeTextArea;
   globalThis.document = fakeDoc;
   Object.defineProperty(globalThis, "navigator", {
     configurable: true,
@@ -346,6 +353,29 @@ test("popup.mjs handles numeric commits, invalid/empty drafts, extended rail, db
     await byId.get("jsonBox").dispatch("keydown", {key: "Escape"});
     assert.equal(byId.get("jsonBoxWrap").hidden, true);
     assert.equal(fakeDoc.activeElement, byId.get("pasteDefault"));
+
+    // 9. Layout-independent Russian keyboard layout shortcuts (/ and Ctrl+F) + Home/End/Ctrl+C on rows
+    const dispatchDocKey = async extra => {
+      const ev = {target: fakeDoc.activeElement, preventDefault() {}, stopPropagation() {}, ...extra};
+      for (const fn of docListeners.get("keydown") ?? []) await fn(ev);
+    };
+    fakeDoc.activeElement = byId.get("sync");
+    await dispatchDocKey({key: ".", code: "Slash", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false});
+    assert.equal(fakeDoc.activeElement, filterInput);
+
+    fakeDoc.activeElement = byId.get("sync");
+    await dispatchDocKey({key: "а", code: "KeyF", ctrlKey: true, altKey: false, metaKey: false});
+    assert.equal(fakeDoc.activeElement, filterInput);
+
+    const renderedRows = byId.get("recentList").querySelectorAll(".recent-item");
+    renderedRows[0].focus();
+    await renderedRows[0].dispatch("keydown", {key: "End"});
+    assert.equal(fakeDoc.activeElement, renderedRows[1]);
+    await renderedRows[1].dispatch("keydown", {key: "Home"});
+    assert.equal(fakeDoc.activeElement, renderedRows[0]);
+    clipboardText = "";
+    await renderedRows[0].dispatch("keydown", {key: "с", code: "KeyC", ctrlKey: true, altKey: false, metaKey: false});
+    assert.equal(clipboardText, "D:\\Art\\alpha_sheet.webp");
   } finally {
     globalThis.document = prevGlobals.document;
     globalThis.chrome = prevGlobals.chrome;

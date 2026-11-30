@@ -48,6 +48,7 @@ internal static class Program
                     UiAuditProbe.Run(root, output, Check, (element, path) => RenderElement(element, path));
                     Wave2Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
                     Wave3Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
+                    Wave4Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
                 }
                 finally { app.Shutdown(); }
                 Console.WriteLine($"{_passed} focused UI audit checks passed."); return 0;
@@ -108,6 +109,7 @@ internal static class Program
             UiAuditProbe.Run(root, output, Check, (element, path) => RenderElement(element, path));
             Wave2Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
             Wave3Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
+            Wave4Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
             Interaction24Probe.Run(root, output, Check);
             StabilityProbe.Run(root, output, Check, (element, path) => RenderElement(element, path));
             var assets = new AssetStore(Path.Combine(root, "assets"));

@@ -50,6 +50,22 @@ public sealed partial class SettingsWindow : Window
     private Action _syncColorScope = () => { };
     private readonly Func<bool> _saveShortcut;
     internal bool SaveFromShortcut() => _saveShortcut();
+    private Func<string> _diagnosticReport = () => "";
+    internal string DiagnosticReport() => _diagnosticReport();
+    internal bool ExportDiagnosticsTo(string path)
+    {
+        try
+        {
+            SettingsBundle.WriteAtomic(path, System.Text.Encoding.UTF8.GetBytes(_diagnosticReport()));
+            _notice.Text = "Diagnostics exported · " + System.IO.Path.GetFileName(path);
+            return true;
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            _notice.Text = "Diagnostics export failed · " + ex.Message;
+            return false;
+        }
+    }
     private readonly Action<string>? _copyPreferenceText;
     private readonly List<FrameworkElement> _fieldBoxes = new();
     public DockStrip Preview { get; } = new() { FitCompactPreview = true };
@@ -506,8 +522,43 @@ public sealed partial class SettingsWindow : Window
         var retry = new Button { Content = "Save now" };
         retry.Click += (_, _) => _notice.Text = save() ? "Library saved" : "Save failed. Changes remain open; copy diagnostics.";
         actions.Children.Add(retry);
-        var diagnostics = new Button { Content = "Copy diagnostics" };
-        diagnostics.Click += (_, _) => { try { (copyPreferenceText ?? Clipboard.SetText)(report()); diagnostics.Content = "Copied"; } catch (System.Runtime.InteropServices.ExternalException) { diagnostics.Content = "Clipboard busy · retry"; } }; actions.Children.Add(diagnostics);
+        _diagnosticReport = () => backupSession is not null
+            ? backupSession.Report(docks?.Displays.Count ?? 0, desktop?.HotkeyAvailable, desktop?.LibraryHotkeyAvailable)
+            : report();
+        var diagnostics = new Button { Content = "Copy diagnostics", ToolTip = "Copy sanitized version, runtime state, and recent logs (zero clip contents or paths)" };
+        diagnostics.Click += (_, _) =>
+        {
+            var text = _diagnosticReport();
+            try
+            {
+                (copyPreferenceText ?? Clipboard.SetText)(text);
+                _notice.Text = "Diagnostics copied · zero clip contents or paths";
+            }
+            catch (System.Runtime.InteropServices.ExternalException)
+            {
+                _notice.Text = "Clipboard busy · copy diagnostics from dialog or export TXT";
+                ThemedDialog.ShowText(this, "Copy diagnostics · Ctrl+A, Ctrl+C",
+                    "Clipboard access was busy. Copy the sanitized diagnostic report below.", text);
+            }
+        };
+        actions.Children.Add(diagnostics);
+        RegisterSearch("Copy diagnostics", diagnostics, "diagnostics log support report копировать диагностика отчёт");
+        var exportDiagnostics = new Button { Content = "Export diagnostics…", ToolTip = "Save sanitized diagnostic report as a TXT file" };
+        exportDiagnostics.Click += (_, _) =>
+        {
+            var picker = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Export ClipDrop diagnostics",
+                Filter = "Diagnostic report (*.txt)|*.txt",
+                DefaultExt = ".txt",
+                FileName = "ClipDrop-diagnostics-" + DateTime.Now.ToString("yyyy-MM-dd-HHmmss") + ".txt",
+                AddExtension = true,
+                OverwritePrompt = true
+            };
+            if (picker.ShowDialog(this) == true) ExportDiagnosticsTo(picker.FileName);
+        };
+        actions.Children.Add(exportDiagnostics);
+        RegisterSearch("Export diagnostics", exportDiagnostics, "diagnostics log support report txt копировать экспорт диагностика отчёт");
         var folder = new Button { Content = "Data folder" };
         folder.Click += (_, _) => { try { Process.Start(new ProcessStartInfo(dataRoot) { UseShellExecute = true }); } catch (Exception ex) { MessageBox.Show(ex.Message, "ClipDrop"); } }; actions.Children.Add(folder);
         FinishHelp(_section);

@@ -35,11 +35,11 @@ public static class ClipMenu
         else
         {
             var kept = selected.Length > 0 && selected.All(i => i.KeepAfterUse);
-            Add(kept ? "Use once" : "Keep after use", "Keep", "Keep", () => session.ToggleKeep(selected));
+            Add(kept ? "Use once" : "Keep after use", "Keep", "Keep", () => session.ToggleKeep(selected), "Ctrl+K");
         }
         Add("Copy", "Copy", "Copy", () => session.Copy(selected), "Ctrl+C");
         if (!trash && selected.Any(ShelfSession.CanSendToFigma))
-            Add("Send to Figma", "SendToFigma", "Reveal", () => session.SendToFigma(selected)).ToolTip =
+            Add("Send to Figma", "SendToFigma", "Reveal", () => session.SendToFigma(selected), "Ctrl+Shift+F").ToolTip =
                 "Send selected images to the active collection in Send to Figma";
         var more = new MenuItem { Header = "More…", Tag = "More", Icon = new AppIcon { Kind = "Library", Width = 15, Height = 15 }, StaysOpenOnClick = true, Padding = new Thickness(6, 3, 6, 3), FontSize = 11.5 };
         menu.Items.Add(more);
@@ -72,8 +72,8 @@ public static class ClipMenu
                 if (splitStack is not null) Add("Split stack", "SplitStack", "Panels", splitStack);
                 var members = session.Pins(targetPanel).Select(i => i.Id).ToHashSet();
                 var pinned = selected.All(i => members.Contains(i.Id));
-                Add(pinned ? "Remove from this panel" : "Add to this panel", "Pin", "Pin", () => session.TogglePin(selected, targetPanel)).ToolTip = session.PanelName(targetPanel);
-                Add("Save as panel…", "SavePanel", "Panels", () => session.ShowPanels(selected));
+                Add(pinned ? "Remove from this panel" : "Add to this panel", "Pin", "Pin", () => session.TogglePin(selected, targetPanel), "Ctrl+P").ToolTip = session.PanelName(targetPanel);
+                Add("Save as panel…", "SavePanel", "Panels", () => session.ShowPanels(selected), "Ctrl+Shift+N");
                 if (single && edit is not null) Add("Rename / group", "Edit", "Edit", () => edit(selected[0]), "F2");
             }
             menu.Dispatcher.BeginInvoke(() =>

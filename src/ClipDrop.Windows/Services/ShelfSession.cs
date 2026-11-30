@@ -423,7 +423,20 @@ public sealed partial class ShelfSession : IDisposable
         finally { IsPasting = false; }
     }
 
-    public string Report() => Diagnostics.Report(State.Items.Count, StorageStatus);
+    public string Report() => Report(0, null, null);
+    public string Report(int displayCount, bool? dockHotkeyAvailable, bool? libraryHotkeyAvailable) =>
+        Diagnostics.Report(State.Items.Count, StorageStatus, new DiagnosticsContext(
+            State.Settings.Theme,
+            State.Panels.Count(p => p.ClosedUtc is null),
+            State.Panels.Count,
+            State.Trash.Count,
+            State.Settings.DownloadsEnabled,
+            State.Settings.EffectiveDownloadsSource,
+            State.Settings.ShareXEnabled,
+            State.Settings.AutoSaveClipboard,
+            displayCount,
+            dockHotkeyAvailable,
+            libraryHotkeyAvailable));
     public byte[] BackupSnapshot() => _store.CaptureSnapshot(State);
     public void ShowPanels(IReadOnlyList<ShelfItem>? clips = null) => PanelsRequested?.Invoke(clips);
     public void PanelAction(Action action, string message)

@@ -1,22 +1,24 @@
-# ClipDrop 4.0 Preview
+# ClipDrop 4.1 Preview
 
-Close ClipDrop and run ClipDrop_v4.0_windows-x64_setup.exe over the current
+Close ClipDrop and run ClipDrop_v4.1_windows-x64_setup.exe over the current
 installation. Clips, panels, settings and custom icon overrides carry forward.
 
-## Highlights in 4.0 Preview
+## Highlights in 4.1 Preview
 
-- **Performance & Listener Lifecycle:** Bounded LRU/expiration trimming in
-  `ThumbnailCache` and `ShellFileIcons`, faster Library search/filter refreshes
-  without redundant layout passes, idempotent `DownloadRowView` hook cleanup,
-  clean `SettingsWindow` close teardown, and cached `Intl.DateTimeFormat` +
-  monotonic save tracking in the Chrome companion.
-- **WCAG 2.2 AA Accessibility & Narrow Reflow:** `320 px` Library filter
-  wrapping so `All groups` never truncates, `24×24` minimum targets for
-  `ClipSelector` and the `N modified` chip, `ControlStroke` (`>= 3:1`) menu focus
-  borders, screen-reader filter/color-format state annotations, Windows High
-  Contrast (`forced-colors`) styling in the Chrome popup, and non-overlapping
-  hover/focus file actions.
-- **Includes all 3.8–3.9 Preview features:** Strict `R=G=B` monochrome,
-  `Ctrl+1`–`Ctrl+9` quick-paste, `Ctrl+Shift+C` plain-text copy, `Ctrl+S`
-  settings commit, `HEX / RGB / HSL` color input/picker cycling, pre-flight
-  settings diffs, and the 25-item Chrome MV3 companion.
+- **Power-User Keyboard Workflows & Search Clarity:** `Ctrl+K` (keep after use),
+  `Ctrl+P` (pin/unpin), `Ctrl+Shift+N` (save as panel), `Ctrl+Shift+F` +
+  contextual `To Figma` button, `Alt+1`–`Alt+4` filter tabs, inline `×` search
+  clear, and filtered `matched / total` counts in Library; `Ctrl+A`,
+  `Ctrl+Shift+C`, and `Shift+Enter` parity in Windows Downloads; and
+  layout-independent `KeyboardEvent.code` (`/` / `Ctrl+F` / `Ctrl+C`) + `Home` /
+  `End` navigation in the Chrome MV3 companion.
+- **Settings Snapshot Promotion & Style Merging:** One-click **`Paste & set default`**
+  and **Keep existing saved styles (merge up to 20 presets)** in
+  `Settings → Backups`, plus clean stale inline error reset in `ColorFieldControl`.
+- **Sanitized Diagnostic Export:** Enriched non-PII runtime state in diagnostics
+  reports, fixed path-regex sanitization preserving adjacent `[URL]` markers, and
+  added **`Export diagnostics…`** (TXT) + busy-clipboard dialog fallback in
+  `Settings → App`.
+- **Includes all 3.8–4.0 Preview features:** Strict `R=G=B` monochrome,
+  WCAG 2.2 AA reflow/targets, `HEX / RGB / HSL` color cycling, pre-flight diffs,
+  bounded LRU caches, and the 25-item Chrome MV3 companion.

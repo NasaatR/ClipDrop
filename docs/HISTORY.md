@@ -2,6 +2,20 @@
 
 Detailed version-by-version notes moved from [README.md](../README.md). See also [CHANGELOG.md](../CHANGELOG.md).
 
+## New in 4.1 Preview
+
+Wave 4 focuses on power-user workflows, cross-tool keyboard consistency, and
+diagnostic/snapshot reliability: Library adds `Ctrl+K` (keep), `Ctrl+P` (pin),
+`Ctrl+Shift+N` (save as panel), `Ctrl+Shift+F` + contextual `To Figma`,
+`Alt+1`–`Alt+4` filter tabs, an inline `×` clear button, and filtered
+`matched / total` counts; Windows `DownloadsWindow` gains `Ctrl+A`, `Ctrl+Shift+C`,
+and `Shift+Enter`; the Chrome companion binds `/` / `Ctrl+F` / `Ctrl+C` via
+layout-independent `KeyboardEvent.code` for Russian/non-US layouts plus
+`Home`/`End` row navigation; `Settings → Backups` adds **`Paste & set default`**
+and optional saved-style merging; `ColorFieldControl` clears stale inline error
+banners on reset/sync; and `Settings → App` gains sanitized runtime context plus
+**`Export diagnostics…`** (TXT) and a busy-clipboard fallback dialog.
+
 ## New in 4.0 Preview
 
 Wave 3 refines performance, lifecycle safety, accessibility, and narrow reflow

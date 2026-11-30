@@ -212,7 +212,17 @@ public partial class MainWindow : Window
         }
         RestoreButton.Visibility = _filter == "Trash" ? Visibility.Visible : Visibility.Collapsed;
         if (_editing is not null && !Session.State.Items.Any(i => ReferenceEquals(i, _editing))) { EditPanel.Visibility = Visibility.Collapsed; _editing = null; }
-        CountLabel.Text = (isHistory ? _rows.Count : Session.State.Items.Count(i => !i.HistoryOnly)).ToString(); UpdateSelection();
+        var total = _filter switch
+        {
+            "Trash" => Session.State.Trash.Count,
+            "History" => history.Length,
+            "Pinned" => Session.State.Items.Count(i => !i.HistoryOnly && inPanel.Contains(i.Id)),
+            _ => Session.State.Items.Count(i => !i.HistoryOnly)
+        };
+        var isFiltered = query.Length > 0 || group != "All groups" || (isHistory && HistorySource.SelectedIndex == 1);
+        CountLabel.Text = isFiltered ? $"{_rows.Count} / {total}" : total.ToString();
+        SyncSearchChrome();
+        UpdateSelection();
     }
     private System.Collections.Generic.List<ShelfItem> Selected() => ItemList?.SelectedItems.Cast<ItemRow>().Select(r => r.Item).ToList() ?? new();
     private void UpdateSelection()
@@ -220,11 +230,26 @@ public partial class MainWindow : Window
         var selected = Selected();
         ActiveActions.Visibility = _filter != "Trash" && selected.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         PasteButton.IsEnabled = selected.Count > 0;
+        var figmaCount = selected.Count(ShelfSession.CanSendToFigma);
+        SendFigmaButton.Visibility = _filter != "Trash" && figmaCount is > 0 and <= FigmaDelivery.MaximumImages ? Visibility.Visible : Visibility.Collapsed;
         DragSelectedButton.Content = "Drag " + selected.Count;
         RestoreButton.IsEnabled = selected.Count > 0;
     }
+    private void SyncSearchChrome()
+    {
+        var hasQuery = SearchBox.Text.Length > 0;
+        ClearSearchButton.Visibility = hasQuery ? Visibility.Visible : Visibility.Collapsed;
+        SearchBox.Padding = new Thickness(8, 6, hasQuery ? 30 : 8, 6);
+    }
     private void OnSelection(object sender, SelectionChangedEventArgs e) { if (!_refreshing) UpdateSelection(); }
-    private void OnSearch(object sender, TextChangedEventArgs e) { _searchDelay.Stop(); _searchDelay.Start(); }
+    private void OnSearch(object sender, TextChangedEventArgs e) { SyncSearchChrome(); _searchDelay.Stop(); _searchDelay.Start(); }
+    private void OnClearSearch(object sender, RoutedEventArgs e)
+    {
+        SearchBox.Clear();
+        _searchDelay.Stop();
+        Refresh(false);
+        SearchBox.Focus();
+    }
     private void QueueGeometrySave()
     {
         if (WindowState != WindowState.Normal) return;
@@ -427,8 +452,16 @@ public partial class MainWindow : Window
     }
     private void OnFilter(object sender, RoutedEventArgs e)
     {
-        _filter = sender is Button { Tag: string filter } ? filter : "All";
-        EditPanel.Visibility = Visibility.Collapsed; _editing = null; Refresh(false);
+        SwitchFilter(sender is Button { Tag: string filter } ? filter : "All");
+    }
+    internal bool SwitchFilter(string filter)
+    {
+        if (filter is not ("All" or "Pinned" or "History" or "Trash")) return false;
+        _filter = filter;
+        EditPanel.Visibility = Visibility.Collapsed;
+        _editing = null;
+        Refresh(false);
+        return true;
     }
     private void OnGroupFilter(object sender, SelectionChangedEventArgs e) { if (!_updatingGroups && IsLoaded) Refresh(false); }
     private void OnRestore(object sender, RoutedEventArgs e) => Session.RestoreTrash(Selected());
@@ -446,7 +479,30 @@ public partial class MainWindow : Window
     private void OnCancelEdit(object sender, RoutedEventArgs e) { EditPanel.Visibility = Visibility.Collapsed; _editing = null; }
     private void OnCopy(object sender, RoutedEventArgs e) => Session.Copy(Selected());
     private void OnCopyText(object sender, RoutedEventArgs e) => Session.Copy(Selected(), true);
-    private void OnPin(object sender, RoutedEventArgs e) => Session.TogglePin(Selected());
+    private void OnPin(object sender, RoutedEventArgs e) => ToggleSelectedPin();
+    private void OnSendFigma(object sender, RoutedEventArgs e) => SendSelectedToFigma();
+    internal bool ToggleSelectedKeep()
+    {
+        var selected = Selected();
+        if (_filter is "Trash" or "History" || selected.Count == 0) return false;
+        Session.ToggleKeep(selected);
+        return true;
+    }
+    internal bool ToggleSelectedPin()
+    {
+        var selected = Selected();
+        if (_filter is "Trash" or "History" || selected.Count == 0) return false;
+        Session.TogglePin(selected, PanelContext);
+        return true;
+    }
+    internal bool SendSelectedToFigma()
+    {
+        var selected = Selected();
+        var figmaCount = selected.Count(ShelfSession.CanSendToFigma);
+        if (_filter == "Trash" || figmaCount is 0 or > FigmaDelivery.MaximumImages) return false;
+        Session.SendToFigma(selected);
+        return true;
+    }
     private void OnRemove(object sender, RoutedEventArgs e)
     {
         if (_filter == "History") Session.ForgetHistory(Selected().Select(i => i.Id));
@@ -503,32 +559,55 @@ public partial class MainWindow : Window
     internal bool CopySelectedText() => Session.Copy(Selected(), true);
     private void OnKey(object sender, KeyEventArgs e)
     {
-        if (_editing is not null && e.Key is Key.Enter or Key.Escape)
-        { if (e.Key == Key.Enter) OnSaveEdit(this, e); else OnCancelEdit(this, e); e.Handled = true; return; }
-        if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.C && Keyboard.FocusedElement is not TextBox)
-        { CopySelectedText(); e.Handled = true; return; }
+        var key = e.Key == Key.System ? e.SystemKey : e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
+        if (_editing is not null && key is Key.Enter or Key.Escape)
+        { if (key == Key.Enter) OnSaveEdit(this, e); else OnCancelEdit(this, e); e.Handled = true; return; }
+        if (Keyboard.Modifiers == ModifierKeys.Alt && Keyboard.FocusedElement is not TextBox)
+        {
+            var tab = key switch
+            {
+                Key.D1 or Key.NumPad1 => "All",
+                Key.D2 or Key.NumPad2 => "Pinned",
+                Key.D3 or Key.NumPad3 => "History",
+                Key.D4 or Key.NumPad4 => "Trash",
+                _ => null
+            };
+            if (tab is not null && SwitchFilter(tab))
+            {
+                e.Handled = true;
+                return;
+            }
+        }
+        if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && Keyboard.FocusedElement is not TextBox)
+        {
+            if (key == Key.C) { CopySelectedText(); e.Handled = true; return; }
+            if (key == Key.N && _filter != "Trash" && Selected().Count > 0) { OpenPanels(Selected()); e.Handled = true; return; }
+            if (key == Key.F && SendSelectedToFigma()) { e.Handled = true; return; }
+        }
         if (Keyboard.Modifiers == ModifierKeys.Control)
         {
-            var slot = e.Key is >= Key.D1 and <= Key.D9 ? e.Key - Key.D1 : e.Key is >= Key.NumPad1 and <= Key.NumPad9 ? e.Key - Key.NumPad1 : -1;
+            var slot = key is >= Key.D1 and <= Key.D9 ? key - Key.D1 : key is >= Key.NumPad1 and <= Key.NumPad9 ? key - Key.NumPad1 : -1;
             if (slot >= 0 && _editing is null)
             {
                 QuickPasteSlot(slot);
                 e.Handled = true;
                 return;
             }
-            if (e.Key == Key.V && Keyboard.FocusedElement is not TextBox) { Collect(() => Session.SaveClipboard(false)); e.Handled = true; }
-            else if (e.Key == Key.F) { SearchBox.Focus(); SearchBox.SelectAll(); e.Handled = true; }
-            else if (e.Key == Key.O) { OnAddFiles(this, e); e.Handled = true; }
+            if (key == Key.V && Keyboard.FocusedElement is not TextBox) { Collect(() => Session.SaveClipboard(false)); e.Handled = true; }
+            else if (key == Key.F) { SearchBox.Focus(); SearchBox.SelectAll(); e.Handled = true; }
+            else if (key == Key.O) { OnAddFiles(this, e); e.Handled = true; }
             else if (Keyboard.FocusedElement is not TextBox)
             {
-                if (e.Key == Key.C) OnCopy(this, e);
-                else if (e.Key == Key.A) ItemList.SelectAll();
-                else if (e.Key == Key.Z) Session.UndoRemove();
+                if (key == Key.C) OnCopy(this, e);
+                else if (key == Key.A) ItemList.SelectAll();
+                else if (key == Key.Z) Session.UndoRemove();
+                else if (key == Key.K && ToggleSelectedKeep()) { }
+                else if (key == Key.P && ToggleSelectedPin()) { }
                 else return;
                 e.Handled = true;
             }
         }
-        else if (e.Key == Key.Down && SearchBox.IsKeyboardFocusWithin && _rows.Count > 0)
+        else if (key == Key.Down && SearchBox.IsKeyboardFocusWithin && _rows.Count > 0)
         {
             if (ItemList.SelectedIndex < 0) ItemList.SelectedIndex = 0;
             ItemList.UpdateLayout();
@@ -536,13 +615,13 @@ public partial class MainWindow : Window
             if (container is null || !container.Focus()) ItemList.Focus();
             e.Handled = true;
         }
-        else if (e.Key == Key.Up && ItemList.IsKeyboardFocusWithin && ItemList.SelectedIndex <= 0 && SearchBox.IsVisible)
+        else if (key == Key.Up && ItemList.IsKeyboardFocusWithin && ItemList.SelectedIndex <= 0 && SearchBox.IsVisible)
         { SearchBox.Focus(); SearchBox.CaretIndex = SearchBox.Text.Length; e.Handled = true; }
-        else if (e.Key == Key.F2 && Keyboard.FocusedElement is not TextBox) { OnEdit(this, e); e.Handled = true; }
-        else if (e.Key == Key.Enter && Keyboard.FocusedElement is not TextBox and not ButtonBase and not ComboBox and not ComboBoxItem) { if (_filter == "Trash") Session.RestoreTrash(Selected()); else Session.Paste(Selected()); e.Handled = true; }
-        else if (e.Key == Key.Delete && Keyboard.FocusedElement is not TextBox) { OnRemove(this, e); e.Handled = true; }
-        else if (e.Key == Key.Escape) { if (SearchBox.Text.Length > 0) SearchBox.Clear(); else Hide(); e.Handled = true; }
-        else if (e.Key == Key.Space && Keyboard.FocusedElement is not TextBox and not ButtonBase and not ComboBox and not ComboBoxItem && Selected().Count == 1)
+        else if (key == Key.F2 && Keyboard.FocusedElement is not TextBox) { OnEdit(this, e); e.Handled = true; }
+        else if (key == Key.Enter && Keyboard.FocusedElement is not TextBox and not ButtonBase and not ComboBox and not ComboBoxItem) { if (_filter == "Trash") Session.RestoreTrash(Selected()); else Session.Paste(Selected()); e.Handled = true; }
+        else if (key == Key.Delete && Keyboard.FocusedElement is not TextBox) { OnRemove(this, e); e.Handled = true; }
+        else if (key == Key.Escape) { if (SearchBox.Text.Length > 0) { SearchBox.Clear(); _searchDelay.Stop(); Refresh(false); } else Hide(); e.Handled = true; }
+        else if (key == Key.Space && Keyboard.FocusedElement is not TextBox and not ButtonBase and not ComboBox and not ComboBoxItem && Selected().Count == 1)
         { new PreviewWindow(Selected()[0], this).Show(); e.Handled = true; }
     }
     private void OnSettings(object sender, RoutedEventArgs e) => OpenSettings();

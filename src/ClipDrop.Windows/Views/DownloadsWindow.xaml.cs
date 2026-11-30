@@ -249,7 +249,7 @@ public partial class DownloadsWindow : Window
         { var item = new MenuItem { Header = name, FontSize = 11.5, Padding = new Thickness(6, 3, 6, 3) }; item.Click += (_, _) => { menu.IsOpen = false; Dispatcher.BeginInvoke(action); }; menu.Items.Add(item); }
         Add(_feed.IsChrome ? "Connect Chrome" : "Open folder", () => OnSource(this, new()));
         Add("Refresh", _feed.RequestRefresh);
-        Add("Select all", () => { var paths = _rows.Select(r => r.File.Path).ToArray(); foreach (var row in _rows) if (!_selection.Ids.Contains(row.File.Path)) _selection.Click(paths, row.File.Path, true, false, true); SyncSelection(); });
+        Add("Select all", SelectAllRows);
         Add("Settings", () => { Dismiss(); _settings(); }); Add("Close downloads stack", _close);
     }
     private void OnRowMenu(object sender, MouseButtonEventArgs e)
@@ -303,16 +303,49 @@ public partial class DownloadsWindow : Window
         var start = FileNavigation.ContainingFolder(path, _session.State.Settings.DownloadsRevealMode == "WindowsExplorer");
         Dismiss(); _reveal(start);
     });
+    internal void SelectAllRows()
+    {
+        var paths = _rows.Select(r => r.File.Path).ToArray();
+        foreach (var row in _rows)
+            if (!_selection.Ids.Contains(row.File.Path)) _selection.Click(paths, row.File.Path, true, false, true);
+        SyncSelection();
+    }
+    internal bool CopySelectedPaths()
+    {
+        var items = Selected();
+        if (items.Length == 0 || !_session.Copy(items, true)) return false;
+        Dismiss();
+        return true;
+    }
+    internal bool RevealSelectedFolder()
+    {
+        var items = Selected();
+        if (items.Length != 1 || string.IsNullOrEmpty(items[0].FilePath)) return false;
+        RevealFolder(items[0].FilePath!);
+        return true;
+    }
     private void OnKey(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape) { Dismiss(); e.Handled = true; }
-        else if ((e.Key == Key.Apps || e.Key == Key.F10 && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) && Files.SelectedItem is Row row)
+        var key = e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
+        if (key == Key.Escape) { Dismiss(); e.Handled = true; }
+        else if ((key == Key.Apps || key == Key.F10 && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) && Files.SelectedItem is Row row)
         {
             var anchor = Files.ItemContainerGenerator.ContainerFromItem(row) as FrameworkElement ?? Files;
             ShowRowMenu(row, anchor, true); e.Handled = true;
         }
-        else if (e.Key == Key.C && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) { Copy(Selected()); e.Handled = true; }
-        else if (e.Key == Key.Enter && !IsRowAction(e.OriginalSource as DependencyObject) && Selected() is { Length: 1 } items) { Open(items[0]); e.Handled = true; }
+        else if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.C)
+        {
+            CopySelectedPaths();
+            e.Handled = true;
+        }
+        else if (key == Key.C && Keyboard.Modifiers == ModifierKeys.Control) { Copy(Selected()); e.Handled = true; }
+        else if (key == Key.A && Keyboard.Modifiers == ModifierKeys.Control) { SelectAllRows(); e.Handled = true; }
+        else if (key == Key.Enter && !IsRowAction(e.OriginalSource as DependencyObject) && Selected() is { Length: 1 } items)
+        {
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) RevealSelectedFolder();
+            else Open(items[0]);
+            e.Handled = true;
+        }
     }
     public void DisposeView()
     {

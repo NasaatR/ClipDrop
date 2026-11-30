@@ -111,7 +111,7 @@ internal static class Wave3Probe
             var view = bgField.ColorPopup is { IsOpen: true, Child: { } popupChild }
                 ? UiProbe.Find<ColorPickerView>(popupChild, _ => true)
                 : new ColorPickerView("Shared background", new RgbColor(51, 102, 153));
-            var formatToggle = UiProbe.Find<Button>(view, b => b.Name == "FormatToggle");
+            var formatToggle = (Button)view.FindName("FormatToggle");
             check(AutomationProperties.GetName(formatToggle) == "Color format: HEX",
                 "ColorPickerView FormatToggle reports active HEX mode via AutomationProperties.Name");
             formatToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

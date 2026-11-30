@@ -28,8 +28,9 @@
    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="OnPaste" ToolTip="Save clipboard directly to Library · Ctrl+V" AutomationProperties.Name="Save clipboard"><views:AppIcon Kind="Save" /></Button>
    <Button DockPanel.Dock="Right" Content="Add files" Click="OnAddFiles" FontSize="12" Padding="8,5" ToolTip="Add files directly to Library · Ctrl+O" AutomationProperties.Name="Add files"/>
    <Grid Margin="2">
-    <TextBox x:Name="SearchBox" TextChanged="OnSearch" VerticalContentAlignment="Center" ToolTip="Search shelf · Ctrl+F" AutomationProperties.Name="Search shelf"/>
-    <TextBlock Text="Search" Foreground="{DynamicResource Muted}" Margin="9,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+    <TextBox x:Name="SearchBox" TextChanged="OnSearch" VerticalContentAlignment="Center" Padding="8,6,8,6" ToolTip="Search shelf · Ctrl+F" AutomationProperties.Name="Search shelf"/>
+    <TextBlock Text="Search  Ctrl+F" Foreground="{DynamicResource Muted}" Margin="9,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+    <Button x:Name="ClearSearchButton" Content="×" Click="OnClearSearch" Width="24" Height="24" MinHeight="0" MinWidth="0" Padding="0" Margin="0,0,4,0" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12" Background="Transparent" Visibility="Collapsed" ToolTip="Clear search · Escape" AutomationProperties.Name="Clear search"/>
    </Grid>
   </DockPanel>
   <WrapPanel Grid.Row="2" Margin="10,0,10,6" Orientation="Horizontal">
@@ -79,13 +80,14 @@
    <WrapPanel x:Name="ActiveActions" Visibility="Collapsed">
     <Button x:Name="DragSelectedButton" Content="Drag selected" PreviewMouseLeftButtonDown="OnBatchDown" PreviewMouseMove="OnBatchMove" PreviewMouseLeftButtonUp="OnBatchUp" Click="OnDragHint" ToolTip="Drag this button or any selected row to transfer the whole selection" AutomationProperties.Name="Drag selected clips" Cursor="Hand" Background="{DynamicResource Selected}"/>
     <Button x:Name="PasteButton" Content="Paste" Click="OnPasteSelected" ToolTip="Paste selected into previous app · Enter" AutomationProperties.Name="Paste selection"/>
+    <Button x:Name="SendFigmaButton" Content="To Figma" Click="OnSendFigma" Visibility="Collapsed" ToolTip="Send selected images to Send to Figma · Ctrl+Shift+F" AutomationProperties.Name="Send selected images to Figma"/>
     <Button x:Name="AddHistoryButton" Content="To panel" Click="OnAddHistory" Visibility="Collapsed" ToolTip="Add selection back to this panel"/>
     <Button x:Name="SelectionMoreButton" Content="More" Click="OnSelectionMenu" ToolTip="Copy, keep, delete and other selection actions" AutomationProperties.Name="Selection actions"/>
    </WrapPanel>
   </DockPanel>
   <Grid Grid.Row="7" Margin="14,0,14,12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <TextBlock x:Name="StatusLabel" Text="Ready" Foreground="{DynamicResource Muted}" FontSize="11" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" AutomationProperties.LiveSetting="Polite"/>
-   <TextBlock Grid.Column="1" Text="Ctrl+1–9 · Ctrl+Alt+L" ToolTip="Ctrl+1–9 quick-paste · Ctrl+Alt+L open Library" Foreground="{DynamicResource Muted}" FontSize="11" Margin="8,0,0,0"/>
+   <TextBlock Grid.Column="1" Text="Ctrl+1–9 · Ctrl+K/P · Ctrl+Alt+L" ToolTip="Ctrl+1–9 quick-paste · Ctrl+K keep · Ctrl+P pin · Alt+1–4 tabs · Ctrl+Alt+L open Library" Foreground="{DynamicResource Muted}" FontSize="11" Margin="8,0,0,0"/>
   </Grid>
  </Grid></Border>
 </Window>

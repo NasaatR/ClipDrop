@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.1 Preview
+
+- **Power-User Keyboard Workflows & Search Clarity:** Added `Ctrl+K` (toggle Keep after use), `Ctrl+P` (pin/unpin to active dock), `Ctrl+Shift+N` (save selection as panel), `Ctrl+Shift+F` + contextual **To Figma** action for selected images, `Alt+1`–`Alt+4` tab switching, inline `24×24` `×` **Clear search** button, and filtered `matched / total` count display in `MainWindow`; added `Shift+Enter` (Show in folder), `Ctrl+Shift+C` (copy paths), and `Ctrl+A` (select all) parity in `DownloadsWindow`; hardened `browser/chrome/popup.mjs` with layout-independent `KeyboardEvent.code` (`Slash` / `KeyF` / `KeyC`) for Russian/non-US keyboard layouts plus `Home` / `End` list navigation.
+- **Settings Snapshot Promotion, Style Merge & Diagnostic Export:** Added 1-click **`Paste & set default`** and **Keep existing saved styles (merge up to 20 presets)** (`SettingsBundle.MergeSavedStyles`) in `SettingsTransferSection`, fixed stale inline color error persistence in `ColorFieldControl.SyncInlineHex`, hardened `Diagnostics.Sanitize` so path filtering preserves adjacent context and `[URL]` markers across both `Record` and `Note`, enriched diagnostic reports with sanitized runtime context (`Theme`, `Panels`, `Trash`, `Downloads`, `ShareX`, `Displays`, `Hotkeys`), and added **`Export diagnostics…`** (TXT) + busy-clipboard dialog fallback in `Settings → App`.
+
 ## 4.0 Preview
 
 - **Performance & Memory/Listener Lifecycle:** Added idempotent hook attachment/detachment guards in `DownloadRowView` (`Loaded`/`Unloaded`) and `MainWindow` geometry events, avoided redundant `PositionNearDock()` layout passes and history array materializations during Library search/filter keystrokes, switched `ThumbnailCache` and `ShellFileIcons` from full-cache wipes to bounded LRU/expiration trimming, added clean timer/owner-binding teardown on `SettingsWindow.Closed`, and cached `Intl.DateTimeFormat` + monotonic save revisions with error recovery in `popup.mjs`.

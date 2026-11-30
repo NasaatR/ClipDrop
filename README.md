@@ -6,17 +6,17 @@ A fast, local Windows floating shelf for files, images, text, links, and Chrome 
 
 ## Download & Quick Start
 
-- **Current release:** **4.0 Preview** · [Windows x64 installer](https://github.com/NasaatR/ClipDrop/releases/tag/v4.0) (self-contained .NET 10, per-user NSIS setup, unsigned preview) or portable ZIP.
+- **Current release:** **4.1 Preview** · [Windows x64 installer](https://github.com/NasaatR/ClipDrop/releases/tag/v4.1) (self-contained .NET 10, per-user NSIS setup, unsigned preview) or portable ZIP.
 - **Upgrading:** Quit ClipDrop from the tray and run the installer over your existing directory — clips, saved panels, settings, and custom icons stay intact.
-- **Core flow:** Click **Save** (or drop items) to collect onto the compact dock. Click a clip to paste into your previous window, or drag out to copy. Unprotected clips move to recoverable **Trash** (`Ctrl+Z` restores); toggle the corner **Keep pin** to keep items permanently.
+- **Core flow:** Click **Save** (or drop items) to collect onto the compact dock. Click a clip to paste into your previous window, or drag out to copy. Unprotected clips move to recoverable **Trash** (`Ctrl+Z` restores); toggle the corner **Keep pin** (`Ctrl+K`) to keep items permanently.
 
 ## Key Features
 
 - **Floating Dock & Saved Panels:** Auto-collapsing Save capsule (`20%` idle opacity, click-through transparent space), center-drop **Clip Stacks**, independent floating **Saved Panel** windows, multi-display mirroring or free movement, and optional **Shake to show**.
-- **Keyboard-First Library & History:** Instant search (`Down` jumps straight to results), `Ctrl+1`–`Ctrl+9` quick-paste from visible rows (even from search), `Ctrl+Shift+C` plain-text/path copy, responsive filter wrap down to `320 px` without clipping `All groups`, checkboxes + `Drag N` batch transfers, middle-truncated filenames preserving extensions, video thumbnails + muted preview player, and opt-in **Auto-save clipboard** in History.
-- **Chrome Downloads Companion (MV3):** Tracks completed downloads across any Chrome Save As folder (up to 200 entries/profile via local stdio host, zero page/history/cookie access). Popup provides a live `Share` switch, up to 25 recent synced files with instant `/` / `Ctrl+F` filter, `ArrowUp`/`ArrowDown` navigation, **Show in folder** (`Shift+Enter`), 1-click path copy, segmented auto-sync cadence (`1m / 5m / 15m / Manual`), slider + exact numeric limit with double-click reset, Windows High Contrast (`forced-colors`) support, and snapshot copy/paste/default actions.
-- **ShareX & Figma Integration:** Local ShareX folder watcher or direct Action intake (`--import-sharex`), Figma Desktop PNG capture via **Save**, and batch **Send to Figma** (up to 20 images via [Send to Figma 1.3.1+](https://github.com/NasaatR/Send_to_Figma)).
-- **Strict Neutral Monochrome (`R=G=B`) & WCAG 2.2 AA Polish:** Pure achromatic **Graphite** (`#111111`) and **Paper** (`#F5F5F5`) themes (plus **Midnight**), DWM theme-matched Windows 11 title bars, 28 frosted-glass icons with custom PNG paste/overrides, 24×24 minimum target sizing, >= 3:1 control/focus contrast, and screen-reader state annotations.
+- **Keyboard-First Library & History:** Instant search with inline `×` clear and `matched / total` counts (`Down` jumps straight to results), `Ctrl+1`–`Ctrl+9` quick-paste (even from search), `Alt+1`–`Alt+4` tab switching, `Ctrl+K` keep-after-use, `Ctrl+P` pin/unpin, `Ctrl+Shift+N` save selection as panel, `Ctrl+Shift+F` & contextual **To Figma** for selected images, `Ctrl+Shift+C` plain-text/path copy, responsive filter wrap down to `320 px`, checkboxes + `Drag N` batch transfers, middle-truncated filenames, video thumbnails + muted preview player, and opt-in **Auto-save clipboard** in History.
+- **Chrome Downloads Companion (MV3) & Windows Downloads Stack:** Tracks completed downloads across any Chrome Save As folder (up to 200 entries/profile via local stdio host, zero page/history/cookie access). Popup provides a live `Share` switch, up to 25 recent synced files with layout-independent `/` / `Ctrl+F` filter (works on Russian & non-US layouts), `ArrowUp`/`ArrowDown`/`Home`/`End` navigation, `Ctrl+C` path copy, **Show in folder** (`Shift+Enter`), segmented auto-sync cadence (`1m / 5m / 15m / Manual`), slider + exact numeric limit with double-click reset, Windows High Contrast (`forced-colors`) support, and snapshot copy/paste/default actions. The Windows Downloads stack shares keyboard parity (`Ctrl+A`, `Ctrl+Shift+C`, `Shift+Enter`).
+- **ShareX & Figma Integration:** Local ShareX folder watcher or direct Action intake (`--import-sharex`), Figma Desktop PNG capture via **Save**, and batch **Send to Figma** (`Ctrl+Shift+F` or **To Figma**, up to 20 images via [Send to Figma 1.3.1+](https://github.com/NasaatR/Send_to_Figma)).
+- **Strict Neutral Monochrome (`R=G=B`), WCAG 2.2 AA & Diagnostics:** Pure achromatic **Graphite** (`#111111`) and **Paper** (`#F5F5F5`) themes (plus **Midnight**), DWM theme-matched Windows 11 title bars, 28 frosted-glass icons with custom PNG paste/overrides, 24×24 minimum target sizing, >= 3:1 control/focus contrast, and sanitized **`Copy diagnostics`** / **`Export diagnostics…`** TXT reports in `Settings → App`.
 
 ## Settings Controls & Snapshot Copy/Paste Workflow
 
@@ -26,24 +26,24 @@ A fast, local Windows floating shelf for files, images, text, links, and Chrome 
 | Snapshot Scope | Where | Copy / Export | Paste / Promote Workflow |
 | --- | --- | --- | --- |
 | **Appearance pack** | `Settings → Appearance` | `Copy appearance` / `Export file…` (`ClipDrop.Appearance` + PNG icons) | `Paste appearance`, `Import file…`, `Use as my default`, or 1-click **`Paste & set default`** with `Undo appearance change` |
-| **Portable defaults** | `Settings → Backups` | `Copy settings` (`ClipDrop.SettingsDefaults` — strips local folders & monitor coords) | `Paste settings` previews a **`current → incoming` diff** before applying while keeping local folders & monitors intact |
-| **Full workstation backup** | `Settings → Backups` | `Copy full backup` / `Export settings…` / `Create backup` (`.clipdrop.zip`) | `Import settings…` (with pre-flight diff + `Undo import`), `Reset all settings…`, or selective `.clipdrop.zip` clip restore |
+| **Portable defaults** | `Settings → Backups` | `Copy settings` (`ClipDrop.SettingsDefaults` — strips local folders & monitor coords) | `Paste settings` / **`Paste & set default`** previews a **`current → incoming`** diff, offers **Merge vs Replace saved styles**, keeps local folders & monitors intact, and promotes personal default |
+| **Full workstation backup** | `Settings → Backups` | `Copy full backup` / `Export settings…` / `Create backup` (`.clipdrop.zip`) | `Import settings…` (with pre-flight diff, optional style merge & `Undo import`), `Reset all settings…`, or selective `.clipdrop.zip` clip restore |
 | **Chrome companion** | Extension → `Preferences & snapshots` | `Copy settings` (`ClipDrop.ChromeCompanion` — strips `profileId` & paths) | `Paste settings` / **`Paste & set default`** shows live diff summary, promotes `defaultPrefs`, and clears invalid drafts |
 
 ## Keyboard Shortcuts
 
 | Shortcut | Action |
 | --- | --- |
-| `Ctrl+Alt+Space` | Show / hide dock on the active app's display |
-| `Ctrl+Alt+L` | Open Library |
+| `Ctrl+Alt+Space` / `Ctrl+Alt+L` | Show / hide dock on active display · open Library |
+| `Alt+1`–`Alt+4` | Switch Library tab (`All` / `Pinned` / `History` / `Trash`) |
 | `Ctrl+1`–`Ctrl+9` | Quick-paste top matching clip from Library |
-| `Ctrl+V` / `Ctrl+C` | Save clipboard to Library / copy selection |
-| `Ctrl+Shift+C` | Copy selected clips as plain text or file paths |
-| `Ctrl+O` / `Ctrl+F` | Add files / focus search (and `Find settings` in Settings) |
-| `Ctrl+S` | Commit focused valid edit and save Settings immediately |
-| `Enter` / `Space` | Paste selection / preview clip |
-| `Delete` / `Ctrl+Z` | Move to Trash / undo removal |
-| `Escape` | Clear search / revert invalid draft / dismiss popups / hide |
+| `Ctrl+K` / `Ctrl+P` | Toggle Keep after use / Pin or unpin selected clips |
+| `Ctrl+Shift+N` / `Ctrl+Shift+F` | Save selection as panel / Send selected images to Figma |
+| `Ctrl+V` / `Ctrl+C` / `Ctrl+Shift+C` | Save clipboard · copy selection · copy plain text or paths |
+| `Ctrl+O` / `Ctrl+F` / `Ctrl+S` | Add files · focus search (`Find settings`) · commit & save Settings |
+| `Enter` / `Space` / `F2` | Paste (or restore Trash) · preview clip · rename/group |
+| `Delete` / `Ctrl+Z` / `Escape` | Move to Trash · undo removal · clear search / revert draft / hide |
+| Downloads (`Shift+Enter` / `Ctrl+Shift+C` / `Ctrl+A`) | Show in folder · copy path(s) · select all (Chrome & Windows stack) |
 
 ## Build & Verification
 

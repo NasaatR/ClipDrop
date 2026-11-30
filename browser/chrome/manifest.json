@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "ClipDrop Downloads",
-  "version": "4.0.0",
-  "version_name": "4.0 Preview",
+  "version": "4.1.0",
+  "version_name": "4.1 Preview",
   "minimum_chrome_version": "120",
   "description": "Recent Chrome downloads in the ClipDrop floating shelf, wherever you save them.",
   "permissions": [

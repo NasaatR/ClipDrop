@@ -193,6 +193,7 @@ public sealed class ColorFieldControl : Grid
             _hexDirty = false;
             _hexInput.Text = color.Hex;
             _hexInput.SetResourceReference(Control.BorderBrushProperty, "ControlStroke");
+            _status.Visibility = Visibility.Collapsed;
         }
         finally { _syncingHex = false; }
     }

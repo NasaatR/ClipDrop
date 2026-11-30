@@ -183,6 +183,20 @@ function renderRecent(state) {
           prev.tabIndex = 0;
           prev.focus();
         }
+      } else if (e.key === "Home" || e.key === "End") {
+        e.preventDefault();
+        const target = e.key === "Home" ? rows[0] : rows[rows.length - 1];
+        if (target && target !== li) {
+          li.tabIndex = -1;
+          target.tabIndex = 0;
+          target.focus();
+        }
+      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === "KeyC" || e.key.toLowerCase() === "c")) {
+        const selectedText = typeof globalThis.getSelection === "function" ? String(globalThis.getSelection() ?? "") : "";
+        if (!selectedText) {
+          e.preventDefault();
+          await copyFilePath(item, copy);
+        }
       } else if (e.key === "Enter") {
         e.preventDefault();
         if (e.shiftKey && Number.isInteger(item.id) && typeof chrome?.downloads?.show === "function") {
@@ -524,7 +538,9 @@ restoreDefault.addEventListener("click", async () => {
 
 document.addEventListener("keydown", e => {
   const inField = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
-  if ((e.key === "/" && !inField) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f")) {
+  const isSlash = !inField && !e.ctrlKey && !e.altKey && !e.metaKey && ((e.code === "Slash" && !e.shiftKey) || e.key === "/");
+  const isFind = (e.ctrlKey || e.metaKey) && !e.altKey && (e.code === "KeyF" || e.key.toLowerCase() === "f");
+  if (isSlash || isFind) {
     if (!recentFilterWrap.hidden) {
       e.preventDefault();
       recentFilter.focus();

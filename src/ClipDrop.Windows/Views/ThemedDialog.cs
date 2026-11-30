@@ -12,6 +12,12 @@ public static class ThemedDialog
 {
     public static bool Confirm(Window? owner, string title, string message, string confirmLabel = "Apply", string cancelLabel = "Cancel")
     {
+        var unused = false;
+        return Confirm(owner, title, message, confirmLabel, cancelLabel, null, ref unused);
+    }
+
+    public static bool Confirm(Window? owner, string title, string message, string confirmLabel, string cancelLabel, string? optionLabel, ref bool optionChecked)
+    {
         var accepted = false;
         var dialog = CreateWindow(owner, title, 460, 0);
         var layout = new StackPanel { Margin = new Thickness(18, 14, 18, 16) };
@@ -19,6 +25,19 @@ public static class ThemedDialog
         var body = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, FontSize = 12.5, LineHeight = 18 };
         body.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
         layout.Children.Add(body);
+
+        CheckBox? option = null;
+        if (!string.IsNullOrWhiteSpace(optionLabel))
+        {
+            option = new CheckBox
+            {
+                Content = optionLabel,
+                IsChecked = optionChecked,
+                Margin = new Thickness(0, 12, 0, 0),
+                Style = (Style)Application.Current.FindResource("SquareCheckBoxStyle")
+            };
+            layout.Children.Add(option);
+        }
 
         var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
         var cancel = new Button { Content = cancelLabel, MinWidth = 84, Margin = new Thickness(0, 0, 8, 0), IsCancel = true };
@@ -35,6 +54,7 @@ public static class ThemedDialog
         dialog.Content = layout;
         dialog.Loaded += (_, _) => confirm.Focus();
         dialog.ShowDialog();
+        if (accepted && option is not null) optionChecked = option.IsChecked == true;
         return accepted;
     }
 
