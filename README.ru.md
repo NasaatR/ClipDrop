@@ -1,8 +1,14 @@
 # ClipDrop
 
+[![Windows CI](https://github.com/NasaatR/ClipDrop/actions/workflows/windows.yml/badge.svg)](https://github.com/NasaatR/ClipDrop/actions/workflows/windows.yml)
+[![Release](https://img.shields.io/badge/release-v4.3%20Preview-111111)](https://github.com/NasaatR/ClipDrop/releases/tag/v4.3)
+![Platform](https://img.shields.io/badge/.NET%2010-Windows%20x64-242424)
+![Companion](https://img.shields.io/badge/Chrome-MV3-333333)
+[![License: MIT](https://img.shields.io/badge/license-MIT-444444)](LICENSE)
+
 Быстрая локальная полка поверх окон Windows для файлов, картинок, текста, ссылок и загрузок Chrome. Собирай материалы, переключайся между программами и вставляй или перетаскивай куда нужно — без аккаунтов, облака и телеметрии. Made by Nasaat.
 
-[English](README.md) · [История релизов](docs/HISTORY.ru.md) · [Changelog](CHANGELOG.md)
+[English](README.md) · [Заметки о релизе](docs/RELEASE.md) · [История релизов](docs/HISTORY.ru.md) · [Changelog](CHANGELOG.md)
 
 ## Установка и быстрый старт
 
@@ -16,7 +22,7 @@
 - **Library и история с клавиатуры:** мгновенный поиск с кнопкой очистки `×` и счётчиком `найдено / всего` (`Down` сразу переводит фокус в список), быстрая вставка `Ctrl+1`–`Ctrl+9` (включая ввод в поиске), переключение вкладок `Alt+1`–`Alt+4`, `Ctrl+K` (хранить после вставки), `Ctrl+P` (прикрепить на док), `Ctrl+Shift+N` (сохранить выделение как панель), `Ctrl+Shift+F` и кнопка **To Figma** для изображений, `Ctrl+Shift+C` (текст/пути), перенос фильтров до `320 px`, чекбоксы + **Drag N**, умное сокращение имён, миниатюры видео со встроенным плеером и **Auto-save clipboard**.
 - **Расширение Chrome (MV3) и панель Downloads:** отслеживает завершённые загрузки из любых папок сохранения Chrome (до 200 записей на профиль через локальный native host, без доступа к страницам, истории и cookie). В окне расширения: переключатель `Share`, до 25 недавних файлов с раскладко-независимым поиском `/` и `Ctrl+F` (работает и на русской раскладке), навигацией `Arrow`/`Home`/`End`, копированием пути (`Enter` / `Ctrl+C`), открытием папки (`Shift+Enter`), интервалом (`1m / 5m / 15m / Manual`), ползунком + точным вводом со сбросом двойным кликом, поддержкой High Contrast (`forced-colors`) и переносом снимков настроек. В окне Windows Downloads работают те же клавиши (`Ctrl+A`, `Ctrl+Shift+C`, `Shift+Enter`).
 - **ShareX и Figma:** приём скриншотов из папки ShareX или через Action (`--import-sharex`), захват PNG из Figma Desktop кнопкой **Save** и пакетная отправка до 20 изображений (`Ctrl+Shift+F` или **To Figma** через [Send to Figma 1.3.1+](https://github.com/NasaatR/Send_to_Figma)).
-- **Строгий нейтральный монохром (`R=G=B`), WCAG 2.2 AA и диагностика:** ахроматические темы **Graphite** (`#111111`) и **Paper** (`#F5F5F5`) (плюс **Midnight**), заголовок Windows 11 в тон темы, 28 стеклянных иконок с поддержкой вставки PNG, зоны >= 24×24 и экспорт обезличенного отчёта **`Copy diagnostics`** / **`Export diagnostics…`** (`.txt`) в `Settings → App`.
+- **Строгий нейтральный монохром (`R=G=B`), WCAG 2.2 AA и диагностика:** ахроматические темы **Graphite** (`#111111`) и **Paper** (`#F5F5F5`) (плюс **Midnight**), заголовок Windows 11 в тон темы, 28 ролей стеклянных иконок (30 файлов с вариантами для Save и Downloads) с поддержкой вставки PNG, зоны >= 24×24 и экспорт обезличенного отчёта **`Copy diagnostics`** / **`Export diagnostics…`** (`.txt`) в `Settings → App`.
 
 ## Настройки, снимки конфигурации и горячие клавиши
 
@@ -26,7 +32,7 @@
 | Снимок настроек | Где | Копирование / экспорт | Вставка и установка по умолчанию |
 | --- | --- | --- | --- |
 | **Оформление (паки)** | `Settings → Appearance` | `Copy appearance` / `Export file…` (`ClipDrop.Appearance` + PNG иконки) | `Paste appearance`, `Import file…`, `Use as my default` или **`Paste & set default`** в один клик с `Undo appearance change` |
-| **Портативные настройки** | `Settings → Backups` | `Copy settings` (`ClipDrop.SettingsDefaults` — без локальных путей и координат экранов) | `Paste settings` / **`Paste & set default`** показывает diff **`текущее → входящее`**, предлагает **объединить или заменить пресеты**, сохраняет папки/мониторы и закрепляет стиль по умолчанию |
+| **Портативные настройки** | `Settings → Backups` | `Copy settings` (`ClipDrop.SettingsDefaults` — без локальных путей и координат экранов) | `Paste settings` / **`Paste & set default`** показывает diff **`текущее → входящее`**, предлагает **объединить или заменить пресеты** (лимит 20 с атомарным откатом), сохраняет папки/мониторы и закрепляет стиль по умолчанию |
 | **Полный бэкап** | `Settings → Backups` | `Copy full backup` / `Export settings…` / `Create backup` (`.clipdrop.zip`) | `Import settings…` (diff, выбор объединения стилей и `Undo import`), `Reset all settings…` или выборочное восстановление из `.clipdrop.zip` |
 | **Расширение Chrome** | Popup → `Preferences & snapshots` | `Copy settings` (`ClipDrop.ChromeCompanion` — без `profileId` и путей) | `Paste settings` / **`Paste & set default`** выводит diff изменений, сохраняет `defaultPrefs` и сбрасывает ошибки ввода |
 
@@ -57,11 +63,11 @@ dotnet run --project tests/ClipDrop.Windows.Tests -c Release -- artifacts/qa
 dotnet run --project src/ClipDrop.Windows
 ```
 
-Локальная portable-сборка: `python scripts/package-portable.py`. Полная CI-проверка (включая NSIS-установщик и Chrome for Testing) выполняется в [GitHub Actions](https://github.com/NasaatR/ClipDrop/actions).
+На заблокированной сессии Windows используй `--ui-audit-only` (`CopyFromScreen` требует активный рабочий стол). Локальная portable-сборка: `python -B scripts/package-portable.py`. Полная CI-проверка (включая NSIS-установщик и Chrome for Testing) выполняется в [GitHub Actions](https://github.com/NasaatR/ClipDrop/actions).
 
 ## Документация и лицензия
 
-- [Подробная история релизов](docs/HISTORY.ru.md) · [Changelog](CHANGELOG.md) · [План развития](docs/ROADMAP.md)
+- [Заметки о релизе (4.3 Preview)](docs/RELEASE.md) · [Подробная история релизов](docs/HISTORY.ru.md) · [Changelog](CHANGELOG.md) · [План развития](docs/ROADMAP.md)
 - [Настройка ShareX](docs/SHAREX.md) · [Бэкап и восстановление](docs/BACKUP_RESTORE.md) · [Политика версий](docs/VERSIONING.md)
 - Папка данных: `%LOCALAPPDATA%\NasaatR\ClipDrop` (схема 15, автоматические резервные копии при миграции)
 - Лицензия: **MIT** · Репозиторий: <https://github.com/NasaatR/ClipDrop>
