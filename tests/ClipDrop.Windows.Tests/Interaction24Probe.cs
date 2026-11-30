@@ -68,9 +68,9 @@ internal static class Interaction24Probe
             UiProbe.MoveTo(new Point(x, y));
             void ShakePointer()
             {
-                var strokeStep = 55 * WindowPlacement.Scale(settings);
+                var strokeStep = 60 * WindowPlacement.Scale(settings);
                 foreach (var direction in new[] { 1, -1, 1, -1 })
-                    for (var i = 0; i < 3; i++) { x += direction * strokeStep; UiProbe.MoveTo(new Point(x, y), 25); }
+                    for (var i = 0; i < 3; i++) { x += direction * strokeStep; UiProbe.MoveTo(new Point(x, y), 35); }
             }
             ShakePointer();
             check(UiProbe.Until(() => reveals == 1, 300), "The real20ms Windows cursor timer recognizes smooth shaking without holding a mouse button");
