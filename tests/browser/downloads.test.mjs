@@ -376,6 +376,19 @@ test("popup.mjs handles numeric commits, invalid/empty drafts, extended rail, db
     clipboardText = "";
     await renderedRows[0].dispatch("keydown", {key: "с", code: "KeyC", ctrlKey: true, altKey: false, metaKey: false});
     assert.equal(clipboardText, "D:\\Art\\alpha_sheet.webp");
+
+    // 10. Child action buttons inside recent rows receive Enter without row hijack; contentEditable suppresses /
+    clipboardText = "";
+    const rowShowBtn = renderedRows[0].children[2]?.children?.[0];
+    assert.ok(rowShowBtn && rowShowBtn.tagName === "BUTTON");
+    await renderedRows[0].dispatch("keydown", {key: "Enter", target: rowShowBtn});
+    assert.equal(clipboardText, "");
+
+    const editable = new FakeElement("div");
+    editable.isContentEditable = true;
+    fakeDoc.activeElement = editable;
+    await dispatchDocKey({key: "/", code: "Slash", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false});
+    assert.equal(fakeDoc.activeElement, editable);
   } finally {
     globalThis.document = prevGlobals.document;
     globalThis.chrome = prevGlobals.chrome;

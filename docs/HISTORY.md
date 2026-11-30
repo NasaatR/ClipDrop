@@ -2,6 +2,17 @@
 
 Detailed version-by-version notes moved from [README.md](../README.md). See also [CHANGELOG.md](../CHANGELOG.md).
 
+## New in 4.2 Preview
+
+Wave 4 completion polish hardens edge-case keyboard focus and snapshot safety:
+`SettingsTransferSection.CommitImportedPackage` and `AppearanceActions.Import`
+roll back cleanly if `Paste & set default` hits the 20-preset cap without an
+`IsDefault` slot, `Alt+1`–`Alt+4` switches Library tabs directly while
+`SearchBox` stays focused, `SettingsWindow` normalizes IME/system hotkeys and
+returns focus from `Find settings` results on `Escape`, `DownloadsWindow` menus
+advertise `Ctrl+A`, `Shift+Enter`, and `Ctrl+Shift+C`, and the Chrome popup
+avoids intercepting `Enter` on focused row action buttons.
+
 ## New in 4.1 Preview
 
 Wave 4 focuses on power-user workflows, cross-tool keyboard consistency, and

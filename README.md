@@ -6,7 +6,7 @@ A fast, local Windows floating shelf for files, images, text, links, and Chrome 
 
 ## Download & Quick Start
 
-- **Current release:** **4.1 Preview** · [Windows x64 installer](https://github.com/NasaatR/ClipDrop/releases/tag/v4.1) (self-contained .NET 10, per-user NSIS setup, unsigned preview) or portable ZIP.
+- **Current release:** **4.2 Preview** · [Windows x64 installer](https://github.com/NasaatR/ClipDrop/releases/tag/v4.2) (self-contained .NET 10, per-user NSIS setup, unsigned preview) or portable ZIP.
 - **Upgrading:** Quit ClipDrop from the tray and run the installer over your existing directory — clips, saved panels, settings, and custom icons stay intact.
 - **Core flow:** Click **Save** (or drop items) to collect onto the compact dock. Click a clip to paste into your previous window, or drag out to copy. Unprotected clips move to recoverable **Trash** (`Ctrl+Z` restores); toggle the corner **Keep pin** (`Ctrl+K`) to keep items permanently.
 

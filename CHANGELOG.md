@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.2 Preview
+
+- **Atomic Snapshot Rollback & Focus/Keyboard Edge Cases:** Added atomic `_settings` rollback when `Paste & set default` hits the 20-preset cap without an existing `IsDefault` slot in `SettingsTransferSection.CommitImportedPackage` and `AppearanceActions.Import` (with matching `"Paste & set default appearance"` prompt copy), allowed `Alt+1`–`Alt+4` tab switching directly from Library `SearchBox`, normalized IME/system keys and restored `Find settings` input focus when closing results with `Escape` in `SettingsWindow`, surfaced `Ctrl+A` / `Shift+Enter` / `Ctrl+Shift+C` gesture hints in `DownloadsWindow` menus, and prevented `popup.mjs` row `Enter` handling from hijacking focused child action buttons or `contentEditable`/`<select>` fields.
+
 ## 4.1 Preview
 
 - **Power-User Keyboard Workflows & Search Clarity:** Added `Ctrl+K` (toggle Keep after use), `Ctrl+P` (pin/unpin to active dock), `Ctrl+Shift+N` (save selection as panel), `Ctrl+Shift+F` + contextual **To Figma** action for selected images, `Alt+1`–`Alt+4` tab switching, inline `24×24` `×` **Clear search** button, and filtered `matched / total` count display in `MainWindow`; added `Shift+Enter` (Show in folder), `Ctrl+Shift+C` (copy paths), and `Ctrl+A` (select all) parity in `DownloadsWindow`; hardened `browser/chrome/popup.mjs` with layout-independent `KeyboardEvent.code` (`Slash` / `KeyF` / `KeyC`) for Russian/non-US keyboard layouts plus `Home` / `End` list navigation.

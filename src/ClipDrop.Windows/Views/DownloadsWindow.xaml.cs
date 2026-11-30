@@ -245,11 +245,11 @@ public partial class DownloadsWindow : Window
     private void Menu()
     {
         var menu = ContextMenu; menu.Items.Clear(); Appearance.Apply(_session.State.Settings, menu, true);
-        void Add(string name, Action action)
-        { var item = new MenuItem { Header = name, FontSize = 11.5, Padding = new Thickness(6, 3, 6, 3) }; item.Click += (_, _) => { menu.IsOpen = false; Dispatcher.BeginInvoke(action); }; menu.Items.Add(item); }
+        void Add(string name, Action action, string shortcut = "")
+        { var item = new MenuItem { Header = name, InputGestureText = shortcut, FontSize = 11.5, Padding = new Thickness(6, 3, 6, 3) }; item.Click += (_, _) => { menu.IsOpen = false; Dispatcher.BeginInvoke(action); }; menu.Items.Add(item); }
         Add(_feed.IsChrome ? "Connect Chrome" : "Open folder", () => OnSource(this, new()));
         Add("Refresh", _feed.RequestRefresh);
-        Add("Select all", SelectAllRows);
+        Add("Select all", SelectAllRows, "Ctrl+A");
         Add("Settings", () => { Dismiss(); _settings(); }); Add("Close downloads stack", _close);
     }
     private void OnRowMenu(object sender, MouseButtonEventArgs e)
@@ -273,10 +273,10 @@ public partial class DownloadsWindow : Window
         Add(clips.Length > 1 ? $"Copy {clips.Length}" : "Copy", "Copy", () => Copy(clips), "Ctrl+C");
         if (clips.Any(ShelfSession.CanSendToFigma)) Add("Send to Figma", "SendToFigma", () => { Dismiss(); _session.SendToFigma(clips); });
         Add("Save to Library", "Save", () => Save(clips));
-        if (clips.Length == 1) Add("Show in Explorer", "Folder", () => RevealFolder(clips[0].FilePath!));
+        if (clips.Length == 1) Add("Show in Explorer", "Folder", () => RevealFolder(clips[0].FilePath!), "Shift+Enter");
         menu.Items.Add(new Separator());
         Add(clips.Length > 1 ? "Copy file names" : "Copy file name", "CopyName", () => CopyFileNames(clips));
-        Add(clips.Length > 1 ? "Copy paths" : "Copy path", "CopyPath", () => { if (_session.Copy(clips, true)) Dismiss(); });
+        Add(clips.Length > 1 ? "Copy paths" : "Copy path", "CopyPath", () => { if (_session.Copy(clips, true)) Dismiss(); }, "Ctrl+Shift+C");
         menu.Closed += (_, _) => { if (ReferenceEquals(Files.ContextMenu, menu)) Files.ContextMenu = null; };
         Files.ContextMenu = menu; PopupDismiss.Attach(menu, this); ClipMenu.Show(menu, anchor, keyboard);
     }
@@ -326,7 +326,7 @@ public partial class DownloadsWindow : Window
     }
     private void OnKey(object sender, KeyEventArgs e)
     {
-        var key = e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
         if (key == Key.Escape) { Dismiss(); e.Handled = true; }
         else if ((key == Key.Apps || key == Key.F10 && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) && Files.SelectedItem is Row row)
         {

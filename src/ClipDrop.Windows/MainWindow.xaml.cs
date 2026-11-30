@@ -557,27 +557,27 @@ public partial class MainWindow : Window
         return true;
     }
     internal bool CopySelectedText() => Session.Copy(Selected(), true);
+    internal bool TrySwitchFilterKey(Key key, ModifierKeys modifiers)
+    {
+        if (modifiers != ModifierKeys.Alt) return false;
+        var inSearch = _editing is null && ReferenceEquals(Keyboard.FocusedElement, SearchBox);
+        if (Keyboard.FocusedElement is TextBox && !(inSearch && key is >= Key.D1 and <= Key.D4)) return false;
+        var tab = key switch
+        {
+            Key.D1 or Key.NumPad1 => "All",
+            Key.D2 or Key.NumPad2 => "Pinned",
+            Key.D3 or Key.NumPad3 => "History",
+            Key.D4 or Key.NumPad4 => "Trash",
+            _ => null
+        };
+        return tab is not null && SwitchFilter(tab);
+    }
     private void OnKey(object sender, KeyEventArgs e)
     {
         var key = e.Key == Key.System ? e.SystemKey : e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
         if (_editing is not null && key is Key.Enter or Key.Escape)
         { if (key == Key.Enter) OnSaveEdit(this, e); else OnCancelEdit(this, e); e.Handled = true; return; }
-        if (Keyboard.Modifiers == ModifierKeys.Alt && Keyboard.FocusedElement is not TextBox)
-        {
-            var tab = key switch
-            {
-                Key.D1 or Key.NumPad1 => "All",
-                Key.D2 or Key.NumPad2 => "Pinned",
-                Key.D3 or Key.NumPad3 => "History",
-                Key.D4 or Key.NumPad4 => "Trash",
-                _ => null
-            };
-            if (tab is not null && SwitchFilter(tab))
-            {
-                e.Handled = true;
-                return;
-            }
-        }
+        if (TrySwitchFilterKey(key, Keyboard.Modifiers)) { e.Handled = true; return; }
         if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && Keyboard.FocusedElement is not TextBox)
         {
             if (key == Key.C) { CopySelectedText(); e.Handled = true; return; }

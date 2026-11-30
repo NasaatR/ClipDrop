@@ -90,6 +90,17 @@ internal static class Wave4Probe
             check(library.SwitchFilter("Pinned") && itemList.Items.Count == 2 && library.SwitchFilter("All") && itemList.Items.Count == 3,
                 "Library filter switching moves cleanly between Pinned and All tabs");
 
+            searchBox.Focus();
+            searchBox.Text = "Beta";
+            UiProbe.Pump(180);
+            check(library.TrySwitchFilterKey(System.Windows.Input.Key.D2, System.Windows.Input.ModifierKeys.Alt) &&
+                  itemList.Items.Count == 1 && searchBox.Text == "Beta",
+                "Alt+2 switches Library filter tab while SearchBox stays focused and keeps active query");
+            check(library.TrySwitchFilterKey(System.Windows.Input.Key.D1, System.Windows.Input.ModifierKeys.Alt),
+                "Alt+1 returns Library filter tab to All from SearchBox");
+            clearBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            UiProbe.Pump();
+
             // 2. ColorFieldControl clears stale inline HEX status error on Reset/Sync
             settings.Show();
             settings.ShowSection("Appearance");
@@ -142,6 +153,42 @@ internal static class Wave4Probe
 
             check(transfer.UndoLastImport() && state.Settings.Theme == "Dark" && state.Settings.SavedStyles.Count == 1 && !transfer.UndoButton.IsVisible,
                 "UndoLastImport restores pre-import theme and exact SavedStyles list");
+
+            // 3b. 20 non-default presets + Paste & set default rolls back atomically without partial mutation
+            for (var idx = 2; idx <= 20; idx++)
+                state.Settings.SavedStyles.Add(new SavedStyle { Name = $"Local Preset {idx}", Style = new AppearanceStyle { Theme = "Dark" } });
+            var beforeOverflowTheme = state.Settings.Theme;
+            var beforeOverflowSpacing = state.Settings.DockSpacing;
+            check(!transfer.CommitImportedPackage(package, mergeSavedStyles: true, promoteDefault: true) &&
+                  !transfer.UndoButton.IsVisible &&
+                  transfer.StatusText.Contains("Remove an unused preset", StringComparison.OrdinalIgnoreCase) &&
+                  state.Settings.Theme == beforeOverflowTheme &&
+                  state.Settings.DockSpacing == beforeOverflowSpacing &&
+                  state.Settings.SavedStyles.Count == 20 &&
+                  !state.Settings.SavedStyles.Any(s => s.Name == "Incoming Style" || s.IsDefault),
+                "CommitImportedPackage rolls back settings atomically when 20 non-default presets block Paste & set default");
+            state.Settings.SavedStyles.RemoveRange(1, 19);
+
+            // 3c. Settings Find popup Escape from results list returns focus to Find input
+            var (findBox, findPopup, findResults) = settings.FindSearchControls;
+            settings.Activate();
+            UiProbe.Pump();
+            findBox.Focus();
+            findBox.Text = "theme";
+            UiProbe.Pump();
+            check(findPopup.IsOpen && findResults.Items.Count > 0,
+                "Settings Find popup opens with matching results when typing in Find box");
+            findResults.Focus();
+            UiProbe.Pump();
+            var source = PresentationSource.FromVisual(findResults) ?? PresentationSource.FromVisual(settings);
+            findResults.RaiseEvent(new System.Windows.Input.KeyEventArgs(
+                System.Windows.Input.Keyboard.PrimaryDevice, source!, 0, System.Windows.Input.Key.Escape)
+                { RoutedEvent = UIElement.PreviewKeyDownEvent });
+            UiProbe.Pump();
+            check(!findPopup.IsOpen && findBox.IsKeyboardFocusWithin,
+                "Escape from Settings search results closes popup and restores focus to Find settings input");
+            findBox.Clear();
+            UiProbe.Pump();
 
             // 4. Diagnostics sanitization + runtime context + Export diagnostics
             settings.ShowSection("App");

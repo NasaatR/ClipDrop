@@ -2,6 +2,18 @@
 
 Подробные заметки по версиям перенесены из [README.ru.md](../README.ru.md). См. также [CHANGELOG.md](../CHANGELOG.md).
 
+## Новое в 4.2 Preview
+
+Завершающая полировка Wave 4 усиливает защиту настроек и фокуса с клавиатуры:
+`SettingsTransferSection.CommitImportedPackage` и `AppearanceActions.Import`
+атомарно откатывают изменения при переполнении 20 пресетов без `IsDefault` во
+время **`Paste & set default`**, `Alt+1`–`Alt+4` переключает вкладки Library
+прямо из строки поиска `SearchBox`, `SettingsWindow` нормализует системные/IME
+клавиши и возвращает фокус в строку `Find settings` при `Escape` из списка
+результатов, меню `DownloadsWindow` показывают подсказки `Ctrl+A`, `Shift+Enter`
+и `Ctrl+Shift+C`, а расширение Chrome не перехватывает `Enter` у кнопок
+действий внутри строки.
+
 ## Новое в 4.1 Preview
 
 Wave 4 усиливает клавиатурные сценарии, кросс-инструментальную согласованность и

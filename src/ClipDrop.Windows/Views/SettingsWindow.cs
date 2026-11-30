@@ -102,14 +102,17 @@ public sealed partial class SettingsWindow : Window
         };
         PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == System.Windows.Input.Key.S && System.Windows.Input.Keyboard.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Control))
+            var key = e.Key == System.Windows.Input.Key.System ? e.SystemKey
+                : e.Key == System.Windows.Input.Key.ImeProcessed ? e.ImeProcessedKey
+                : e.Key;
+            if (key == System.Windows.Input.Key.S && System.Windows.Input.Keyboard.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Control))
             {
                 SaveFromShortcut();
                 e.Handled = true;
             }
-            else if (e.Key == System.Windows.Input.Key.Escape && _findPopup.IsOpen)
+            else if (key == System.Windows.Input.Key.Escape && _findPopup.IsOpen)
             {
-                _findPopup.IsOpen = false;
+                DismissFindPopup(returnFocus: _results.IsKeyboardFocusWithin);
                 e.Handled = true;
             }
         };

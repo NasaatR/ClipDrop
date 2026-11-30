@@ -198,6 +198,8 @@ function renderRecent(state) {
           await copyFilePath(item, copy);
         }
       } else if (e.key === "Enter") {
+        const isRowButton = e.target !== li && ((typeof HTMLButtonElement === "function" && e.target instanceof HTMLButtonElement) || String(e.target?.tagName || "").toUpperCase() === "BUTTON");
+        if (isRowButton) return;
         e.preventDefault();
         if (e.shiftKey && Number.isInteger(item.id) && typeof chrome?.downloads?.show === "function") {
           chrome.downloads.show(item.id);
@@ -537,7 +539,8 @@ restoreDefault.addEventListener("click", async () => {
 });
 
 document.addEventListener("keydown", e => {
-  const inField = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+  const isSelect = typeof HTMLSelectElement === "function" && e.target instanceof HTMLSelectElement;
+  const inField = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || isSelect || Boolean(e.target?.isContentEditable);
   const isSlash = !inField && !e.ctrlKey && !e.altKey && !e.metaKey && ((e.code === "Slash" && !e.shiftKey) || e.key === "/");
   const isFind = (e.ctrlKey || e.metaKey) && !e.altKey && (e.code === "KeyF" || e.key.toLowerCase() === "f");
   if (isSlash || isFind) {

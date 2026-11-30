@@ -215,10 +215,23 @@ public sealed class SettingsTransferSection : StackPanel
     internal bool CommitImportedPackage(SettingsPackage package, bool mergeSavedStyles, bool promoteDefault)
     {
         _prepare?.Invoke();
-        _before = SettingsBundle.Clone(_settings);
-        IconAssets.Refresh();
-        SettingsBundle.ApplyPackage(package, _settings, mergeSavedStyles: mergeSavedStyles, reserveDefaultSlot: promoteDefault);
-        if (promoteDefault) AppearanceBundle.SaveDefault(_settings);
+        var previous = SettingsBundle.Clone(_settings);
+        _before = previous;
+        try
+        {
+            IconAssets.Refresh();
+            SettingsBundle.ApplyPackage(package, _settings, mergeSavedStyles: mergeSavedStyles, reserveDefaultSlot: promoteDefault);
+            if (promoteDefault) AppearanceBundle.SaveDefault(_settings);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            SettingsBundle.Apply(previous, _settings);
+            _before = null;
+            _afterImport = null;
+            _undo.Visibility = Visibility.Collapsed;
+            _status.Text = "Settings import failed · " + ex.Message;
+            return false;
+        }
         _changed();
         _afterImport = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(_settings);
         _undo.Visibility = Visibility.Visible;

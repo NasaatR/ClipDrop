@@ -166,8 +166,10 @@ public sealed class AppearanceActions : StackPanel
             var json = path is null ? Clipboard.GetText() : null;
             if (string.IsNullOrWhiteSpace(json) && path is null)
             {
-                json = ThemedDialog.PromptText(Window.GetWindow(this), "Paste ClipDrop appearance",
-                    "Clipboard had no appearance JSON. Paste a ClipDrop.Appearance snapshot below.", "Apply appearance");
+                json = ThemedDialog.PromptText(Window.GetWindow(this),
+                    promoteDefault ? "Paste & set default appearance" : "Paste ClipDrop appearance",
+                    "Clipboard had no appearance JSON. Paste a ClipDrop.Appearance snapshot below.",
+                    promoteDefault ? "Apply & set default" : "Apply appearance");
                 if (string.IsNullOrWhiteSpace(json)) { _status.Text = "Import cancelled"; return; }
             }
             var package = await Task.Run(() =>
@@ -185,15 +187,24 @@ public sealed class AppearanceActions : StackPanel
             _prepare?.Invoke();
             if (!SameAs(before)) { _status.Text = "Appearance changed while importing · paste again to apply"; return; }
             IconAssets.Refresh();
-            package.Style.CopyTo(_settings); package.Layout.Apply(_settings);
-            if (promoteDefault)
+            try
             {
-                AppearanceBundle.SaveDefault(_settings);
-                Commit(before, "Appearance applied and saved as your personal default");
+                package.Style.CopyTo(_settings); package.Layout.Apply(_settings);
+                if (promoteDefault)
+                {
+                    AppearanceBundle.SaveDefault(_settings);
+                    Commit(before, "Appearance applied and saved as your personal default");
+                }
+                else
+                {
+                    Commit(before, "Appearance and icons applied");
+                }
             }
-            else
+            catch
             {
-                Commit(before, "Appearance and icons applied");
+                before.Style.CopyTo(_settings);
+                before.Layout.Apply(_settings);
+                throw;
             }
         }
         catch (ExternalException) { _status.Text = "Clipboard busy · click Paste again"; }

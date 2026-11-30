@@ -38,8 +38,22 @@ public sealed partial class SettingsWindow
     private TextBlock? _findPrompt;
     private readonly ListBox _results = new() { MaxHeight = 320, BorderThickness = new Thickness(0) };
     private Popup _findPopup = null!;
+    internal (TextBox Box, Popup Popup, ListBox Results) FindSearchControls => (_find, _findPopup, _results);
     private string _buildingSection = "Appearance", _searchGroup = "";
     private bool _choosingDestination;
+    private bool _suppressFindOpenOnFocus;
+    private void DismissFindPopup(bool returnFocus)
+    {
+        _findPopup.IsOpen = false;
+        if (!returnFocus) return;
+        _suppressFindOpenOnFocus = true;
+        try
+        {
+            _find.Focus();
+            _find.CaretIndex = _find.Text.Length;
+        }
+        finally { _suppressFindOpenOnFocus = false; }
+    }
     private void RefreshModifiedBadge()
     {
         if (_findPrompt is null) return;
@@ -129,7 +143,15 @@ public sealed partial class SettingsWindow
             _findPopup.IsOpen = _find.IsKeyboardFocusWithin && words.Length > 0;
             AutomationProperties.SetHelpText(_find, words.Length > 0 && matches.Length == 0 ? "No matching setting" : "Type a name, then press Enter to jump");
         };
-        _find.GotKeyboardFocus += (_, _) => { if (_find.Text.Trim().Length > 0) _findPopup.IsOpen = true; };
+        _find.GotKeyboardFocus += (_, _) =>
+        {
+            if (_suppressFindOpenOnFocus)
+            {
+                _suppressFindOpenOnFocus = false;
+                return;
+            }
+            if (_find.Text.Trim().Length > 0) _findPopup.IsOpen = true;
+        };
         _find.PreviewKeyDown += (_, e) => {
             if (e.Key == Key.Down && _results.Items.Count > 0) { _findPopup.IsOpen = true; _results.Focus(); e.Handled = true; }
             else if (e.Key == Key.Enter) { JumpToResult(); e.Handled = true; }
@@ -138,10 +160,14 @@ public sealed partial class SettingsWindow
         _results.PreviewKeyDown += (_, e) => {
             if (e.Key == Key.Enter) { JumpToResult(); e.Handled = true; }
             else if (e.Key == Key.Up && _results.SelectedIndex <= 0) { _find.Focus(); _find.CaretIndex = _find.Text.Length; e.Handled = true; }
-            else if (e.Key == Key.Escape) { _find.Clear(); _findPopup.IsOpen = false; _find.Focus(); e.Handled = true; }
+            else if (e.Key == Key.Escape) { DismissFindPopup(returnFocus: true); e.Handled = true; }
         };
         _results.PreviewMouseLeftButtonUp += (_, e) => { if (ItemsControl.ContainerFromElement(_results, e.OriginalSource as DependencyObject) is ListBoxItem item) { _results.SelectedItem = item.DataContext; JumpToResult(); e.Handled = true; } };
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.F && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) { _find.Focus(); _find.SelectAll(); e.Handled = true; } };
+        PreviewKeyDown += (_, e) =>
+        {
+            var key = e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
+            if (key == Key.F && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) { _find.Focus(); _find.SelectAll(); e.Handled = true; }
+        };
         void FitNavigation()
         {
             _wideNavigation = ActualWidth >= 740;
