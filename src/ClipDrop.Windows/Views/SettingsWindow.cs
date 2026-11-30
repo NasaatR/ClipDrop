@@ -537,6 +537,12 @@ public sealed partial class SettingsWindow : Window
             if (ReferenceEquals(e.OriginalSource, scroll)) TrackVisibleGroup();
         };
         scroll.SizeChanged += (_, _) => FitFields();
+        Closed += (_, _) =>
+        {
+            _findPopup.IsOpen = false;
+            foreach (var number in _numbers) number.DisposeTimers();
+            foreach (var color in _colors) color.DisposeBindings();
+        };
         SizeChanged += (_, _) => { DownloadPreview.Fit(ActualHeight); }; Loaded += (_, _) => {
             var area = WindowPlacement.WorkArea(this);
             Width = Math.Max(MinWidth, Math.Min(Width, area.Width)); Height = Math.Max(MinHeight, Math.Min(Height, area.Height));

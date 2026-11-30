@@ -273,7 +273,7 @@ textarea:focus-visible {
 .filter-row input[type="search"] {
   flex: 1;
   min-width: 0;
-  height: 26px;
+  height: 28px;
   padding: 2px 8px;
   border-radius: 6px;
   border: 1px solid var(--border);
@@ -334,6 +334,9 @@ textarea:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  padding-left: 6px;
+  background: var(--canvas);
+  border-radius: 4px;
   opacity: 0;
   pointer-events: none;
   transition: opacity 120ms ease;
@@ -358,6 +361,16 @@ textarea:focus-visible {
 .recent-item:focus-visible .recent-actions {
   opacity: 1;
   pointer-events: auto;
+}
+
+.recent-item:focus-visible .recent-actions {
+  background: var(--hover);
+}
+
+.recent-item:hover .recent-name,
+.recent-item:focus-within .recent-name,
+.recent-item:focus-visible .recent-name {
+  padding-right: 44px;
 }
 
 .recent-item:hover .recent-time,
@@ -591,5 +604,56 @@ footer {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     transition: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .switch-track,
+  .badge,
+  .panel,
+  .status-card,
+  .recent-section,
+  .recent-item,
+  .segmented,
+  .num-wrap,
+  button {
+    border: 1px solid CanvasText;
+  }
+
+  .switch-knob,
+  .badge-dot {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  .switch-row input:checked + .switch-track {
+    background: Highlight;
+    border-color: Highlight;
+  }
+
+  .switch-row input:checked + .switch-track .switch-knob {
+    background: HighlightText;
+  }
+
+  .seg-btn[aria-checked="true"],
+  .primary-btn {
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+    forced-color-adjust: none;
+  }
+
+  .num-wrap[data-invalid="true"] {
+    border: 2px solid CanvasText;
+  }
+
+  button:focus-visible,
+  summary:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  .recent-item:focus-visible,
+  .switch-row input:focus-visible + .switch-track {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
   }
 }

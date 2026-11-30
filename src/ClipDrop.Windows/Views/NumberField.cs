@@ -140,6 +140,12 @@ public sealed class NumberField : Grid
         if (Input.IsKeyboardFocusWithin && HasDraft && TryDraft(out _)) Commit();
         Flush();
     }
+    internal void DisposeTimers()
+    {
+        _preview.Stop();
+        _pending = null;
+        Rail.CancelScrub();
+    }
     public void ResetToDefault()
     {
         var revision = ++_resetRevision;

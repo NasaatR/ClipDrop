@@ -33,7 +33,7 @@ public sealed partial class SettingsWindow
     private int _navigationRevision;
     private readonly ComboBox _destination = new() { MinWidth = 108, MinHeight = 32 };
     private readonly TextBox _find = new() { MinHeight = 32, Padding = new Thickness(9, 5, 9, 5), MaxLength = 80 };
-    private readonly Button _modifiedChip = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), Padding = new Thickness(6, 2, 6, 2), MinHeight = 22, MinWidth = 0, FontSize = 10.5, Visibility = Visibility.Collapsed, ToolTip = "Show customized settings" };
+    private readonly Button _modifiedChip = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), Padding = new Thickness(6, 2, 6, 2), MinHeight = 24, MinWidth = 0, FontSize = 10.5, Visibility = Visibility.Collapsed, ToolTip = "Show customized settings" };
     private readonly Button _clearFind = new() { Content = "×", Width = 24, Height = 24, MinHeight = 0, MinWidth = 0, Padding = new Thickness(0), Margin = new Thickness(0, 0, 4, 0), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Visibility = Visibility.Collapsed, ToolTip = "Clear search · Escape" };
     private TextBlock? _findPrompt;
     private readonly ListBox _results = new() { MaxHeight = 320, BorderThickness = new Thickness(0) };

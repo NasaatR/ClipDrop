@@ -47,6 +47,7 @@ internal static class Program
                 {
                     UiAuditProbe.Run(root, output, Check, (element, path) => RenderElement(element, path));
                     Wave2Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
+                    Wave3Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
                 }
                 finally { app.Shutdown(); }
                 Console.WriteLine($"{_passed} focused UI audit checks passed."); return 0;
@@ -106,6 +107,7 @@ internal static class Program
             Settings23Probe.Run(root, output, Check);
             UiAuditProbe.Run(root, output, Check, (element, path) => RenderElement(element, path));
             Wave2Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
+            Wave3Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
             Interaction24Probe.Run(root, output, Check);
             StabilityProbe.Run(root, output, Check, (element, path) => RenderElement(element, path));
             var assets = new AssetStore(Path.Combine(root, "assets"));
@@ -237,6 +239,11 @@ internal static class Program
     }
     private static void RenderElement(FrameworkElement content, string path, Brush? background = null)
     {
+        if (background is null && content.Parent is Window host)
+        {
+            host.UpdateLayout();
+            background = host.Background;
+        }
         content.UpdateLayout();
         var bitmap = new RenderTargetBitmap((int)Math.Ceiling(content.ActualWidth), (int)Math.Ceiling(content.ActualHeight), 96, 96, PixelFormats.Pbgra32);
         var surface = new DrawingVisual();

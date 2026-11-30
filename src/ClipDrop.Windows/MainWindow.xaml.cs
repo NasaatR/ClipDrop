@@ -31,6 +31,7 @@ public partial class MainWindow : Window
     private DockWindow? _dock;
     public DockCoordinator? Docks { get; set; }
     private bool _placing;
+    private bool _geometryHooked;
     private string _filter = "All";
     private string? PanelContext => _dock?.PanelId is string id && Session.State.Panels.Any(p => p.Id == id && p.ClosedUtc is null) ? id : null;
     private bool _updatingGroups;
@@ -51,14 +52,16 @@ public partial class MainWindow : Window
         }
         _ = new WindowDrag(this, () => { Session.State.Settings.LibraryFollowsDock = false; UpdateAttachment(); }, QueueGeometrySave);
         ItemList.ItemsSource = _rows;
-        _searchDelay.Tick += (_, _) => { _searchDelay.Stop(); Refresh(); };
+        _searchDelay.Tick += (_, _) => { _searchDelay.Stop(); Refresh(false); };
         IsVisibleChanged += (_, _) => { if (!IsVisible) _searchDelay.Stop(); };
-        Session.Changed += Refresh;
+        Session.Changed += OnSessionChanged;
         Session.StatusChanged += SetStatus;
         Session.PanelsRequested += OpenPanels;
         Loaded += (_, _) => {
             WindowPlacement.Restore(this, Session.State.Settings.Left, Session.State.Settings.Top,
                 Session.State.Settings.Width, Session.State.Settings.Height);
+            if (_geometryHooked) return;
+            _geometryHooked = true;
             LocationChanged += (_, _) => QueueGeometrySave();
             SizeChanged += (_, _) => { PositionNearDock(); QueueGeometrySave(); };
         };
@@ -68,8 +71,9 @@ public partial class MainWindow : Window
             if (point.X < 0 || point.Y < 0 || point.X > ActualWidth || point.Y > ActualHeight)
                 DropCue.Visibility = Visibility.Collapsed;
         };
-        ApplyAppearance(); Refresh();
+        ApplyAppearance(); Refresh(false);
     }
+    private void OnSessionChanged() => Refresh(true);
     public void AttachDock(DockWindow dock)
     {
         if (ReferenceEquals(_dock, dock)) return;
@@ -157,10 +161,10 @@ public partial class MainWindow : Window
             ItemList.ItemContainerStyle = style;
         }
     }
-    private void Refresh()
+    private void Refresh(bool applyAppearance = true)
     {
         if (ItemList is null || IsLoaded && !IsVisible) return;
-        ApplyAppearance();
+        if (applyAppearance) ApplyAppearance();
         var selected = Selected().Select(i => i.Id).ToHashSet();
         var query = SearchBox.Text.Trim();
         _updatingGroups = true;
@@ -172,17 +176,19 @@ public partial class MainWindow : Window
         group = GroupFilter.SelectedItem as string ?? "All groups";
         var inPanel = Session.Pins(PanelContext).Select(i => i.Id).ToHashSet();
         PinnedFilter.ToolTip = "Clips in " + Session.PanelName(PanelContext);
-        var history = ClipHistory.Entries(Session.State).ToArray();
-        var source = _filter == "History" ? history.AsEnumerable() : _filter == "Trash" ? Session.State.Trash.OrderByDescending(t => t.DeletedUtc).Select(t => t.Item) : Session.State.Items.Where(i => !i.HistoryOnly);
+        var isHistory = _filter == "History";
+        var history = isHistory ? ClipHistory.Entries(Session.State).ToArray() : Array.Empty<ShelfItem>();
+        var historyCount = isHistory ? history.Length : Session.State.Items.Count(i => i.InHistory) + Session.State.Trash.Count(t => t.Item.InHistory);
+        var source = isHistory ? history.AsEnumerable() : _filter == "Trash" ? Session.State.Trash.OrderByDescending(t => t.DeletedUtc).Select(t => t.Item) : Session.State.Items.Where(i => !i.HistoryOnly);
         var available = Session.State.Items.Concat(Session.State.Trash.Select(t => t.Item)).Select(i => i.Id).ToHashSet();
         foreach (var id in _rowCache.Keys.Where(id => !available.Contains(id)).ToArray()) _rowCache.Remove(id);
         var next = new System.Collections.Generic.List<ItemRow>();
-        foreach (var item in source.Where(i => (_filter != "History" || HistorySource.SelectedIndex != 1 || i.CaptureOrigin == "ShareX") && (_filter != "Pinned" || inPanel.Contains(i.Id)) && (group == "All groups" || i.Group == group)).OrderByDescending(i => _filter != "History" && inPanel.Contains(i.Id)).ThenByDescending(i => _filter == "History" ? i.LastSavedUtc ?? i.CreatedUtc : i.CreatedUtc))
+        foreach (var item in source.Where(i => (!isHistory || HistorySource.SelectedIndex != 1 || i.CaptureOrigin == "ShareX") && (_filter != "Pinned" || inPanel.Contains(i.Id)) && (group == "All groups" || i.Group == group)).OrderByDescending(i => !isHistory && inPanel.Contains(i.Id)).ThenByDescending(i => isHistory ? i.LastSavedUtc ?? i.CreatedUtc : i.CreatedUtc))
             if (query.Length == 0 || item.Title.Contains(query, StringComparison.OrdinalIgnoreCase) || item.Content.Contains(query, StringComparison.OrdinalIgnoreCase) || item.Group.Contains(query, StringComparison.OrdinalIgnoreCase))
             {
                 if (!_rowCache.TryGetValue(item.Id, out var row) || !ReferenceEquals(row.Item, item)) _rowCache[item.Id] = row = new ItemRow(item);
                 else row.Refresh();
-                row.SetHistoryMode(_filter == "History"); next.Add(row);
+                row.SetHistoryMode(isHistory); next.Add(row);
             }
         _refreshing = true;
         try
@@ -192,16 +198,21 @@ public partial class MainWindow : Window
         }
         finally { _refreshing = false; }
         EmptyState.Visibility = _rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        EmptyTitle.Text = _filter == "History" ? (query.Length > 0 ? "No matching history" : "History is empty") : _filter == "Trash" ? "Trash is empty" : query.Length > 0 ? "No matching items" : "Your library is ready";
-        HistoryTools.Visibility = _filter == "History" ? Visibility.Visible : Visibility.Collapsed;
-        HistoryCapture.IsChecked = Session.State.Settings.AutoSaveClipboard; ClearHistoryButton.IsEnabled = history.Any(InHistorySource);
-        HistoryFilter.ToolTip = history.Length + " saved clips · used clips stay here";
-        AddHistoryButton.Visibility = _filter == "History" ? Visibility.Visible : Visibility.Collapsed;
+        EmptyTitle.Text = isHistory ? (query.Length > 0 ? "No matching history" : "History is empty") : _filter == "Trash" ? "Trash is empty" : query.Length > 0 ? "No matching items" : "Your library is ready";
+        HistoryTools.Visibility = isHistory ? Visibility.Visible : Visibility.Collapsed;
+        HistoryCapture.IsChecked = Session.State.Settings.AutoSaveClipboard; ClearHistoryButton.IsEnabled = isHistory && history.Any(InHistorySource);
+        HistoryFilter.ToolTip = historyCount + " saved clips · used clips stay here";
+        AddHistoryButton.Visibility = isHistory ? Visibility.Visible : Visibility.Collapsed;
         TrashFilter.Content = "Trash " + Session.State.Trash.Count;
-        foreach (var button in new[] { AllFilter, PinnedFilter, HistoryFilter, TrashFilter }) button.SetResourceReference(BackgroundProperty, (string)button.Tag == _filter ? "Selected" : "Raised");
+        foreach (var button in new[] { AllFilter, PinnedFilter, HistoryFilter, TrashFilter })
+        {
+            var active = (string)button.Tag == _filter;
+            button.SetResourceReference(BackgroundProperty, active ? "Selected" : "Raised");
+            System.Windows.Automation.AutomationProperties.SetItemStatus(button, active ? "Selected filter" : "");
+        }
         RestoreButton.Visibility = _filter == "Trash" ? Visibility.Visible : Visibility.Collapsed;
         if (_editing is not null && !Session.State.Items.Any(i => ReferenceEquals(i, _editing))) { EditPanel.Visibility = Visibility.Collapsed; _editing = null; }
-        CountLabel.Text = (_filter == "History" ? _rows.Count : Session.State.Items.Count(i => !i.HistoryOnly)).ToString(); UpdateSelection();
+        CountLabel.Text = (isHistory ? _rows.Count : Session.State.Items.Count(i => !i.HistoryOnly)).ToString(); UpdateSelection();
     }
     private System.Collections.Generic.List<ShelfItem> Selected() => ItemList?.SelectedItems.Cast<ItemRow>().Select(r => r.Item).ToList() ?? new();
     private void UpdateSelection()
@@ -399,7 +410,7 @@ public partial class MainWindow : Window
         Session.SetStatus(Session.State.Settings.AutoSaveClipboard ? "Auto-save on · new copies stay in History" : "Auto-save paused · saved clips stay in History");
     }
     private bool InHistorySource(ShelfItem item) => HistorySource.SelectedIndex != 1 || item.CaptureOrigin == "ShareX";
-    private void OnHistorySource(object sender, SelectionChangedEventArgs e) { if (ItemList is not null) Refresh(); }
+    private void OnHistorySource(object sender, SelectionChangedEventArgs e) { if (ItemList is not null) Refresh(false); }
     private void OnClearHistory(object sender, RoutedEventArgs e)
     {
         var count = ClipHistory.Entries(Session.State).Count(InHistorySource); if (count == 0) return;
@@ -417,9 +428,9 @@ public partial class MainWindow : Window
     private void OnFilter(object sender, RoutedEventArgs e)
     {
         _filter = sender is Button { Tag: string filter } ? filter : "All";
-        EditPanel.Visibility = Visibility.Collapsed; _editing = null; Refresh();
+        EditPanel.Visibility = Visibility.Collapsed; _editing = null; Refresh(false);
     }
-    private void OnGroupFilter(object sender, SelectionChangedEventArgs e) { if (!_updatingGroups && IsLoaded) Refresh(); }
+    private void OnGroupFilter(object sender, SelectionChangedEventArgs e) { if (!_updatingGroups && IsLoaded) Refresh(false); }
     private void OnRestore(object sender, RoutedEventArgs e) => Session.RestoreTrash(Selected());
     private void OnEdit(object sender, RoutedEventArgs e)
     {

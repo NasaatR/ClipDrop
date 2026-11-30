@@ -73,6 +73,7 @@ public partial class ColorPickerView : UserControl
         var spectrum = new LinearGradientBrush { StartPoint = new Point(0, .5), EndPoint = new Point(1, .5) };
         foreach (var hue in new[] { 0d, 60, 120, 180, 240, 300, 360 }) spectrum.GradientStops.Add(new GradientStop(ColorFrom(ColorValues.FromHsv(new(hue, 1, 1))), hue / 360));
         spectrum.Freeze(); _hue.Rail.Background = spectrum;
+        System.Windows.Automation.AutomationProperties.SetName(FormatToggle, "Color format: HEX");
         SetColor(color);
     }
     private static Color ColorFrom(RgbColor rgb) => Color.FromRgb(rgb.R, rgb.G, rgb.B);
@@ -155,7 +156,9 @@ public partial class ColorPickerView : UserControl
     private void OnFormatToggle(object sender, RoutedEventArgs e)
     {
         _format = (DisplayFormat)(((int)_format + 1) % 3);
-        FormatToggle.Content = _format switch { DisplayFormat.Rgb => "RGB", DisplayFormat.Hsl => "HSL", _ => "HEX" };
+        var label = _format switch { DisplayFormat.Rgb => "RGB", DisplayFormat.Hsl => "HSL", _ => "HEX" };
+        FormatToggle.Content = label;
+        System.Windows.Automation.AutomationProperties.SetName(FormatToggle, "Color format: " + label);
         HexInput.Text = FormattedColor();
         HexInput.SetResourceReference(BorderBrushProperty, "Stroke");
         Status.Text = "";

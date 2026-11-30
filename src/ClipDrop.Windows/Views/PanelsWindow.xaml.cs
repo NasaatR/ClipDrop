@@ -66,6 +66,8 @@ public partial class PanelsWindow : Window
         PanelCount.Text = rows.Length.ToString(); EmptyHint.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         OpenFilter.SetResourceReference(BackgroundProperty, _closed ? "Raised" : "Selected");
         ClosedFilter.SetResourceReference(BackgroundProperty, _closed ? "Selected" : "Raised");
+        System.Windows.Automation.AutomationProperties.SetItemStatus(OpenFilter, _closed ? "" : "Selected filter");
+        System.Windows.Automation.AutomationProperties.SetItemStatus(ClosedFilter, _closed ? "Selected filter" : "");
         OpenButton.Content = _closed ? "Restore & open" : "Use in dock";
         ClosePanelButton.Visibility = MergeButton.Visibility = _closed ? Visibility.Collapsed : Visibility.Visible;
         UpdateActions();

@@ -92,16 +92,40 @@ public sealed class ColorFieldControl : Grid
         System.Windows.Automation.AutomationProperties.SetLiveSetting(_status, System.Windows.Automation.AutomationLiveSetting.Polite); Children.Add(_status);
         _preview.Tick += (_, _) => Flush();
         Loaded += (_, _) => {
-            _ignoreClickUntil = 0; _owner = Window.GetWindow(this);
-            if (_owner is not null) { _owner.Closing += OwnerClosing; _owner.LocationChanged += OwnerMoved; _owner.SizeChanged += OwnerResized; _owner.Deactivated += OwnerDeactivated; }
+            _ignoreClickUntil = 0;
+            AttachOwner(Window.GetWindow(this));
             Sync();
         };
         IsVisibleChanged += (_, _) => { if (!IsVisible) Close(false); };
-        Unloaded += (_, _) => {
-            Close(false); _preview.Stop();
-            if (_owner is not null) { _owner.Closing -= OwnerClosing; _owner.LocationChanged -= OwnerMoved; _owner.SizeChanged -= OwnerResized; _owner.Deactivated -= OwnerDeactivated; _owner = null; }
-        };
+        Unloaded += (_, _) => DisposeBindings();
         Sync();
+    }
+    private void AttachOwner(Window? owner)
+    {
+        if (ReferenceEquals(_owner, owner)) return;
+        DetachOwner();
+        _owner = owner;
+        if (_owner is null) return;
+        _owner.Closing += OwnerClosing;
+        _owner.LocationChanged += OwnerMoved;
+        _owner.SizeChanged += OwnerResized;
+        _owner.Deactivated += OwnerDeactivated;
+    }
+    private void DetachOwner()
+    {
+        if (_owner is null) return;
+        _owner.Closing -= OwnerClosing;
+        _owner.LocationChanged -= OwnerMoved;
+        _owner.SizeChanged -= OwnerResized;
+        _owner.Deactivated -= OwnerDeactivated;
+        _owner = null;
+    }
+    internal void DisposeBindings()
+    {
+        Close(false);
+        _preview.Stop();
+        _pending = null;
+        DetachOwner();
     }
     private static Brush MakeBrush(RgbColor color) { var brush = new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B)); brush.Freeze(); return brush; }
     private RgbColor Resolved()

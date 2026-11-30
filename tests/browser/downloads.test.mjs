@@ -125,6 +125,7 @@ test("Chrome popup uses strict R=G=B neutral monochrome and accessible controls"
   assert.ok(html.includes('name="color-scheme" content="dark light"'));
   assert.ok(html.includes('id="recentFilter"') && html.includes('id="pasteDefault"') && html.includes('id="applyJsonDefault"'));
   assert.ok(css.includes("min-width: 320px") && css.includes("min-height: 24px"));
+  assert.ok(css.includes("@media (forced-colors: active)"));
   assert.equal(html.includes("📥"), false);
   // Check every neutral surface/text/border variable uses equal R=G=B channels
   for (const match of css.matchAll(/--(?:canvas|surface|control|hover|selected|hairline|border|ink|muted|accent|on-accent):[^;]*;/g)) {
@@ -325,6 +326,26 @@ test("popup.mjs handles numeric commits, invalid/empty drafts, extended rail, db
     assert.equal(storageData.syncIntervalMinutes, 1);
     assert.deepEqual(storageData.defaultPrefs, {enabled: false, maxItems: 35, syncIntervalMinutes: 1});
     assert.match(byId.get("prefsFeedback").textContent, /Share: On → Off/);
+
+    // 7. Paste snapshot clears stale aria-invalid from maxItemsInput
+    maxInput.focus();
+    maxInput.value = "0";
+    fakeDoc.activeElement = null;
+    await maxInput.dispatch("blur");
+    assert.equal(maxInput.getAttribute("aria-invalid"), "true");
+    clipboardText = JSON.stringify(exportSettingsSnapshot({enabled: true, maxItems: 120, syncIntervalMinutes: 5}, "Saved"));
+    await byId.get("pastePrefs").dispatch("click");
+    await new Promise(r => setTimeout(r, 10));
+    assert.equal(maxInput.getAttribute("aria-invalid"), null);
+    assert.equal(storageData.maxItems, 120);
+
+    // 8. Opening JSON editor via pasteDefault returns focus to pasteDefault on Escape
+    clipboardText = "";
+    await byId.get("pasteDefault").dispatch("click");
+    assert.equal(byId.get("jsonBoxWrap").hidden, false);
+    await byId.get("jsonBox").dispatch("keydown", {key: "Escape"});
+    assert.equal(byId.get("jsonBoxWrap").hidden, true);
+    assert.equal(fakeDoc.activeElement, byId.get("pasteDefault"));
   } finally {
     globalThis.document = prevGlobals.document;
     globalThis.chrome = prevGlobals.chrome;

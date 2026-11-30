@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.0 Preview
+
+- **Performance & Memory/Listener Lifecycle:** Added idempotent hook attachment/detachment guards in `DownloadRowView` (`Loaded`/`Unloaded`) and `MainWindow` geometry events, avoided redundant `PositionNearDock()` layout passes and history array materializations during Library search/filter keystrokes, switched `ThumbnailCache` and `ShellFileIcons` from full-cache wipes to bounded LRU/expiration trimming, added clean timer/owner-binding teardown on `SettingsWindow.Closed`, and cached `Intl.DateTimeFormat` + monotonic save revisions with error recovery in `popup.mjs`.
+- **WCAG 2.2 AA Accessibility, Focus & Reflow:** Fixed narrow `320×400` Library `GroupFilter` clipping (`All groups` now wraps cleanly in a responsive `WrapPanel`), raised Library `ClipSelector` and `Find settings` `N modified` badge hit targets to `>= 24×24` px, strengthened `MenuItem` keyboard focus border contrast to `ControlStroke` (`>= 3:1`), added `AutomationProperties.ItemStatus` on active Library/Panels filters and active format names on `ColorPickerView`'s `FormatToggle`, and hardened `browser/chrome/popup.css` + `popup.mjs` with `@media (forced-colors: active)`, non-overlapping recent-row action surfaces, and exact Escape focus restoration.
+- **Docs & Release Sync:** Updated `README.md`, `README.ru.md`, `docs/HISTORY.md`, `docs/HISTORY.ru.md`, `docs/RELEASE.md`, and `PROJECT_STATE.md` with the 4.0 rollover and full snapshot copy/paste/promotion matrix.
+
 ## 3.9 Preview
 
 - **Keyboard-first Library & Quick-Paste:** Added `Ctrl+1`–`Ctrl+9` quick-paste from top visible Library rows (even directly from `SearchBox`), `Ctrl+Shift+C` plain-text/path copy, `ArrowDown` / `ArrowUp` navigation between `SearchBox` and `ItemList`, and `TabNavigationMode.Once` + `Arrow` / `Home` / `End` selection on `SegmentedControl`.

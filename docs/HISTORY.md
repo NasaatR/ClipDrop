@@ -2,6 +2,43 @@
 
 Detailed version-by-version notes moved from [README.md](../README.md). See also [CHANGELOG.md](../CHANGELOG.md).
 
+## New in 4.0 Preview
+
+Wave 3 refines performance, lifecycle safety, accessibility, and narrow reflow
+across both the Windows WPF shell and Chrome companion: Library filter chips wrap
+cleanly at `320 px` without truncating `All groups`, list checkboxes and the
+inline `N modified` badge meet `24×24` target bounds, menu focus borders meet
+`>= 3:1` contrast, active filters and color formats expose screen-reader state,
+`DownloadRowView` and `SettingsWindow` tear down listeners cleanly, thumbnail and
+shell icon caches evict selectively instead of clearing wholesale, and the Chrome
+popup adds Windows High Contrast (`forced-colors`) support and race-safe saves.
+
+## New in 3.9 Preview
+
+Wave 2 adds `Ctrl+1`–`Ctrl+9` quick-paste straight from Library search,
+`Ctrl+Shift+C` plain-text/path copy, seamless `ArrowDown`/`ArrowUp` focus flow,
+single-stop `Tab` + arrow navigation on segmented controls, an inline
+`N modified` filter chip, pre-flight `current → incoming` diffs before importing
+settings snapshots, `Ctrl+S` commit/save, `HEX / RGB / HSL` color parsing and
+picker cycling, and a 25-item searchable Chrome companion popup with `Show in
+folder` and `Paste & set default`.
+
+## New in 3.8 Preview
+
+Wave 1 establishes strict `R=G=B` neutral monochrome across Graphite, Paper,
+DWM window chrome, themed dialogs (`ThemedDialog`), and the Chrome popup,
+upgrades Settings/Display/Backup controls to segmented radio pills and square
+checkboxes, adds inline HEX editing, extended numeric limits (`MotionDuration`
+2000 ms, `DockMaxWidth` 3840 px), portable `ClipDrop.SettingsDefaults` export,
+`Paste settings`, `Reset all settings…`, and the upgraded Chrome MV3 popup.
+
+## New in 3.7 Preview
+
+First GitHub release unifying ShareX intake, verified `.clipdrop.zip` clip
+restoration, appearance packs, and Send to Figma delivery, verified across both
+historical and recent Inno → NSIS upgrades while hardening O(n) collection hot
+paths, path guards, DPI scaling, shake probe timing, and BrowserHost timeouts.
+
 ## New in 3.6 Preview
 
 Choose Floppy disk or Bookmark in Settings → Icons → Save clipboard. Both use

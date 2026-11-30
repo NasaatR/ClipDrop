@@ -18,29 +18,42 @@ public partial class DownloadRowView : UserControl
     private double _measuredTextScale = -1;
     private ListBoxItem? _hoverParent;
     private ItemsControl? _hoverOwner;
+    private bool _hooksAttached;
     private static readonly ImageSource SampleImage = MakeSample();
     public DownloadRowView()
     {
         InitializeComponent(); Loaded += (_, _) => {
-            DependencyPropertyDescriptor.FromProperty(TagProperty, typeof(Button)).AddValueChanged(FolderButton, FolderModeChanged);
-            DependencyPropertyDescriptor.FromProperty(TagProperty, typeof(Grid)).AddValueChanged(RowContent, EmphasisChanged);
-            DependencyObject? parent = this;
-            while (parent is not null && parent is not ListBoxItem) parent = VisualTreeHelper.GetParent(parent);
-            _hoverParent = parent as ListBoxItem;
-            if (_hoverParent is not null) { _hoverParent.MouseEnter += HoverChanged; _hoverParent.MouseLeave += HoverChanged; _hoverParent.IsKeyboardFocusWithinChanged += FocusChanged; _hoverParent.Selected += SelectionChanged; _hoverParent.Unselected += SelectionChanged; }
-            _hoverOwner = _hoverParent is null ? null : ItemsControl.ItemsControlFromItemContainer(_hoverParent);
-            if (_hoverOwner is not null) { _hoverOwner.MouseEnter += HoverChanged; _hoverOwner.MouseLeave += HoverChanged; _hoverOwner.IsKeyboardFocusWithinChanged += FocusChanged; }
+            AttachHooks();
             LoadThumbnail(); FitName(); UpdateHover();
         };
         Timestamp.IsVisibleChanged += (_, _) => FitName();
         DataContextChanged += (_, _) => { if (IsLoaded) { LoadThumbnail(); FitName(); UpdateHover(); } else ResetFeedback(); };
         Unloaded += (_, _) => {
-            DependencyPropertyDescriptor.FromProperty(TagProperty, typeof(Button)).RemoveValueChanged(FolderButton, FolderModeChanged);
-            DependencyPropertyDescriptor.FromProperty(TagProperty, typeof(Grid)).RemoveValueChanged(RowContent, EmphasisChanged);
             _thumbnailRevision++; _thumbnailPath = null; Thumbnail.Source = null; ResetFeedback();
-            if (_hoverOwner is not null) { _hoverOwner.MouseEnter -= HoverChanged; _hoverOwner.MouseLeave -= HoverChanged; _hoverOwner.IsKeyboardFocusWithinChanged -= FocusChanged; _hoverOwner = null; }
-            if (_hoverParent is not null) { _hoverParent.MouseEnter -= HoverChanged; _hoverParent.MouseLeave -= HoverChanged; _hoverParent.IsKeyboardFocusWithinChanged -= FocusChanged; _hoverParent.Selected -= SelectionChanged; _hoverParent.Unselected -= SelectionChanged; _hoverParent = null; }
+            DetachHooks();
         };
+    }
+    private void AttachHooks()
+    {
+        DetachHooks();
+        _hooksAttached = true;
+        DependencyPropertyDescriptor.FromProperty(TagProperty, typeof(Button)).AddValueChanged(FolderButton, FolderModeChanged);
+        DependencyPropertyDescriptor.FromProperty(TagProperty, typeof(Grid)).AddValueChanged(RowContent, EmphasisChanged);
+        DependencyObject? parent = this;
+        while (parent is not null && parent is not ListBoxItem) parent = VisualTreeHelper.GetParent(parent);
+        _hoverParent = parent as ListBoxItem;
+        if (_hoverParent is not null) { _hoverParent.MouseEnter += HoverChanged; _hoverParent.MouseLeave += HoverChanged; _hoverParent.IsKeyboardFocusWithinChanged += FocusChanged; _hoverParent.Selected += SelectionChanged; _hoverParent.Unselected += SelectionChanged; }
+        _hoverOwner = _hoverParent is null ? null : ItemsControl.ItemsControlFromItemContainer(_hoverParent);
+        if (_hoverOwner is not null) { _hoverOwner.MouseEnter += HoverChanged; _hoverOwner.MouseLeave += HoverChanged; _hoverOwner.IsKeyboardFocusWithinChanged += FocusChanged; }
+    }
+    private void DetachHooks()
+    {
+        if (!_hooksAttached) return;
+        _hooksAttached = false;
+        DependencyPropertyDescriptor.FromProperty(TagProperty, typeof(Button)).RemoveValueChanged(FolderButton, FolderModeChanged);
+        DependencyPropertyDescriptor.FromProperty(TagProperty, typeof(Grid)).RemoveValueChanged(RowContent, EmphasisChanged);
+        if (_hoverOwner is not null) { _hoverOwner.MouseEnter -= HoverChanged; _hoverOwner.MouseLeave -= HoverChanged; _hoverOwner.IsKeyboardFocusWithinChanged -= FocusChanged; _hoverOwner = null; }
+        if (_hoverParent is not null) { _hoverParent.MouseEnter -= HoverChanged; _hoverParent.MouseLeave -= HoverChanged; _hoverParent.IsKeyboardFocusWithinChanged -= FocusChanged; _hoverParent.Selected -= SelectionChanged; _hoverParent.Unselected -= SelectionChanged; _hoverParent = null; }
     }
     private void HoverChanged(object sender, System.Windows.Input.MouseEventArgs e) => UpdateHover();
     private void FocusChanged(object sender, DependencyPropertyChangedEventArgs e) => UpdateHover();

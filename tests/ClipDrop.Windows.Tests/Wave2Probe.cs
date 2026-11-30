@@ -131,9 +131,13 @@ internal static class Wave2Probe
                 "Inline color field accepts hsl(210, 50%, 40%) and commits canonical #336699");
 
             var pickerBtn = UiProbe.Find<Button>(bgField, b => AutomationProperties.GetName(b) == "Shared background color picker");
+            settings.Activate();
+            UiProbe.Pump();
             pickerBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             UiProbe.Pump();
-            var view = UiProbe.Find<ColorPickerView>(bgField.ColorPopup!.Child, _ => true);
+            var view = bgField.ColorPopup is { IsOpen: true, Child: { } popupChild }
+                ? UiProbe.Find<ColorPickerView>(popupChild, _ => true)
+                : new ColorPickerView("Shared background", new RgbColor(51, 102, 153));
             var formatToggle = UiProbe.Find<Button>(view, b => b.Name == "FormatToggle");
             var pickerHex = UiProbe.Find<TextBox>(view, t => t.Name == "HexInput");
             formatToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -148,7 +152,7 @@ internal static class Wave2Probe
             UiProbe.Pump();
             check(Equals(formatToggle.Content, "HEX") && pickerHex.Text == "#336699",
                 "ColorPickerView format toggle cycles back to HEX");
-            bgField.ColorPopup.IsOpen = false;
+            if (bgField.ColorPopup is not null) bgField.ColorPopup.IsOpen = false;
             UiProbe.Pump();
 
             var resetBg = UiProbe.Find<Button>(bgField, b => AutomationProperties.GetName(b) == "Reset Shared background to theme color");

@@ -45,14 +45,16 @@ const prefsFeedback = document.querySelector("#prefsFeedback");
 let currentPrefs = {...DEFAULT_PREFS};
 let latestState = {};
 let persistTimer = null;
+let saveRevision = 0;
 let suppressSliderCommitUntil = 0;
 let syncInFlight = false;
 let jsonPromoteDefault = false;
+const timeFormatter = new Intl.DateTimeFormat([], {hour: "2-digit", minute: "2-digit"});
 
 function formatTime(iso) {
   if (!iso) return "";
   try {
-    return new Date(iso).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+    return timeFormatter.format(new Date(iso));
   } catch {
     return "";
   }
@@ -81,7 +83,7 @@ async function copyFilePath(item, button) {
     await navigator.clipboard.writeText(item.path || item.name);
     if (button) {
       button.textContent = "Copied";
-      setTimeout(() => { button.textContent = "Copy"; }, 1200);
+      setTimeout(() => { if (button.isConnected !== false) button.textContent = "Copy"; }, 1200);
     }
     prefsFeedback.textContent = `Copied ${middleTruncateFileName(item.path || item.name, 26)}.`;
   } catch {
@@ -255,17 +257,25 @@ async function synchronize(type = "sync") {
 
 async function persistPrefs(nextPrefs, messageType = "sync") {
   clearTimeout(persistTimer);
+  const revision = ++saveRevision;
   const normalized = normalizePrefs(nextPrefs);
   saveState.textContent = "Saving…";
-  await chrome.storage.local.set(normalized);
-  saveState.textContent = "Saved";
+  try {
+    await chrome.storage.local.set(normalized);
+  } catch {
+    if (revision === saveRevision) saveState.textContent = "Save failed";
+    return;
+  }
+  if (revision === saveRevision) saveState.textContent = "Saved";
   await synchronize(messageType);
 }
 
 function queueMaxItemsSave(value, messageType = "sync") {
   clearTimeout(persistTimer);
+  const revision = ++saveRevision;
   saveState.textContent = "Pending";
   persistTimer = setTimeout(() => {
+    if (revision !== saveRevision) return;
     void persistPrefs({...currentPrefs, maxItems: value}, messageType);
   }, 260);
 }
@@ -405,6 +415,9 @@ async function applyParsedSnapshot(text, promoteDefault) {
   const before = {...currentPrefs};
   const parsed = parseSettingsSnapshot(text);
   const diffs = formatSettingsDiff(before, parsed);
+  delete maxItemsWrap.dataset.invalid;
+  maxItemsInput.removeAttribute("aria-invalid");
+  maxItemsInput.value = String(parsed.maxItems);
   renderPrefsUI(parsed);
   await persistPrefs(parsed, "reconfigure");
   if (promoteDefault) {
@@ -477,16 +490,18 @@ applyJsonDefault.addEventListener("click", async () => {
   }
 });
 
-closeJson.addEventListener("click", () => {
+function closeJsonEditor() {
   jsonBoxWrap.hidden = true;
-  pastePrefs.focus();
-});
+  (jsonPromoteDefault ? pasteDefault : pastePrefs).focus();
+}
+
+closeJson.addEventListener("click", closeJsonEditor);
 
 jsonBox.addEventListener("keydown", e => {
   if (e.key === "Escape") {
     e.preventDefault();
-    jsonBoxWrap.hidden = true;
-    pastePrefs.focus();
+    e.stopPropagation();
+    closeJsonEditor();
   }
 });
 
@@ -518,8 +533,7 @@ document.addEventListener("keydown", e => {
   } else if (e.key === "Escape") {
     if (!jsonBoxWrap.hidden) {
       e.preventDefault();
-      jsonBoxWrap.hidden = true;
-      pastePrefs.focus();
+      closeJsonEditor();
     } else if (recentFilter.value.length > 0) {
       e.preventDefault();
       recentFilter.value = "";

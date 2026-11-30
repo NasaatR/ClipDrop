@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Media.Imaging;
@@ -11,11 +12,19 @@ namespace ClipDrop.Windows.Services;
 public sealed class ThumbnailCache
 {
     public static ThumbnailCache Shared { get; } = new();
-    private sealed record Entry(BitmapSource? Image, DateTimeOffset Expires);
+    private sealed class Entry
+    {
+        public BitmapSource? Image { get; }
+        public DateTimeOffset Expires { get; }
+        public long LastAccess;
+        public Entry(BitmapSource? image, DateTimeOffset expires, long access)
+        { Image = image; Expires = expires; LastAccess = access; }
+    }
     private readonly ConcurrentDictionary<string, Entry> _cache = new();
     private readonly ConcurrentDictionary<string, Lazy<Task<BitmapSource?>>> _pending = new();
     private readonly ConcurrentDictionary<string, Lazy<Task<string?>>> _stamps = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _images = new(2);
+    private long _accessTick;
     public async Task<BitmapSource?> Get(string path)
     {
         // Shared windows/recycled rows validate a path through one in-flight stat.
@@ -28,16 +37,29 @@ public sealed class ThumbnailCache
         try { stamp = await lookup.Value; }
         finally { ((ICollection<KeyValuePair<string, Lazy<Task<string?>>>>)_stamps).Remove(new(path, lookup)); }
         if (stamp is null) return null;
-        if (_cache.TryGetValue(stamp, out var cached) && cached.Expires > DateTimeOffset.UtcNow) return cached.Image;
+        var now = DateTimeOffset.UtcNow;
+        if (_cache.TryGetValue(stamp, out var cached) && cached.Expires > now)
+        {
+            Volatile.Write(ref cached.LastAccess, Interlocked.Increment(ref _accessTick));
+            return cached.Image;
+        }
         var pending = _pending.GetOrAdd(stamp, _ => new Lazy<Task<BitmapSource?>>(() => Load(path), LazyThreadSafetyMode.ExecutionAndPublication));
         try
         {
             var image = await pending.Value;
-            if (_cache.Count >= 128) _cache.Clear();
-            _cache[stamp] = new Entry(image, image is null ? DateTimeOffset.UtcNow.AddSeconds(10) : DateTimeOffset.MaxValue);
+            if (_cache.Count >= 128) TrimCache(now);
+            _cache[stamp] = new Entry(image, image is null ? now.AddSeconds(10) : DateTimeOffset.MaxValue, Interlocked.Increment(ref _accessTick));
             return image;
         }
         finally { ((ICollection<KeyValuePair<string, Lazy<Task<BitmapSource?>>>>)_pending).Remove(new(stamp, pending)); }
+    }
+    private void TrimCache(DateTimeOffset now)
+    {
+        foreach (var pair in _cache)
+            if (pair.Value.Expires <= now) _cache.TryRemove(pair.Key, out _);
+        if (_cache.Count < 128) return;
+        foreach (var pair in _cache.OrderBy(e => Volatile.Read(ref e.Value.LastAccess)).Take(_cache.Count - 96).ToArray())
+            _cache.TryRemove(pair.Key, out _);
     }
     private async Task<BitmapSource?> Load(string path)
     {

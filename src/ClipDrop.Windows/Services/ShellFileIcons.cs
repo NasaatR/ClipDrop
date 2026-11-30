@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,10 +18,18 @@ public static class ShellFileIcons
 {
     public sealed record Icon(BitmapSource Image, bool IsGeneric);
     private sealed record Request(string Path, bool PerFile, TaskCompletionSource<Icon?> Completion);
-    private sealed record Entry(Icon? Icon, DateTimeOffset Expires);
+    private sealed class Entry
+    {
+        public Icon? Icon { get; }
+        public DateTimeOffset Expires { get; }
+        public long LastAccess;
+        public Entry(Icon? icon, DateTimeOffset expires, long access)
+        { Icon = icon; Expires = expires; LastAccess = access; }
+    }
     private static readonly BlockingCollection<Request> Queue = new(32);
     private static readonly ConcurrentDictionary<string, Entry> Cache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, Lazy<Task<Icon?>>> Pending = new(StringComparer.OrdinalIgnoreCase);
+    private static long _accessTick;
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct FileInfoNative
     {
         public IntPtr Icon; public int Index; public uint Attributes;
@@ -44,16 +53,29 @@ public static class ShellFileIcons
         var extension = Path.GetExtension(path).ToLowerInvariant();
         var perFile = !typeOnly && (extension is ".exe" or ".ico" or ".lnk") && path.Length < 260 && !path.StartsWith(@"\\", StringComparison.Ordinal);
         var key = perFile ? "file:" + path : "type:" + extension;
-        if (Cache.TryGetValue(key, out var entry) && entry.Expires > DateTimeOffset.UtcNow) return entry.Icon;
+        var now = DateTimeOffset.UtcNow;
+        if (Cache.TryGetValue(key, out var entry) && entry.Expires > now)
+        {
+            Volatile.Write(ref entry.LastAccess, Interlocked.Increment(ref _accessTick));
+            return entry.Icon;
+        }
         var lazy = Pending.GetOrAdd(key, _ => new Lazy<Task<Icon?>>(() => RequestIcon(perFile ? path : "file" + extension, perFile), LazyThreadSafetyMode.ExecutionAndPublication));
         try
         {
             var icon = await lazy.Value;
-            if (Cache.Count >= 256) Cache.Clear();
-            Cache[key] = new(icon, DateTimeOffset.UtcNow.AddMinutes(icon is null ? .2 : perFile ? 1 : 10));
+            if (Cache.Count >= 256) TrimCache(now);
+            Cache[key] = new(icon, now.AddMinutes(icon is null ? .2 : perFile ? 1 : 10), Interlocked.Increment(ref _accessTick));
             return icon;
         }
         finally { ((ICollection<KeyValuePair<string, Lazy<Task<Icon?>>>>)Pending).Remove(new(key, lazy)); }
+    }
+    private static void TrimCache(DateTimeOffset now)
+    {
+        foreach (var pair in Cache)
+            if (pair.Value.Expires <= now) Cache.TryRemove(pair.Key, out _);
+        if (Cache.Count < 256) return;
+        foreach (var pair in Cache.OrderBy(e => Volatile.Read(ref e.Value.LastAccess)).Take(Cache.Count - 192).ToArray())
+            Cache.TryRemove(pair.Key, out _);
     }
     private static async Task<Icon?> RequestIcon(string path, bool perFile)
     {
