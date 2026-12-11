@@ -33,6 +33,16 @@ internal static class BrowserDownloadChecks
         check(BrowserDownloads.Scan(folder).Files.Single().Path == b, "Pausing or clearing one Chrome profile preserves downloads from another profile");
         File.Delete(b); check(BrowserDownloads.Scan(folder).Files.Length == 0, "Missing Chrome files are revalidated and omitted from direct transfers");
         message.Files = new[] { new BrowserDownload(a, now) }; message.Revision = 3; BrowserDownloads.Save(folder, Bytes());
+        check(BrowserDownloads.HasReservedDeviceSegment(@"C:\temp\CON") &&
+            BrowserDownloads.HasReservedDeviceSegment(@"C:\temp\NUL.txt") &&
+            BrowserDownloads.HasReservedDeviceSegment(@"C:\temp\COM1 .log") &&
+            BrowserDownloads.HasReservedDeviceSegment(@"C:\temp\con\report.pdf") &&
+            !BrowserDownloads.HasReservedDeviceSegment(@"C:\temp\console.txt") &&
+            !BrowserDownloads.HasReservedDeviceSegment(a),
+            "Reserved Windows DOS device segments are detected without false positives on ordinary filenames");
+        message.Files = new[] { new BrowserDownload(@"C:\temp\NUL", now.AddSeconds(2)), new BrowserDownload(@"C:\temp\CON.txt", now.AddSeconds(1)), new BrowserDownload(a, now) };
+        message.Revision = 4; BrowserDownloads.Save(folder, Bytes());
+        check(BrowserDownloads.Scan(folder).Files.Single().Path == a, "Browser downloads scan skips reserved Windows DOS device paths before opening files");
         message.Version = 99; var rejected = false;
         try { BrowserDownloads.Save(folder, Bytes()); } catch (InvalidDataException) { rejected = true; }
         check(rejected && BrowserDownloads.Scan(folder).Files.Single().Path == a, "An unsupported browser protocol cannot overwrite a usable local snapshot");

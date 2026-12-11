@@ -5,6 +5,7 @@ using System.Linq;
 using ClipDrop.Core;
 using ClipDrop.Windows.Views;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -141,6 +142,80 @@ internal static class PasteProbe
         Scenario(new Fake { Foreground = new IntPtr(2) }, PasteOutcome.TargetChanged, "Changed external foreground cancels paste without sending input");
         Scenario(new Fake { Sent = 1 }, PasteOutcome.InputBlocked, "Partial input is reported and never retried");
         Scenario(new Fake(), PasteOutcome.Requested, "A stable target gets exactly one paste request");
+        check(NativePastePlatform.KeysToRelease(0).Length == 0 &&
+            NativePastePlatform.KeysToRelease(1).SequenceEqual(new ushort[] { 0x11 }) &&
+            NativePastePlatform.KeysToRelease(2).SequenceEqual(new ushort[] { 0x56, 0x11 }) &&
+            NativePastePlatform.KeysToRelease(3).SequenceEqual(new ushort[] { 0x11 }) &&
+            NativePastePlatform.KeysToRelease(4).Length == 0 &&
+            NativePastePlatform.KeysToRelease(5).Length == 0,
+            "Partial paste key release undoes only still-depressed keys without duplicate V-up on sent=3");
+        VirtualFileRollbackCheck(check);
+    }
+    private static void VirtualFileRollbackCheck(Action<bool, string> check)
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "clipdrop-vfr-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            const int descriptorSize = 592;
+            var payload = new byte[4 + 2 * descriptorSize];
+            BitConverter.TryWriteBytes(payload.AsSpan(0, 4), 2u);
+            var first = System.Text.Encoding.Unicode.GetBytes("first.txt\0");
+            var second = System.Text.Encoding.Unicode.GetBytes("second.txt\0");
+            Array.Copy(first, 0, payload, 4 + 72, first.Length);
+            Array.Copy(second, 0, payload, 4 + descriptorSize + 72, second.Length);
+            var descriptor = new TrackingStream(payload);
+            var fake = new FailingVirtualDataObject(descriptor);
+            var failed = false;
+            try { VirtualFileReader.Read(fake, tempRoot); }
+            catch (InvalidDataException) { failed = true; }
+            check(failed && descriptor.Disposed && Directory.GetFiles(tempRoot).Length == 0,
+                "VirtualFileReader disposes descriptor streams and deletes partial files on mid-batch failure");
+        }
+        finally { try { Directory.Delete(tempRoot, true); } catch (IOException) { } }
+    }
+    private sealed class TrackingStream : MemoryStream
+    {
+        public bool Disposed { get; private set; }
+        public TrackingStream(byte[] buffer) : base(buffer) { }
+        protected override void Dispose(bool disposing) { Disposed = true; base.Dispose(disposing); }
+    }
+    private sealed class FailingVirtualDataObject : System.Windows.IDataObject, System.Runtime.InteropServices.ComTypes.IDataObject
+    {
+        private readonly Stream _descriptor;
+        public FailingVirtualDataObject(Stream descriptor) { _descriptor = descriptor; }
+        public object? GetData(string format) => format == "FileGroupDescriptorW" ? _descriptor : null;
+        public object? GetData(Type format) => null;
+        public object? GetData(string format, bool autoConvert) => GetData(format);
+        public bool GetDataPresent(string format) => format == "FileGroupDescriptorW";
+        public bool GetDataPresent(Type format) => false;
+        public bool GetDataPresent(string format, bool autoConvert) => GetDataPresent(format);
+        public string[] GetFormats() => new[] { "FileGroupDescriptorW" };
+        public string[] GetFormats(bool autoConvert) => GetFormats();
+        public void SetData(object data) { }
+        public void SetData(string format, object data) { }
+        public void SetData(Type format, object data) { }
+        public void SetData(string format, object data, bool autoConvert) { }
+        void System.Runtime.InteropServices.ComTypes.IDataObject.GetData(ref FORMATETC format, out STGMEDIUM medium)
+        {
+            if (format.lindex == 0)
+            {
+                var content = new byte[] { 1, 2, 3, 4 };
+                var handle = Marshal.AllocHGlobal(content.Length);
+                Marshal.Copy(content, 0, handle, content.Length);
+                medium = new STGMEDIUM { tymed = TYMED.TYMED_HGLOBAL, unionmember = handle };
+                return;
+            }
+            medium = new STGMEDIUM { tymed = TYMED.TYMED_NULL };
+        }
+        void System.Runtime.InteropServices.ComTypes.IDataObject.GetDataHere(ref FORMATETC format, ref STGMEDIUM medium) => throw new NotImplementedException();
+        int System.Runtime.InteropServices.ComTypes.IDataObject.QueryGetData(ref FORMATETC format) => 0;
+        int System.Runtime.InteropServices.ComTypes.IDataObject.GetCanonicalFormatEtc(ref FORMATETC formatIn, out FORMATETC formatOut) { formatOut = default; return 0; }
+        void System.Runtime.InteropServices.ComTypes.IDataObject.SetData(ref FORMATETC formatIn, ref STGMEDIUM medium, bool release) => throw new NotImplementedException();
+        IEnumFORMATETC System.Runtime.InteropServices.ComTypes.IDataObject.EnumFormatEtc(DATADIR direction) => throw new NotImplementedException();
+        int System.Runtime.InteropServices.ComTypes.IDataObject.DAdvise(ref FORMATETC pFormatetc, ADVF advf, IAdviseSink adviseSink, out int connection) { connection = 0; return 0; }
+        void System.Runtime.InteropServices.ComTypes.IDataObject.DUnadvise(int connection) { }
+        int System.Runtime.InteropServices.ComTypes.IDataObject.EnumDAdvise(out IEnumSTATDATA? enumAdvise) { enumAdvise = null; return 0; }
     }
     private sealed class Fake : IPastePlatform
     {

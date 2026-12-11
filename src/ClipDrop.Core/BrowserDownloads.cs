@@ -29,6 +29,25 @@ public static class BrowserDownloads
     public const string Origin = "chrome-extension://" + ExtensionId + "/";
     public const int MaximumBytes = 512 * 1024, MaximumEntries = 200, MaximumProfiles = 16;
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { MaxDepth = 8 };
+    private static readonly HashSet<string> ReservedDeviceNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+    };
+
+    public static bool HasReservedDeviceSegment(string path)
+    {
+        foreach (var segment in path.Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var trimmed = segment.TrimEnd(' ', '.');
+            if (trimmed.Length == 0) continue;
+            var dot = trimmed.IndexOf('.');
+            var stem = dot >= 0 ? trimmed[..dot].TrimEnd(' ') : trimmed;
+            if (ReservedDeviceNames.Contains(stem)) return true;
+        }
+        return false;
+    }
 
     public static void Validate(BrowserDownloadMessage message)
     {
@@ -113,11 +132,12 @@ public static class BrowserDownloads
                 cancellation.ThrowIfCancellationRequested();
                 if (ready.Count == RecentDownloads.Maximum) break;
                 if (!System.IO.Path.IsPathFullyQualified(file.Path) || file.Path.StartsWith(@"\\", StringComparison.Ordinal) ||
-                    file.Path.StartsWith("//", StringComparison.Ordinal) || RecentDownloads.IsTemporary(System.IO.Path.GetFileName(file.Path))) continue;
+                    file.Path.StartsWith("//", StringComparison.Ordinal) || HasReservedDeviceSegment(file.Path) ||
+                    RecentDownloads.IsTemporary(System.IO.Path.GetFileName(file.Path))) continue;
                 try
                 {
                     var info = new FileInfo(file.Path);
-                    if (!info.Exists || (info.Attributes & (FileAttributes.Directory | FileAttributes.System)) != 0) continue;
+                    if (!info.Exists || (info.Attributes & (FileAttributes.Directory | FileAttributes.System | FileAttributes.Device)) != 0) continue;
                     // Chrome says completed; verify availability now, including a
                     // zero-byte completed file, without reading its contents.
                     using var stream = new FileStream(file.Path, FileMode.Open, FileAccess.Read, FileShare.Read);

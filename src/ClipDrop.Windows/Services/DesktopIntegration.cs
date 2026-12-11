@@ -24,11 +24,12 @@ public sealed class DesktopIntegration : IDisposable
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out RectNative rect);
     [StructLayout(LayoutKind.Sequential)] private struct PointNative { public int X; public int Y; }
     [StructLayout(LayoutKind.Sequential)] private struct RectNative { public int Left; public int Top; public int Right; public int Bottom; }
-    private readonly HwndSource _source;
-    private readonly Forms.NotifyIcon _tray;
-    private readonly System.Drawing.Icon _icon;
-    private readonly DispatcherTimer _shake;
+    private readonly HwndSource? _source;
+    private readonly Forms.NotifyIcon? _tray;
+    private readonly System.Drawing.Icon? _icon;
+    private readonly DispatcherTimer? _shake;
     private readonly Action _show;
+    private bool _disposed;
     private ShakeDetector _detector = new();
     private Action<bool>? _testResult;
     private long _testDeadline;
@@ -45,35 +46,43 @@ public sealed class DesktopIntegration : IDisposable
     public bool ShakeEnabled
     {
         get => _shakeEnabled;
-        set { if (_shakeEnabled == value) return; _shakeEnabled = value; _detector.ResetMovement(); if (value || _testResult is not null) _shake.Start(); else _shake.Stop(); }
+        set { if (_shakeEnabled == value) return; _shakeEnabled = value; _detector.ResetMovement(); if (value || _testResult is not null) _shake?.Start(); else _shake?.Stop(); }
     }
 
     public DesktopIntegration(Action toggle, Action show, Action library, Action save, Action settings, Action quit, Action showAll, Action hideAll, Action? trayToggle = null, Action? downloads = null, Action? shakeShow = null)
     {
         _show = shakeShow ?? show;
-        _source = new HwndSource(new HwndSourceParameters("ClipDrop commands") { ParentWindow = new IntPtr(-3), WindowStyle = 0 });
-        _source.AddHook(Hook);
         Toggle = toggle;
         Library = library;
-        HotkeyAvailable = RegisterHotKey(_source.Handle, 1, 0x0002 | 0x0001 | 0x4000, 0x20);
-        LibraryHotkeyAvailable = RegisterHotKey(_source.Handle, 2, 0x0002 | 0x0001 | 0x4000, 0x4C);
-        using (var stream = Application.GetResourceStream(new Uri("pack://application:,,,/ClipDrop;component/Assets/ClipDrop.ico")).Stream)
-        using (var original = new System.Drawing.Icon(stream)) _icon = (System.Drawing.Icon)original.Clone();
-        _tray = new Forms.NotifyIcon { Text = "ClipDrop · click to show / hide docks", Icon = _icon, Visible = true };
-        var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Show dock here", null, (_, _) => show());
-        menu.Items.Add("Show all docks", null, (_, _) => showAll());
-        menu.Items.Add("Hide all docks", null, (_, _) => hideAll());
-        menu.Items.Add("Library", null, (_, _) => library());
-        if (downloads is not null) menu.Items.Add("Downloads", null, (_, _) => downloads());
-        menu.Items.Add("Save clipboard", null, (_, _) => save());
-        menu.Items.Add("Settings", null, (_, _) => settings());
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("Quit ClipDrop", null, (_, _) => quit());
-        _tray.ContextMenuStrip = menu;
-        _tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) (trayToggle ?? toggle)(); };
-        _shake = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
-        _shake.Tick += (_, _) => Tick();
+        try
+        {
+            _source = new HwndSource(new HwndSourceParameters("ClipDrop commands") { ParentWindow = new IntPtr(-3), WindowStyle = 0 });
+            _source.AddHook(Hook);
+            HotkeyAvailable = RegisterHotKey(_source.Handle, 1, 0x0002 | 0x0001 | 0x4000, 0x20);
+            LibraryHotkeyAvailable = RegisterHotKey(_source.Handle, 2, 0x0002 | 0x0001 | 0x4000, 0x4C);
+            using (var stream = Application.GetResourceStream(new Uri("pack://application:,,,/ClipDrop;component/Assets/ClipDrop.ico")).Stream)
+            using (var original = new System.Drawing.Icon(stream)) _icon = (System.Drawing.Icon)original.Clone();
+            _tray = new Forms.NotifyIcon { Text = "ClipDrop · click to show / hide docks", Icon = _icon, Visible = true };
+            var menu = new Forms.ContextMenuStrip();
+            menu.Items.Add("Show dock here", null, (_, _) => show());
+            menu.Items.Add("Show all docks", null, (_, _) => showAll());
+            menu.Items.Add("Hide all docks", null, (_, _) => hideAll());
+            menu.Items.Add("Library", null, (_, _) => library());
+            if (downloads is not null) menu.Items.Add("Downloads", null, (_, _) => downloads());
+            menu.Items.Add("Save clipboard", null, (_, _) => save());
+            menu.Items.Add("Settings", null, (_, _) => settings());
+            menu.Items.Add(new Forms.ToolStripSeparator());
+            menu.Items.Add("Quit ClipDrop", null, (_, _) => quit());
+            _tray.ContextMenuStrip = menu;
+            _tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) (trayToggle ?? toggle)(); };
+            _shake = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+            _shake.Tick += (_, _) => Tick();
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     private Action Toggle { get; }
@@ -96,7 +105,7 @@ public sealed class DesktopIntegration : IDisposable
         _detector = new ShakeDetector();
         _testResult = result;
         _testDeadline = Environment.TickCount64 + 6000;
-        _shake.Start();
+        _shake?.Start();
     }
 
     public void CancelShakeTest()
@@ -104,7 +113,7 @@ public sealed class DesktopIntegration : IDisposable
         if (_testResult is null) return;
         _testResult = null;
         _detector.ResetMovement();
-        if (!ShakeEnabled) _shake.Stop();
+        if (!ShakeEnabled) _shake?.Stop();
     }
 
     private void FinishShakeTest(bool recognized)
@@ -112,7 +121,7 @@ public sealed class DesktopIntegration : IDisposable
         var result = _testResult;
         _testResult = null;
         if (!recognized) _detector.ResetMovement();
-        if (!ShakeEnabled) _shake.Stop();
+        if (!ShakeEnabled) _shake?.Stop();
         result?.Invoke(recognized);
     }
     private void Tick()
@@ -156,13 +165,26 @@ public sealed class DesktopIntegration : IDisposable
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         _testResult = null;
-        _shake.Stop();
-        UnregisterHotKey(_source.Handle, 1);
-        UnregisterHotKey(_source.Handle, 2);
-        _source.RemoveHook(Hook);
-        _tray.Visible = false;
-        _tray.ContextMenuStrip?.Dispose();
-        _tray.Dispose(); _icon.Dispose(); _source.Dispose();
+        _shake?.Stop();
+        if (_source is not null)
+        {
+            if (_source.Handle != IntPtr.Zero)
+            {
+                UnregisterHotKey(_source.Handle, 1);
+                UnregisterHotKey(_source.Handle, 2);
+            }
+            _source.RemoveHook(Hook);
+        }
+        if (_tray is not null)
+        {
+            _tray.Visible = false;
+            _tray.ContextMenuStrip?.Dispose();
+            _tray.Dispose();
+        }
+        _icon?.Dispose();
+        _source?.Dispose();
     }
 }

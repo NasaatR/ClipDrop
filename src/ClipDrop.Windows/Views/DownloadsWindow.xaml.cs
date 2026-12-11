@@ -99,6 +99,7 @@ public partial class DownloadsWindow : Window
     private bool ContainsPointer(Point screen)
     {
         bool Hit(FrameworkElement element) => element.IsVisible && element.ActualWidth > 0 && element.ActualHeight > 0 &&
+            PresentationSource.FromVisual(element) is not null &&
             new Rect(element.PointToScreen(new Point()), element.PointToScreen(new Point(element.ActualWidth, element.ActualHeight))).Contains(screen);
         return Hit(Details) || Hit(CapsuleShell) || Hit(HoverBridge);
     }
