@@ -36,18 +36,26 @@ public sealed class FlyoutDismiss : IDisposable
     {
         _owner = owner; _inside = inside; _held = held; _dismiss = dismiss;
         _mouse = (code, message, data) => {
-            if (code >= 0 && !_disposed && message.ToInt32() is 0x0201 or 0x0204 or 0x0207 or 0x020B)
+            try
             {
-                var point = Marshal.PtrToStructure<MousePacket>(data);
-                if (!_held() && !_inside(new Point(point.X, point.Y))) Queue(requireOutside: false);
+                if (code >= 0 && !_disposed && data != IntPtr.Zero && message.ToInt32() is 0x0201 or 0x0204 or 0x0207 or 0x020B)
+                {
+                    var point = Marshal.PtrToStructure<MousePacket>(data);
+                    if (!_held() && !_inside(new Point(point.X, point.Y))) Queue(requireOutside: false);
+                }
             }
+            catch { }
             return CallNextHookEx(_mouseHook, code, message, data);
         };
         _foreground = (_, _, hwnd, _, _, _, _) => {
-            // OUTOFCONTEXT foreground notifications are asynchronous. Do not
-            // apply a stale activation change after the pointer has entered us.
-            if (!_disposed && !_held() && hwnd != IntPtr.Zero && hwnd == GetForegroundWindow() &&
-                hwnd != new WindowInteropHelper(owner).Handle && PointerOutside()) Queue(requireOutside: true);
+            try
+            {
+                // OUTOFCONTEXT foreground notifications are asynchronous. Do not
+                // apply a stale activation change after the pointer has entered us.
+                if (!_disposed && !_held() && hwnd != IntPtr.Zero && hwnd == GetForegroundWindow() &&
+                    hwnd != new WindowInteropHelper(owner).Handle && PointerOutside()) Queue(requireOutside: true);
+            }
+            catch { }
         };
         _mouseHook = SetWindowsHookEx(14, _mouse, GetModuleHandle(null), 0);
         _foregroundHook = SetWinEventHook(3, 3, IntPtr.Zero, _foreground, 0, 0, 0);

@@ -162,7 +162,8 @@ internal sealed class IconSettingsEditor
 
     private async void OnPasteKey(object sender, KeyEventArgs e)
     {
-        if (e.Key != Key.V || Keyboard.Modifiers != ModifierKeys.Control) return;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
+        if (key != Key.V || Keyboard.Modifiers != ModifierKeys.Control) return;
         e.Handled = true;
         await Paste();
     }

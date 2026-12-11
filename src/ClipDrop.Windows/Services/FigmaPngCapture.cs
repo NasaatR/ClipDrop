@@ -94,12 +94,15 @@ internal static class FigmaPngCapture
                         {
                             if (!data.GetDataPresent(format, false)) continue;
                             var value = data.GetData(format, false);
-                            var after = clipboard.ImageStamp();
-                            if (!after.Accepts(before, stamp, Attributed(after.Owner))) break;
-                            var bytes = value switch { byte[] array => array, Stream stream => ImageFiles.ReadStream(stream), _ => null };
-                            var final = clipboard.ImageStamp();
-                            if (bytes is not null && final.Sequence == after.Sequence && final.Owner == after.Owner)
-                                return (bytes, after.Sequence);
+                            using (value as IDisposable)
+                            {
+                                var after = clipboard.ImageStamp();
+                                if (!after.Accepts(before, stamp, Attributed(after.Owner))) break;
+                                var bytes = value switch { byte[] array => array, Stream stream => ImageFiles.ReadStream(stream), _ => null };
+                                var final = clipboard.ImageStamp();
+                                if (bytes is not null && final.Sequence == after.Sequence && final.Owner == after.Owner)
+                                    return (bytes, after.Sequence);
+                            }
                         }
                         continue;
                     }

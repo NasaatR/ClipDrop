@@ -72,7 +72,9 @@ public sealed class TransferService
             try
             {
                 var value = data.GetData(format, false);
-                var bytes = value switch { byte[] b => b, Stream s => ImageFiles.ReadStream(s), _ => null };
+                byte[]? bytes;
+                using (value as IDisposable)
+                    bytes = value switch { byte[] b => b, Stream s => ImageFiles.ReadStream(s), _ => null };
                 if (bytes is not null)
                 {
                     ImageFiles.Load(bytes);

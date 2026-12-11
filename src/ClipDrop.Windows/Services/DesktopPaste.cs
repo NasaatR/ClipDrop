@@ -137,11 +137,19 @@ public sealed class NativePastePlatform : IPastePlatform, IDisposable
         }
         return false;
     }
+    internal static ushort[] KeysToRelease(uint sent) => sent switch
+    {
+        1 => new ushort[] { 0x11 },
+        2 => new ushort[] { 0x56, 0x11 },
+        3 => new ushort[] { 0x11 },
+        _ => Array.Empty<ushort>()
+    };
     public void ReleaseInjectedKeys(uint sent)
     {
-        if (sent == 0) return;
+        var codes = KeysToRelease(sent);
+        if (codes.Length == 0) return;
         // Only undo keys inserted by this request, never release a user's pre-held modifier.
-        var keys = sent >= 2 ? new[] { Key(0x56, true), Key(0x11, true) } : new[] { Key(0x11, true) };
+        var keys = Array.ConvertAll(codes, code => Key(code, true));
         SendInput((uint)keys.Length, keys, Marshal.SizeOf<Input>());
     }
 

@@ -20,7 +20,7 @@ public static class VirtualFileReader
     {
         var result = new List<ShelfItem>();
         if (!data.GetDataPresent("FileGroupDescriptorW", false) || data is not ComDataObject com) return result;
-        var descriptor = data.GetData("FileGroupDescriptorW", false) as Stream;
+        using var descriptor = data.GetData("FileGroupDescriptorW", false) as Stream;
         if (descriptor is null) return result;
         var bytes = ImageFiles.ReadStream(descriptor);
         if (bytes.Length < 4) return result;
@@ -28,7 +28,9 @@ public static class VirtualFileReader
         const int descriptorSize = 592;
         if (count > 64 || bytes.Length < 4L + count * descriptorSize)
             throw new InvalidDataException("This virtual file group is too large or incomplete.");
-        for (var i = 0; i < (int)count; i++)
+        try
+        {
+            for (var i = 0; i < (int)count; i++)
         {
             var offset = 4 + i * descriptorSize;
             var flags = BitConverter.ToUInt32(bytes, offset);
@@ -97,6 +99,20 @@ public static class VirtualFileReader
             item.Title = Path.GetFileName(name);
             item.OwnedAsset = true;
             result.Add(item);
+        }
+        }
+        catch
+        {
+            foreach (var written in result)
+            {
+                if (written.FilePath is { } writtenPath)
+                {
+                    try { File.Delete(writtenPath); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+            }
+            throw;
         }
         return result;
     }

@@ -50,34 +50,47 @@ public sealed class PopupDismiss : IDisposable
         _menu = menu; _owner = owner;
         _mouse = ObserveMouse; _keyboard = ObserveKey;
         _foreground = (_, _, hwnd, _, _, _, _) => {
-            if (hwnd != IntPtr.Zero && hwnd != MenuHandle && hwnd != new WindowInteropHelper(owner).Handle) QueueClose();
+            try
+            {
+                if (!_closed && hwnd != IntPtr.Zero && hwnd != MenuHandle && hwnd != new WindowInteropHelper(owner).Handle) QueueClose();
+            }
+            catch { }
         };
         _mouseHook = SetWindowsHookEx(14, _mouse, GetModuleHandle(null), 0);
         _keyHook = SetWindowsHookEx(13, _keyboard, GetModuleHandle(null), 0);
         _foregroundHook = SetWinEventHook(3, 3, IntPtr.Zero, _foreground, 0, 0, 0);
-        menu.Closed += OnClosed; owner.IsVisibleChanged += OwnerVisibility; owner.LocationChanged += OwnerMoved;
+        menu.Closed += OnClosed; owner.IsVisibleChanged += OwnerVisibility; owner.LocationChanged += OwnerMoved; owner.Closed += OwnerClosed;
     }
     private IntPtr ObserveMouse(int code, IntPtr message, IntPtr data)
     {
-        if (code >= 0 && !_closed && message.ToInt32() is 0x0201 or 0x0204 or 0x0207 or 0x020B)
+        try
         {
-            var point = Marshal.PtrToStructure<MousePacket>(data);
-            if (!GetWindowRect(MenuHandle, out var bounds) || point.X < bounds.Left || point.X >= bounds.Right || point.Y < bounds.Top || point.Y >= bounds.Bottom) QueueClose();
+            if (code >= 0 && !_closed && data != IntPtr.Zero && message.ToInt32() is 0x0201 or 0x0204 or 0x0207 or 0x020B)
+            {
+                var point = Marshal.PtrToStructure<MousePacket>(data);
+                if (!GetWindowRect(MenuHandle, out var bounds) || point.X < bounds.Left || point.X >= bounds.Right || point.Y < bounds.Top || point.Y >= bounds.Bottom) QueueClose();
+            }
         }
+        catch { }
         return CallNextHookEx(_mouseHook, code, message, data);
     }
     private IntPtr ObserveKey(int code, IntPtr message, IntPtr data)
     {
-        if (code >= 0 && !_closed && message.ToInt32() is 0x0100 or 0x0104 && Marshal.ReadInt32(data) == 0x1B)
-        { QueueClose(); return new IntPtr(1); }
+        try
+        {
+            if (code >= 0 && !_closed && data != IntPtr.Zero && message.ToInt32() is 0x0100 or 0x0104 && Marshal.ReadInt32(data) == 0x1B)
+            { QueueClose(); return new IntPtr(1); }
+        }
+        catch { }
         return CallNextHookEx(_keyHook, code, message, data);
     }
     private void QueueClose()
     {
-        if (_closed || _queued) return; _queued = true;
+        if (_closed || _queued || _menu.Dispatcher.HasShutdownStarted) return; _queued = true;
         _menu.Dispatcher.BeginInvoke(() => { if (!_closed) _menu.IsOpen = false; }, DispatcherPriority.Input);
     }
     private void OnClosed(object? sender, RoutedEventArgs e) => Dispose();
+    private void OwnerClosed(object? sender, EventArgs e) => Dispose();
     private void OwnerVisibility(object sender, DependencyPropertyChangedEventArgs e) { if (!_owner.IsVisible) _menu.IsOpen = false; }
     private void OwnerMoved(object? sender, EventArgs e) => _menu.IsOpen = false;
     public void Dispose()
@@ -87,7 +100,7 @@ public sealed class PopupDismiss : IDisposable
         if (_keyHook != IntPtr.Zero) UnhookWindowsHookEx(_keyHook);
         if (_foregroundHook != IntPtr.Zero) UnhookWinEvent(_foregroundHook);
         _mouseHook = _foregroundHook = _keyHook = IntPtr.Zero;
-        _menu.Closed -= OnClosed; _owner.IsVisibleChanged -= OwnerVisibility; _owner.LocationChanged -= OwnerMoved;
+        _menu.Closed -= OnClosed; _owner.IsVisibleChanged -= OwnerVisibility; _owner.LocationChanged -= OwnerMoved; _owner.Closed -= OwnerClosed;
         if (ReferenceEquals(_active, this)) _active = null;
         Changed?.Invoke(_owner); GC.KeepAlive(_mouse); GC.KeepAlive(_keyboard); GC.KeepAlive(_foreground);
     }
