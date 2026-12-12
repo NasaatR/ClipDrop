@@ -20,9 +20,11 @@ public partial class MainWindow : Window
     public ShelfSession Session { get; }
     private readonly RowCollection _rows = new();
     private readonly System.Collections.Generic.Dictionary<string, ItemRow> _rowCache = new();
+    private LibraryIndex? _index;
+    private System.Collections.Generic.IReadOnlyList<ShelfItem>? _shown;
     private bool _refreshing;
     private double _rowSpacing = double.NaN;
-    private readonly System.Windows.Threading.DispatcherTimer _searchDelay = new() { Interval = TimeSpan.FromMilliseconds(120) };
+    private readonly System.Windows.Threading.DispatcherTimer _searchDelay = new() { Interval = TimeSpan.FromMilliseconds(65) };
     private readonly ThumbnailCache _thumbnails = ThumbnailCache.Shared;
     private Point? _origin;
     private ItemRow? _pendingSingle;
@@ -52,8 +54,11 @@ public partial class MainWindow : Window
         }
         _ = new WindowDrag(this, () => { Session.State.Settings.LibraryFollowsDock = false; UpdateAttachment(); }, QueueGeometrySave);
         ItemList.ItemsSource = _rows;
-        _searchDelay.Tick += (_, _) => { _searchDelay.Stop(); Refresh(false); };
-        IsVisibleChanged += (_, _) => { if (!IsVisible) _searchDelay.Stop(); };
+        _searchDelay.Tick += (_, _) => FlushSearch();
+        IsVisibleChanged += (_, _) => {
+            if (IsVisible) Refresh(false);
+            else _searchDelay.Stop();
+        };
         Session.Changed += OnSessionChanged;
         Session.StatusChanged += SetStatus;
         Session.PanelsRequested += OpenPanels;
@@ -74,19 +79,24 @@ public partial class MainWindow : Window
         };
         ApplyAppearance(); Refresh(false);
     }
-    private void OnSessionChanged() => Refresh(true);
+    private void OnSessionChanged()
+    {
+        _index = null;
+        _shown = null;
+        Refresh();
+    }
     public void AttachDock(DockWindow dock)
     {
         if (ReferenceEquals(_dock, dock)) return;
         if (_dock is not null) DetachDock(_dock);
-        _dock = dock;
+        _dock = dock; _index = null;
         dock.LocationChanged += DockMoved; dock.SizeChanged += DockResized; dock.IsVisibleChanged += DockVisibility;
         PositionNearDock(); if (IsVisible) Refresh();
     }
     public void DetachDock(DockWindow dock)
     {
         if (!ReferenceEquals(_dock, dock)) return;
-        dock.LocationChanged -= DockMoved; dock.SizeChanged -= DockResized; dock.IsVisibleChanged -= DockVisibility; _dock = null;
+        dock.LocationChanged -= DockMoved; dock.SizeChanged -= DockResized; dock.IsVisibleChanged -= DockVisibility; _dock = null; _index = null;
         if (IsVisible) Refresh();
     }
     private void DockMoved(object? sender, EventArgs e) => PositionNearDock();
@@ -111,7 +121,7 @@ public partial class MainWindow : Window
     }
     public void ShowShelf()
     {
-        Session.Paster?.CaptureTarget(); var opening = !IsVisible; Show(); Refresh(); PositionNearDock(); Activate();
+        Session.Paster?.CaptureTarget(); var opening = !IsVisible; Show(); if (opening) ApplyAppearance(); else Refresh(); PositionNearDock(); Activate();
         if (opening) Motion.Reveal(LibrarySurface);
     }
     public void OpenSettings() => OpenSettings(null);
@@ -162,68 +172,99 @@ public partial class MainWindow : Window
             ItemList.ItemContainerStyle = style;
         }
     }
-    private void Refresh(bool applyAppearance = true)
+    private LibraryIndex BuildIndex()
     {
-        if (ItemList is null || IsLoaded && !IsVisible) return;
-        if (applyAppearance) ApplyAppearance();
-        var selected = Selected().Select(i => i.Id).ToHashSet();
-        var query = SearchBox.Text.Trim();
+        var panel = PanelContext;
+        var index = new LibraryIndex(Session.State, Session.Pins(panel));
+        _shown = null;
+        foreach (var (id, row) in _rowCache)
+        {
+            if (!index.Contains(row.Item)) _rowCache.Remove(id);
+            else row.Refresh();
+        }
         _updatingGroups = true;
-        var group = GroupFilter.SelectedItem as string ?? "All groups";
-        var groups = new[] { "All groups" }.Concat(Session.State.Items.Concat(Session.State.Trash.Select(t => t.Item)).Select(i => i.Group).Where(g => g.Length > 0).Distinct().OrderBy(g => g)).ToArray();
-        if (GroupFilter.ItemsSource is not string[] currentGroups || !currentGroups.SequenceEqual(groups))
-        { GroupFilter.ItemsSource = groups; GroupFilter.SelectedItem = groups.Contains(group) ? group : "All groups"; }
-        _updatingGroups = false;
-        group = GroupFilter.SelectedItem as string ?? "All groups";
-        var inPanel = Session.Pins(PanelContext).Select(i => i.Id).ToHashSet();
-        PinnedFilter.ToolTip = "Clips in " + Session.PanelName(PanelContext);
-        var isHistory = _filter == "History";
-        var history = isHistory ? ClipHistory.Entries(Session.State).ToArray() : Array.Empty<ShelfItem>();
-        var historyCount = isHistory ? history.Length : Session.State.Items.Count(i => i.InHistory) + Session.State.Trash.Count(t => t.Item.InHistory);
-        var source = isHistory ? history.AsEnumerable() : _filter == "Trash" ? Session.State.Trash.OrderByDescending(t => t.DeletedUtc).Select(t => t.Item) : Session.State.Items.Where(i => !i.HistoryOnly);
-        var available = Session.State.Items.Concat(Session.State.Trash.Select(t => t.Item)).Select(i => i.Id).ToHashSet();
-        foreach (var id in _rowCache.Keys.Where(id => !available.Contains(id)).ToArray()) _rowCache.Remove(id);
-        var next = new System.Collections.Generic.List<ItemRow>();
-        foreach (var item in source.Where(i => (!isHistory || HistorySource.SelectedIndex != 1 || i.CaptureOrigin == "ShareX") && (_filter != "Pinned" || inPanel.Contains(i.Id)) && (group == "All groups" || i.Group == group)).OrderByDescending(i => !isHistory && inPanel.Contains(i.Id)).ThenByDescending(i => isHistory ? i.LastSavedUtc ?? i.CreatedUtc : i.CreatedUtc))
-            if (query.Length == 0 || item.Title.Contains(query, StringComparison.OrdinalIgnoreCase) || item.Content.Contains(query, StringComparison.OrdinalIgnoreCase) || item.Group.Contains(query, StringComparison.OrdinalIgnoreCase))
-            {
-                if (!_rowCache.TryGetValue(item.Id, out var row) || !ReferenceEquals(row.Item, item)) _rowCache[item.Id] = row = new ItemRow(item);
-                else row.Refresh();
-                row.SetHistoryMode(isHistory); next.Add(row);
-            }
-        _refreshing = true;
         try
         {
-            _rows.Reconcile(next.ToArray());
-            foreach (var row in _rows.Where(r => selected.Contains(r.Item.Id) && !ItemList.SelectedItems.Contains(r))) ItemList.SelectedItems.Add(row);
+            var group = GroupFilter.SelectedIndex > 0 ? GroupFilter.SelectedItem as string : null;
+            if (GroupFilter.ItemsSource is not string[] old || !old.SequenceEqual(index.Groups))
+            {
+                GroupFilter.ItemsSource = index.Groups;
+                GroupFilter.SelectedIndex = group == null ? 0 : Math.Max(0, Array.IndexOf(index.Groups, group, 1));
+            }
         }
-        finally { _refreshing = false; }
-        EmptyState.Visibility = _rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        EmptyTitle.Text = isHistory ? (query.Length > 0 ? "No matching history" : "History is empty") : _filter == "Trash" ? "Trash is empty" : query.Length > 0 ? "No matching items" : "Your library is ready";
-        HistoryTools.Visibility = isHistory ? Visibility.Visible : Visibility.Collapsed;
-        HistoryCapture.IsChecked = Session.State.Settings.AutoSaveClipboard; ClearHistoryButton.IsEnabled = isHistory && history.Any(InHistorySource);
-        HistoryFilter.ToolTip = historyCount + " saved clips · used clips stay here";
-        AddHistoryButton.Visibility = isHistory ? Visibility.Visible : Visibility.Collapsed;
+        finally { _updatingGroups = false; }
+        PinnedFilter.ToolTip = "Clips in " + Session.PanelName(panel);
+        HistoryCapture.IsChecked = Session.State.Settings.AutoSaveClipboard;
+        HistoryFilter.ToolTip = index.HistoryCount + " saved clips · used clips stay here";
         TrashFilter.Content = "Trash " + Session.State.Trash.Count;
+        if (_editing is not null && !Session.State.Items.Contains(_editing)) { EditPanel.Visibility = Visibility.Collapsed; _editing = null; }
+        return index;
+    }
+
+    private void Refresh(bool applyAppearance = true)
+    {
+        _searchDelay.Stop();
+        if (ItemList is null || IsLoaded && !IsVisible) return;
+        if (applyAppearance) ApplyAppearance();
+        var index = _index ??= BuildIndex();
+        var isHistory = _filter == "History";
+        var shareX = isHistory && HistorySource.SelectedIndex == 1;
+        var group = GroupFilter.SelectedIndex > 0 ? GroupFilter.SelectedItem as string : null;
+        var result = index.Filter(_filter, SearchBox.Text, group, shareX);
+        if (!ReferenceEquals(_shown, result.Items))
+        {
+            var selected = ItemList.SelectedItems.Cast<ItemRow>().Select(r => r.Item.Id).ToHashSet();
+            var next = new ItemRow[result.Items.Count];
+            for (var i = 0; i < next.Length; i++)
+            {
+                var item = result.Items[i];
+                if (!_rowCache.TryGetValue(item.Id, out var row)) _rowCache[item.Id] = row = new ItemRow(item);
+                row.SetHistoryMode(isHistory);
+                next[i] = row;
+            }
+            _refreshing = true;
+            try
+            {
+                _rows.Reconcile(next);
+                if (selected.Count > 0)
+                {
+                    foreach (ItemRow row in ItemList.SelectedItems) selected.Remove(row.Item.Id);
+                    if (selected.Count > 0)
+                        foreach (var row in next)
+                            if (selected.Contains(row.Item.Id)) ItemList.SelectedItems.Add(row);
+                }
+                _shown = result.Items;
+            }
+            finally { _refreshing = false; }
+            UpdateSelection();
+        }
+        EmptyState.Visibility = _rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmptyTitle.Text = result.IsFiltered ? (isHistory ? "No matching history" : "No matching items")
+            : _filter switch { "Trash" => "Trash is empty", "History" => "History is empty", "Pinned" => "No pinned clips", _ => "Your library is ready" };
+        EmptyHint.Text = result.IsFiltered ? "Try another search or filter" : _filter switch {
+            "Trash" => "Removed clips can be restored here", "History" => "Saved clips appear here",
+            "Pinned" => "Pin a clip to this panel with Ctrl+P", _ => "Files, images, links and text" };
+        EmptyPasteHint.Visibility = !result.IsFiltered && _filter == "All" ? Visibility.Visible : Visibility.Collapsed;
+        HistoryTools.Visibility = isHistory ? Visibility.Visible : Visibility.Collapsed;
+        ClearHistoryButton.IsEnabled = isHistory && (shareX ? index.HasShareXHistory : index.HistoryCount != 0);
+        AddHistoryButton.Visibility = isHistory ? Visibility.Visible : Visibility.Collapsed;
+        RestoreButton.Visibility = _filter == "Trash" ? Visibility.Visible : Visibility.Collapsed;
+        CountLabel.Text = result.IsFiltered ? $"{_rows.Count} / {result.Total}" : result.Total.ToString();
+        SyncSearchChrome();
+        if (_activeFilter == _filter) return;
         foreach (var button in new[] { AllFilter, PinnedFilter, HistoryFilter, TrashFilter })
         {
             var active = (string)button.Tag == _filter;
             button.SetResourceReference(BackgroundProperty, active ? "Selected" : "Raised");
             System.Windows.Automation.AutomationProperties.SetItemStatus(button, active ? "Selected filter" : "");
         }
-        RestoreButton.Visibility = _filter == "Trash" ? Visibility.Visible : Visibility.Collapsed;
-        if (_editing is not null && !Session.State.Items.Any(i => ReferenceEquals(i, _editing))) { EditPanel.Visibility = Visibility.Collapsed; _editing = null; }
-        var total = _filter switch
-        {
-            "Trash" => Session.State.Trash.Count,
-            "History" => history.Length,
-            "Pinned" => Session.State.Items.Count(i => !i.HistoryOnly && inPanel.Contains(i.Id)),
-            _ => Session.State.Items.Count(i => !i.HistoryOnly)
-        };
-        var isFiltered = query.Length > 0 || group != "All groups" || (isHistory && HistorySource.SelectedIndex == 1);
-        CountLabel.Text = isFiltered ? $"{_rows.Count} / {total}" : total.ToString();
-        SyncSearchChrome();
-        UpdateSelection();
+        if (_activeFilter != null && IsVisible) Motion.FilterChanged(_rows.Count == 0 ? EmptyState : ItemList);
+        _activeFilter = _filter;
+    }
+    private string? _activeFilter;
+    internal void FlushSearch()
+    {
+        if (_searchDelay.IsEnabled) Refresh(false);
     }
     private System.Collections.Generic.List<ShelfItem> Selected() => ItemList?.SelectedItems.Cast<ItemRow>().Select(r => r.Item).ToList() ?? new();
     private void UpdateSelection()
@@ -243,12 +284,16 @@ public partial class MainWindow : Window
         SearchBox.Padding = new Thickness(8, 6, hasQuery ? 30 : 8, 6);
     }
     private void OnSelection(object sender, SelectionChangedEventArgs e) { if (!_refreshing) UpdateSelection(); }
-    private void OnSearch(object sender, TextChangedEventArgs e) { SyncSearchChrome(); _searchDelay.Stop(); _searchDelay.Start(); }
+    private void OnSearch(object sender, TextChangedEventArgs e)
+    {
+        SyncSearchChrome();
+        _searchDelay.Stop();
+        if (SearchBox.Text.Length == 0) Refresh(false);
+        else if (IsVisible) _searchDelay.Start();
+    }
     private void OnClearSearch(object sender, RoutedEventArgs e)
     {
         SearchBox.Clear();
-        _searchDelay.Stop();
-        Refresh(false);
         SearchBox.Focus();
     }
     private void QueueGeometrySave()
@@ -267,7 +312,7 @@ public partial class MainWindow : Window
         capture();
         var added = Session.State.Items.Where(i => !before.Contains(i.Id)).Select(i => i.Id).ToArray();
         if (added.Length == 0) return;
-        _filter = "All"; SearchBox.Clear(); GroupFilter.SelectedItem = "All groups"; Refresh();
+        _filter = "All"; SearchBox.Clear(); GroupFilter.SelectedIndex = 0; Refresh();
         var rows = _rows.ToDictionary(r => r.Item.Id); _refreshing = true;
         try
         {
@@ -393,7 +438,7 @@ public partial class MainWindow : Window
     }
     public void EditItem(ShelfItem item)
     {
-        ShowShelf(); _filter = "All"; SearchBox.Clear(); GroupFilter.SelectedItem = "All groups"; Refresh();
+        ShowShelf(); _filter = "All"; SearchBox.Clear(); GroupFilter.SelectedIndex = 0; Refresh();
         var row = _rows.FirstOrDefault(r => r.Item.Id == item.Id);
         if (row is null) return;
         ItemList.SelectedItems.Clear(); ItemList.SelectedItem = row; ItemList.ScrollIntoView(row); OnEdit(this, new RoutedEventArgs());
@@ -549,6 +594,7 @@ public partial class MainWindow : Window
     }
     internal bool QuickPasteSlot(int slot)
     {
+        FlushSearch();
         if (_editing is not null || _filter == "Trash" || slot < 0 || slot >= _rows.Count) return false;
         var row = _rows[slot];
         ItemList.SelectedItems.Clear();
@@ -618,9 +664,12 @@ public partial class MainWindow : Window
             }
         }
         else if (Keyboard.Modifiers != ModifierKeys.None) return;
-        else if (key == Key.Down && SearchBox.IsKeyboardFocusWithin && _rows.Count > 0)
+        else if (key == Key.Down && SearchBox.IsKeyboardFocusWithin)
         {
+            FlushSearch();
+            if (_rows.Count == 0) return;
             if (ItemList.SelectedIndex < 0) ItemList.SelectedIndex = 0;
+            ItemList.ScrollIntoView(ItemList.SelectedItem);
             ItemList.UpdateLayout();
             var container = ItemList.ItemContainerGenerator.ContainerFromIndex(Math.Max(0, ItemList.SelectedIndex)) as UIElement;
             if (container is null || !container.Focus()) ItemList.Focus();
@@ -631,7 +680,7 @@ public partial class MainWindow : Window
         else if (key == Key.F2 && Keyboard.FocusedElement is not TextBox) { OnEdit(this, e); e.Handled = true; }
         else if (key == Key.Enter && Keyboard.FocusedElement is not TextBox and not ButtonBase and not ComboBox and not ComboBoxItem) { if (_filter == "Trash") Session.RestoreTrash(Selected()); else Session.Paste(Selected()); e.Handled = true; }
         else if (key == Key.Delete && Keyboard.FocusedElement is not TextBox) { OnRemove(this, e); e.Handled = true; }
-        else if (key == Key.Escape) { if (SearchBox.Text.Length > 0) { SearchBox.Clear(); _searchDelay.Stop(); Refresh(false); } else Hide(); e.Handled = true; }
+        else if (key == Key.Escape) { if (SearchBox.Text.Length > 0) { SearchBox.Clear(); } else Hide(); e.Handled = true; }
         else if (key == Key.Space && Keyboard.FocusedElement is not TextBox and not ButtonBase and not ComboBox and not ComboBoxItem && Selected().Count == 1)
         { new PreviewWindow(Selected()[0], this).Show(); e.Handled = true; }
     }

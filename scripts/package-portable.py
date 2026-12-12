@@ -27,14 +27,14 @@ def publish(dotnet, output):
     for project in ("ClipDrop.Windows", "ClipDrop.BrowserHost"):
         subprocess.run([dotnet, "publish", str(ROOT / "src" / project), "-c", "Release", "-r", "win-x64",
                         "--self-contained", "true", "-p:PublishSingleFile=false", "--disable-build-servers", "-m:1", "-o", str(output)], check=True)
-    shutil.copytree(ROOT / "browser", output / "browser", dirs_exist_ok=True)
+    runpy.run_path(str(ROOT / "scripts/package-chrome.py"))["stage_browser"](ROOT, output)
     manifest = {"name": "com.nasaat.clipdrop.downloads", "description": "ClipDrop recent downloads", "path": "ClipDrop.BrowserHost.exe", "type": "stdio", "allowed_origins": ["chrome-extension://iedbmkchlbjjabmopniipnffmdjdpmmn/"]}
     (output / "com.nasaat.clipdrop.downloads.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     for name in ("LICENSE", "README.md", "README.ru.md", "THIRD-PARTY-NOTICES.md"):
         shutil.copy2(ROOT / name, output / name)
-    patch_notes = ROOT / "ASTRA_CHANGES.md"
-    if patch_notes.exists():
-        shutil.copy2(patch_notes, output / patch_notes.name)
+    for name in ("ASTRA_CHANGES.md", "ASTRA_CHANGES_R2.md"):
+        if (ROOT / name).is_file():
+            shutil.copy2(ROOT / name, output / name)
     (output / "docs").mkdir(exist_ok=True)
     for name in ("RELEASE.md", "VERSIONING.md", "SHAREX.md", "BACKUP_RESTORE.md"):
         shutil.copy2(ROOT / "docs" / name, output / "docs" / name)

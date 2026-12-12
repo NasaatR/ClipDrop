@@ -9,6 +9,7 @@ import {
   normalizePrefs,
   middleTruncateFileName,
   filterRecentItems,
+  recentView,
   formatSettingsDiff,
   exportSettingsSnapshot,
   parseSettingsSnapshot
@@ -619,4 +620,41 @@ test("worker restricts callers, honors pause and handles alarm API failures inde
     assert.deepEqual(await command("reconfigure"), {ok: true, alarmOk: false});
     assert.equal(m.searchCalls(), 2);
   } finally { globalThis.chrome = old; }
+});
+
+test("recent view distinguishes the local 25 from the entire catalog", () => {
+  const recentPreview = Array.from({length: 30}, (_, i) => ({path: "C:/Работа/Shot-" + i + ".mov"}));
+  const state = {syncedCount: 117, recentPreview};
+  const all = recentView(state);
+  assert.equal(all.count, "Latest 25 of 117");
+  assert.deepEqual(all.items, recentPreview.slice(0, 25));
+  assert.equal(recentView(state, "  РАБОТА/shot-24 ").count, "1 / 25 recent");
+  assert.equal(recentView(state, "shot-29").count, "0 / 25 recent");
+  assert.equal(recentPreview.length, 30);
+});
+
+test("pause hides stale paths and counts even before host acknowledgement", () => {
+  const stale = {enabled: false, syncedCount: 22, recentPreview: [{path:"D:/Plans/May.pdf"}]};
+  assert.deepEqual(recentView(stale, "Plans"), {paused: true, items: [], filtered: [], count: ""});
+  assert.equal(recentView({...stale, enabled: true}).count, "Latest 1 of 22");
+});
+
+test("partial or corrupt profile entries cannot shadow valid preview paths", () => {
+  const item = {path: "D:/Кадр.webp"};
+  const recentPreview = [null, {}, false, {path: 27}, {path: ""}, item];
+  for (const syncedCount of [0, "35", -1, null, 2.5, Infinity]) {
+    const view = recentView({syncedCount, recentPreview}, null);
+    assert.deepEqual(view.filtered, [item]);
+    assert.equal(view.count, "1 total");
+  }
+  assert.equal(recentView().count, "");
+  assert.equal(recentView({recentPreview: "abc"}).count, "");
+});
+
+test("clearing a filter restores order, including case-folded folder and extension matches", () => {
+  const recentPreview = [{path:"D:/A/One.JPG"}, {path:"D:/B/One.jpg"}, {path:"D:/A/Two.PSD"}];
+  const state = {recentPreview, syncedCount: 3};
+  assert.deepEqual(recentView(state, ".jpg").filtered, recentPreview.slice(0, 2));
+  assert.equal(recentView(state, "/a/").count, "2 / 3");
+  assert.deepEqual(recentView(state, "  ").filtered, recentPreview);
 });

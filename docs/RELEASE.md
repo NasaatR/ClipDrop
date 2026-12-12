@@ -1,26 +1,19 @@
-# ClipDrop 4.4 Preview
+# ClipDrop 4.5 Preview
 
-Close ClipDrop and run ClipDrop_v4.4_windows-x64_setup.exe (or extract
-ClipDrop_v4.4_windows-x64_portable.zip) over your installation. Clips, panels,
-settings and custom icon overrides carry forward.
+## Library and controls
 
-## Highlights in 4.4 Preview
+- Search by title, text, group or full file path. Results reuse the current tab's ordering while you type. Clear a filter immediately with Escape. The count shows matches within that tab.
+- Quick paste and keyboard navigation apply pending search text before choosing a result.
+- Buttons, switches and tab changes use short transitions without moving adjacent controls. Turning motion off settles current transitions. Graphite, Paper and Midnight keep neutral fills and outlines.
 
-- **Strict Achromatic Monochrome (`R=G=B`) & Line Icons:** Graphite, Paper, and
-  Midnight (`#080808`) render with equal RGB channels across WPF and Chrome
-  companion UI (`@media (prefers-color-scheme: dark)` for Chrome 120+). Legacy
-  colored accents, shell icons, and custom PNG icons display in grayscale while
-  preserving original RGB values for export. 28 crisp vector line icons (plus
-  alternate Save and Downloads variants) and a neutral monochrome `ClipDrop.ico`
-  replace colored glass artwork and emoji fallbacks.
-- **RU/EN Physical Shortcuts & Snapshot Review:** `Ctrl+Shift+C` /
-  `Ctrl+Shift+V` copy and review portable settings in both Settings and Chrome
-  popup (using layout-independent virtual keys and `KeyboardEvent.code`),
-  `Backups → Import settings…` previews file imports, candidate validation stays
-  atomic, and later edits cleanly invalidate stale undo state.
-- **DPI, Motion, Transfers & Native Host Hardening:** Coalesced per-monitor DPI
-  reflow (`WindowPlacement.OnScaleChanged` / `FitToMonitor`), reduced-motion
-  settling, 64 KiB streaming `VirtualFileReader` with partial rollback, strict
-  UTF-8/duplicate-key JSON (`SnapshotJson`), hardened `ClipDrop.BrowserHost.exe`
-  (512 KiB cap, 15s pipe timeout, named mutex, drive-qualified path checks), and
-  serialized MV3 worker scheduling/pause clearing. See [ASTRA_CHANGES.md](../ASTRA_CHANGES.md).
+## Chrome Downloads
+
+- Press `Ctrl+F` or `/` to filter the latest 25 files. Use the arrow keys, Home and End to move. Enter copies the full path and Shift+Enter shows the file in its folder.
+- The popup reports the latest successful sync, preserves focus during refresh and checks settings before applying them. Turning Share off clears the preview while the host acknowledges the pause.
+- To update just the companion, extract `ClipDrop_v4.5_chrome-companion.zip`. Copy the files inside `chrome` into the folder already loaded by Chrome. Select **Reload** in `chrome://extensions` and choose **Sync now** in the popup. Keep the extension installed to retain settings.
+
+## Desktop updates
+
+Quit ClipDrop from the tray before upgrading the desktop app. The per-user installation identity, saved library and panels, schema 15, custom artwork, extension ID and native host protocol are unchanged. If you move a portable copy, use **Settings → Downloads → Connect Chrome** to register its new location.
+
+[Round 2 source and verification notes](../ASTRA_CHANGES_R2.md)

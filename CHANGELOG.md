@@ -1,5 +1,15 @@
 # Changelog
 
+## 4.5 Preview
+
+Library caches group choices and ordered tabs while you type. File path matches,
+live counts and an immediate quick-paste refresh keep results in sync. Switches
+and buttons settle when motion is disabled. The Chrome popup retains keyboard
+focus across syncs, distinguishes recent matches from the catalog total and
+validates settings before import. A standalone companion ZIP shares the desktop
+payload. The host test supports both Windows PowerShell 5.1 and PowerShell 7.
+See [Round 2](ASTRA_CHANGES_R2.md) for the source overlay and verification.
+
 ## 4.4 Preview
 
 - **Strict Achromatic Monochrome UI & Vector Line Icons:** Projected Midnight (`#080808`), custom accents, backgrounds, picker previews, shell file icons, and custom PNG icons to strict neutral `R=G=B` grayscale (preserving saved RGB values for export), replaced legacy colored glass PNGs and emoji fallbacks with 28 crisp monochrome line-icon geometries (plus alternate Save/Downloads variants) and monochrome `ClipDrop.ico`, and removed all colored vertical borders and non-gray companion CSS values (`@media (prefers-color-scheme: dark)` for Chrome 120+ parity).

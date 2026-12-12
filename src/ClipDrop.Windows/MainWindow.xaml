@@ -19,7 +19,13 @@
   <Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <Grid Background="{DynamicResource Surface}" Margin="12,0,8,0">
    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-   <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Text="Library" FontWeight="SemiBold" FontSize="15"/><TextBlock x:Name="CountLabel" Margin="8,2,0,0" Foreground="{DynamicResource Muted}"/></StackPanel>
+   <Grid VerticalAlignment="Center">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <TextBlock Text="Library" FontWeight="SemiBold" FontSize="15"/>
+    <TextBlock Grid.Column="1" x:Name="CountLabel" AutomationProperties.LiveSetting="Polite"
+               TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+               Margin="8,2,2,0" Foreground="{DynamicResource Muted}"/>
+   </Grid>
    <Button Grid.Column="1" Content="Panels" Click="OnPanels" FontSize="12" Padding="8,5" Background="Transparent" ToolTip="Saved panels · save the current selection as a set" AutomationProperties.Name="Saved panels"/>
    <Button Grid.Column="2" Content="More" Click="OnLibraryMenu" FontSize="12" Padding="8,5" Background="Transparent" ToolTip="Library options" AutomationProperties.Name="Library options"/>
    <Button Grid.Column="3" Style="{StaticResource IconButton}" Click="OnHide" ToolTip="Hide Library" AutomationProperties.Name="Hide Library"><views:AppIcon Kind="Close" Width="16" Height="16"/></Button>
@@ -28,7 +34,7 @@
    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="OnPaste" ToolTip="Save clipboard directly to Library · Ctrl+V" AutomationProperties.Name="Save clipboard"><views:AppIcon Kind="Save" /></Button>
    <Button DockPanel.Dock="Right" Content="Add files" Click="OnAddFiles" FontSize="12" Padding="8,5" ToolTip="Add files directly to Library · Ctrl+O" AutomationProperties.Name="Add files"/>
    <Grid Margin="2">
-    <TextBox x:Name="SearchBox" TextChanged="OnSearch" VerticalContentAlignment="Center" Padding="8,6,8,6" ToolTip="Search shelf · Ctrl+F" AutomationProperties.Name="Search shelf"/>
+    <TextBox x:Name="SearchBox" TextChanged="OnSearch" VerticalContentAlignment="Center" Padding="8,6,8,6" ToolTip="Find a name, path, group or text · Ctrl+F" AutomationProperties.Name="Search shelf"/>
     <TextBlock Text="Search  Ctrl+F" Foreground="{DynamicResource Muted}" Margin="9,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
     <Button x:Name="ClearSearchButton" Content="×" Click="OnClearSearch" Width="24" Height="24" MinHeight="0" MinWidth="0" Padding="0" Margin="0,0,4,0" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12" Background="Transparent" Visibility="Collapsed" ToolTip="Clear search · Escape" AutomationProperties.Name="Clear search"/>
    </Grid>
@@ -65,8 +71,8 @@
    <StackPanel x:Name="EmptyState" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False" Margin="12">
     <views:AppIcon Kind="Save" Width="38" Height="38" Margin="0,0,0,14"/>
     <TextBlock x:Name="EmptyTitle" Text="Drop something here" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-    <TextBlock Text="Files, images, links and text" Foreground="{DynamicResource Muted}" Margin="0,7,0,0" HorizontalAlignment="Center"/>
-    <TextBlock Text="or paste with Ctrl+V" Foreground="{DynamicResource Muted}" Margin="0,5,0,0" HorizontalAlignment="Center"/>
+    <TextBlock x:Name="EmptyHint" Text="Files, images, links and text" Foreground="{DynamicResource Muted}" Margin="0,7,0,0" HorizontalAlignment="Center"/>
+    <TextBlock x:Name="EmptyPasteHint" Text="or paste with Ctrl+V" Foreground="{DynamicResource Muted}" Margin="0,5,0,0" HorizontalAlignment="Center"/>
    </StackPanel>
    <Border x:Name="DropCue" Visibility="Collapsed" Background="{DynamicResource Selected}" BorderBrush="{DynamicResource Ink}" BorderThickness="1" CornerRadius="6" IsHitTestVisible="False" Opacity="0.95"><TextBlock Text="Save to Library" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="18"/></Border>
   </Grid>

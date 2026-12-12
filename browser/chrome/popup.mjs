@@ -1,7 +1,7 @@
 import {
   DEFAULT_PREFS,
   exportSettingsSnapshot,
-  filterRecentItems,
+  recentView,
   formatSettingsDiff,
   middleTruncateFileName,
   normalizePrefs,
@@ -49,7 +49,8 @@ let writes = Promise.resolve();
 let rendering = 0, syncing = 0;
 let lastSaved = null, lastListKey = null;
 let writing = false, sliding = false;
-let pasteRequest = 0;
+let pasteRequest = 0, copyRequest = 0;
+const copyTimers = new WeakMap();
 const prefsDetails = document.querySelector("#prefsDetails");
 const importPrefs = document.querySelector("#importPrefs");
 const review = document.querySelector("#jsonReview");
@@ -87,15 +88,19 @@ function renderBadge(state) {
 }
 
 async function copyFilePath(item, button) {
+  if (!currentPrefs.enabled) return;
+  const request = ++copyRequest;
   try {
     await navigator.clipboard.writeText(item.path || item.name);
-    if (button) {
+    if (request !== copyRequest || !currentPrefs.enabled) return;
+    if (button && button.isConnected !== false) {
       button.textContent = "Copied";
-      setTimeout(() => { if (button.isConnected !== false) button.textContent = "Copy"; }, 1200);
+      clearTimeout(copyTimers.get(button));
+      copyTimers.set(button, setTimeout(() => { if (button.isConnected !== false) button.textContent = "Copy"; }, 1200));
     }
-    prefsFeedback.textContent = `Copied ${middleTruncateFileName(item.path || item.name, 26)}.`;
+    prefsFeedback.textContent = "File path copied.";
   } catch {
-    prefsFeedback.textContent = "Clipboard unavailable — hover row to view full path.";
+    if (request === copyRequest && currentPrefs.enabled) prefsFeedback.textContent = "Clipboard unavailable. Hover over the file to see its path.";
   }
 }
 
@@ -107,35 +112,62 @@ async function reveal(item) {
   }
 }
 
+const outlines = {
+  image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.5"/><path d="m5 19 5-5 3 3 4-5 4 4"/>',
+  video: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m10 9 5 3-5 3z"/>',
+  archive: '<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11h14V8m-9 4h4"/>',
+  file: '<path d="M13 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9zM13 3v6h6M9 13h6m-6 4h4"/>'
+};
+function fileIcon(path) {
+  const icon = document.createElement("span");
+  icon.className = "file-icon";
+  icon.setAttribute("aria-hidden", "true");
+  const kind = /\.(webp|png|jpe?g|gif|bmp|tiff?|svg|avif|heic|psd)$/i.test(path) ? "image"
+    : /\.(mov|avi|mp4|mkv|webm|m4v)$/i.test(path) ? "video"
+    : /\.(zip|7z|rar|tar|gz)$/i.test(path) ? "archive" : "file";
+  // Only constant SVG paths enter the markup. Filenames are text nodes.
+  icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + outlines[kind] + '</svg>';
+  return icon;
+}
+
+// Tab visits the active row and its actions once. Arrow keys move between rows.
+function setActiveRow(row) {
+  for (const candidate of recentList.querySelectorAll(".recent-item")) {
+    const index = candidate === row ? 0 : -1;
+    candidate.tabIndex = index;
+    for (const button of candidate.querySelectorAll("button")) button.tabIndex = index;
+  }
+}
+
 function renderRecent(state) {
-  const allItems = currentPrefs.enabled && state.enabled !== false && Array.isArray(state.recentPreview)
-    ? state.recentPreview.filter(item => item && typeof item.path === "string").slice(0, 25) : [];
+  const paused = !currentPrefs.enabled || state.enabled === false;
+  if (paused) {
+    recentFilter.value = "";
+    copyRequest++;
+    if (prefsFeedback.textContent === "File path copied.") prefsFeedback.textContent = "";
+  }
   const query = recentFilter.value;
+  const {items: allItems, filtered, count} = recentView({...state, enabled: !paused}, query);
   // Native revision and badge writes must not tear down the focused list.
-  const key = JSON.stringify([state.enabled, state.syncedCount, query, allItems]);
+  const key = JSON.stringify([paused, count, query, allItems]);
   if (key === lastListKey) return;
   lastListKey = key;
   const previous = document.activeElement?.closest?.(".recent-item");
   const focusPath = previous?.title;
   const action = previous && document.activeElement !== previous ? document.activeElement.className : "";
-  const filtered = filterRecentItems(allItems, query);
+  const hadFilterFocus = document.activeElement === recentFilter || document.activeElement === clearFilter;
+  const previousScroll = recentList.scrollTop;
   let moveFocus;
 
   recentFilterWrap.hidden = allItems.length === 0;
   clearFilter.hidden = query.length === 0;
   recentList.textContent = "";
 
-  if (allItems.length === 0) {
-    recentCount.textContent = "";
-  } else if (query.trim().length > 0) {
-    recentCount.textContent = `${filtered.length} / ${allItems.length}`;
-  } else {
-    recentCount.textContent = `${state.syncedCount ?? allItems.length} total`;
-  }
-
+  recentCount.textContent = count;
+  if (!allItems.length && hadFilterFocus) enabled.focus();
   recentEmpty.hidden = filtered.length > 0;
   if (filtered.length === 0) {
-    recentEmpty.textContent = state.enabled === false
+    recentEmpty.textContent = paused
       ? "Sharing is paused. Toggle Share above to resume."
       : allItems.length > 0
         ? "No matching synced files."
@@ -146,9 +178,10 @@ function renderRecent(state) {
     const li = document.createElement("li");
     li.className = "recent-item";
     li.tabIndex = index === 0 ? 0 : -1;
+    li.addEventListener("focusin", () => setActiveRow(li));
     li.title = item.path || item.name;
     li.setAttribute("aria-label", item.path || item.name || "Synced file");
-    li.setAttribute("aria-keyshortcuts", "Enter Control+C Shift+Enter");
+    li.setAttribute("aria-keyshortcuts", "Enter Control+C Control+Shift+C Shift+Enter");
 
     const name = document.createElement("span");
     name.className = "recent-name";
@@ -164,6 +197,7 @@ function renderRecent(state) {
     if (Number.isInteger(item.id) && typeof chrome?.downloads?.show === "function") {
       const showBtn = document.createElement("button");
       showBtn.type = "button";
+      showBtn.tabIndex = li.tabIndex;
       showBtn.className = "show-path";
       showBtn.title = "Show in folder (Shift+Enter)";
       showBtn.setAttribute("aria-label", `Show ${item.name || "file"} in folder`);
@@ -177,6 +211,7 @@ function renderRecent(state) {
 
     const copy = document.createElement("button");
     copy.type = "button";
+    copy.tabIndex = li.tabIndex;
     copy.className = "copy-path";
     copy.textContent = "Copy";
     copy.title = "Copy full file path (Enter)";
@@ -240,17 +275,17 @@ function renderRecent(state) {
       }
     });
 
-    li.append(name, time, actions);
+    li.append(name, time, actions, fileIcon(item.path));
     recentList.append(li);
     if (focusPath && focusPath === li.title) moveFocus = action ? li.querySelector("." + action) ?? li : li;
   });
   if (focusPath) {
-    const row = moveFocus?.closest(".recent-item");
-    if (row) {
-      recentList.querySelector(".recent-item").tabIndex = -1;
-      row.tabIndex = 0;
-    }
-    (moveFocus ?? (allItems.length ? recentFilter : syncBtn)).focus({preventScroll: true});
+    recentList.scrollTop = previousScroll;
+    const fallback = allItems.length ? recentFilter : enabled;
+    (moveFocus ?? fallback).focus({preventScroll: true});
+    moveFocus?.scrollIntoView?.({block: "nearest"});
+  } else {
+    recentList.scrollTop = 0;
   }
 }
 
@@ -296,9 +331,17 @@ async function render() {
     const visible = {...state, enabled: currentPrefs.enabled};
     renderBadge(visible);
     if (!syncInFlight) {
-      status.textContent = (state.status || "In ClipDrop Settings → Downloads, choose Connect Chrome") +
-        (state.lastSync ? " · " + formatTime(state.lastSync) : "");
+      const time = formatTime(state.lastSync);
+      if (!currentPrefs.enabled) {
+        status.textContent = state.status?.startsWith("Paused") ? state.status.replace(/^Paused · (.)/, (_, initial) => initial.toUpperCase()) : "Clearing local list…";
+      } else if (state.status?.startsWith("Connected")) {
+        status.textContent = time ? "Last sync " + time : "Downloads are up to date";
+      } else {
+        status.textContent = state.status?.startsWith("Paused") ? "Waiting for sync…"
+          : (state.status || "Choose Connect Chrome in ClipDrop Settings → Downloads.");
+      }
     }
+    if (!jsonBoxWrap.hidden) previewImport();
     renderRecent(visible);
   } catch {
     if (request === rendering) status.textContent = "Cannot read this profile. Reopen the popup to retry.";
@@ -307,14 +350,16 @@ async function render() {
 
 async function synchronize(type = "sync") {
   const request = ++syncing;
-  syncInFlight = syncBtn.disabled = true;
+  syncInFlight = true;
+  syncBtn.setAttribute("aria-disabled", "true");
   syncBtn.setAttribute("aria-busy", "true");
   status.textContent = "Syncing…";
   let response;
   try { response = await chrome.runtime.sendMessage({type}); }
   catch { response = {ok: false}; }
   if (request !== syncing) return;
-  syncInFlight = syncBtn.disabled = false;
+  syncInFlight = false;
+  syncBtn.removeAttribute("aria-disabled");
   syncBtn.removeAttribute("aria-busy");
   await render();
   if (request !== syncing) return;
@@ -333,7 +378,11 @@ async function persistPrefs(nextPrefs, messageType = "sync", promote = false) {
   const patch = {...normalized, ...(promote ? {defaultPrefs: normalized} : {})};
   writing = true;
   renderPrefsUI(normalized);
-  if (!normalized.enabled) renderRecent({...latestState, enabled: false});
+  if (!normalized.enabled) {
+    renderBadge({enabled: false});
+    status.textContent = "Clearing local list…";
+    renderRecent({...latestState, enabled: false});
+  }
   saveState.textContent = "Saving…";
   // Serialize writes only. A missing native host must not hold up the next edit.
   const write = writes.then(async () => {
@@ -369,10 +418,11 @@ enabled.addEventListener("change", async () => {
   await persistPrefs({...currentPrefs, enabled: enabled.checked}, "sync");
 });
 
-syncBtn.addEventListener("click", () => void synchronize("sync"));
+syncBtn.addEventListener("click", () => { if (!syncInFlight) void synchronize("sync"); });
 
 recentFilter.addEventListener("input", () => renderRecent(latestState));
 recentFilter.addEventListener("keydown", e => {
+  if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.key === "ArrowDown") {
     const first = recentList.querySelector(".recent-item");
     if (first) {
@@ -470,6 +520,7 @@ function commitNumericInput() {
 }
 
 maxItemsInput.addEventListener("keydown", e => {
+  if (e.isComposing) return;
   if (e.key === "Enter") {
     e.preventDefault();
     commitNumericInput();
@@ -526,11 +577,17 @@ function editJson(target, text = "", promote = false) {
 
 function previewImport() {
   if (!review) return;
+  applyJson.disabled = applyJsonDefault.disabled = true;
+  jsonBox.removeAttribute("aria-invalid");
   if (!jsonBox.value.trim()) { review.textContent = "Only ClipDrop companion preferences are imported."; return; }
   try {
     const changes = formatSettingsDiff(currentPrefs, parseSettingsSnapshot(jsonBox.value));
     review.textContent = changes.join(" · ") || "No preference changes";
-  } catch { review.textContent = "Enter a complete companion settings snapshot."; }
+    applyJson.disabled = applyJsonDefault.disabled = false;
+  } catch {
+    jsonBox.setAttribute("aria-invalid", "true");
+    review.textContent = "Enter a complete companion settings snapshot.";
+  }
 }
 
 importPrefs?.addEventListener("click", () => {
@@ -601,6 +658,7 @@ function closeJsonEditor() {
 closeJson.addEventListener("click", closeJsonEditor);
 
 jsonBox.addEventListener("keydown", e => {
+  if (e.isComposing) return;
   if (e.key === "Escape") {
     e.preventDefault();
     e.stopPropagation();
@@ -647,7 +705,7 @@ document.addEventListener("keydown", e => {
   }
   const isSlash = !inField && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.code === "Slash" || (!e.code && e.key === "/"));
   const isFind = (e.ctrlKey || e.metaKey) && !e.shiftKey && (e.code === "KeyF" || (!e.code && e.key?.toLowerCase() === "f"));
-  if (isSlash || isFind) {
+  if (isSlash || (isFind && (!inField || e.target === recentFilter))) {
     if (!recentFilterWrap.hidden) {
       e.preventDefault();
       recentFilter.focus();
@@ -661,6 +719,7 @@ document.addEventListener("keydown", e => {
       e.preventDefault();
       recentFilter.value = "";
       renderRecent(latestState);
+      recentFilter.focus();
     }
   }
 });

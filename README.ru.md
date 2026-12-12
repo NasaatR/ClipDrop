@@ -1,7 +1,7 @@
 # ClipDrop
 
 [![Windows CI](https://github.com/NasaatR/ClipDrop/actions/workflows/windows.yml/badge.svg)](https://github.com/NasaatR/ClipDrop/actions/workflows/windows.yml)
-[![Release](https://img.shields.io/badge/release-v4.4%20Preview-111111)](https://github.com/NasaatR/ClipDrop/releases/tag/v4.4)
+[![Release](https://img.shields.io/badge/source-v4.5%20Preview-111111)](https://github.com/NasaatR/ClipDrop/releases)
 ![Platform](https://img.shields.io/badge/.NET%2010-Windows%20x64-242424)
 ![Companion](https://img.shields.io/badge/Chrome-MV3-333333)
 [![License: MIT](https://img.shields.io/badge/license-MIT-444444)](LICENSE)
@@ -12,7 +12,7 @@
 
 ## Установка и быстрый старт
 
-- **Текущая версия:** **4.4 Preview** · [Установщик Windows x64](https://github.com/NasaatR/ClipDrop/releases/tag/v4.4) (автономный .NET 10, NSIS без прав администратора, неподписанное preview) или portable ZIP.
+- **Версия исходников 4.5 Preview.** [Опубликованные сборки для Windows x64](https://github.com/NasaatR/ClipDrop/releases) доступны в виде установщика NSIS или portable ZIP.
 - **Обновление:** закрой ClipDrop через трей и запусти установщик поверх текущей папки — клипы, панели, настройки и иконки сохранятся.
 - **Как работать:** нажми **Save** (или перетащи объект на док), чтобы сохранить из буфера. Клик по карточке вставляет в предыдущее окно, перетаскивание копирует файл/текст. Одноразовые клипы после переноса уходят в **Trash** (`Ctrl+Z` возвращает); нажми **пин** в углу (`Ctrl+K`), чтобы оставить клип навсегда.
 
@@ -55,6 +55,16 @@
 | `Delete` / `Ctrl+Z` / `Escape` | В корзину · отменить удаление · очистить поиск / сбросить ввод / скрыть |
 | Downloads (`Shift+Enter` / `Ctrl+Shift+C`) | Открыть папку · копировать пути. `Ctrl+A` выделяет всё в окне Downloads приложения. |
 
+## Изменения в 4.5 Preview
+
+Поиск в Library учитывает путь к файлу. Сортировка и список групп сохраняются при вводе, а быстрая вставка учитывает последний запрос. Анимации кнопок и переключателей учитывают настройки Windows. В расширении `Ctrl+F` переводит фокус в поиск по последним 25 файлам. Стрелками выбери строку, `Enter` скопирует путь, `Shift+Enter` откроет папку.
+
+### Обновление расширения Chrome
+
+Собери ZIP одной командой `python -B scripts/package-chrome.py` или `.\scripts\package.ps1 -ChromeOnly`. Для этой сборки достаточно Python 3. Архив и контрольная сумма SHA-256 появятся в `artifacts/release`. Для повторной локальной сборки укажи новый каталог через `--output`.
+
+При первом подключении выбери в ClipDrop **Settings → Downloads → Connect Chrome**. Распакуй ZIP и загрузи вложенную папку `chrome` через **Load unpacked** на `chrome://extensions`. Для обновления скопируй содержимое папки `chrome` в ранее подключённую папку, нажми **Reload**, затем **Sync now**. Удалять расширение не нужно. [Инструкция и результаты проверок](ASTRA_CHANGES_R2.md).
+
 ## Сборка и проверки
 
 На Windows с **.NET 10 SDK**, **Node.js 22+** и **Python 3**:
@@ -63,6 +73,7 @@
 node --test tests/browser/downloads.test.mjs
 python -B -m unittest discover -s tests -p test_packaging.py -v
 dotnet run --project tests/ClipDrop.Core.Tests -c Release
+dotnet run --project tests/ClipDrop.Windows.Tests -c Release -- --round2-only artifacts/qa
 dotnet run --project tests/ClipDrop.Windows.Tests -c Release -- --ui-audit-only artifacts/qa
 dotnet run --project tests/ClipDrop.Windows.Tests -c Release -- artifacts/qa
 dotnet run --project src/ClipDrop.Windows
@@ -70,9 +81,11 @@ dotnet run --project src/ClipDrop.Windows
 
 На заблокированной сессии Windows используй `--ui-audit-only` (`CopyFromScreen` требует активный рабочий стол). Локальная portable-сборка: `python -B scripts/package-portable.py`. Полная CI-проверка (включая NSIS-установщик и Chrome for Testing) выполняется в [GitHub Actions](https://github.com/NasaatR/ClipDrop/actions).
 
+Режим `--round2-only` проверяет Library, анимации и цвета на Windows без эмуляции ввода и обращения к реальному буферу обмена. После сборки установщика запусти `scripts/test-browser-host.ps1` в Windows PowerShell 5.1 и PowerShell 7.
+
 ## Документация и лицензия
 
-- [Заметки о релизе (4.4 Preview)](docs/RELEASE.md) · [Подробная история релизов](docs/HISTORY.ru.md) · [Changelog](CHANGELOG.md) · [План развития](docs/ROADMAP.md)
+- [Заметки о релизе (4.5 Preview)](docs/RELEASE.md) · [Подробная история релизов](docs/HISTORY.ru.md) · [Changelog](CHANGELOG.md) · [План развития](docs/ROADMAP.md)
 - [Настройка ShareX](docs/SHAREX.md) · [Бэкап и восстановление](docs/BACKUP_RESTORE.md) · [Политика версий](docs/VERSIONING.md)
 - Папка данных: `%LOCALAPPDATA%\NasaatR\ClipDrop` (схема 15, автоматические резервные копии при миграции)
 - Лицензия: **MIT** · Репозиторий: <https://github.com/NasaatR/ClipDrop>

@@ -17,6 +17,7 @@ try
     HoverTransitionChecks.Run(Check);
     UsageChecks.Run(root, Check);
     HistoryChecks.Run(root, Check);
+    LibraryIndexChecks.Run(Check);
     PanelSetChecks.Run(root, Check);
     IndependentChecks.Run(root, Check);
     DownloadsChecks.Run(root, Check);

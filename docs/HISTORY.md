@@ -2,6 +2,16 @@
 
 Detailed version-by-version notes moved from [README.md](../README.md). See also [CHANGELOG.md](../CHANGELOG.md).
 
+## New in 4.5 Preview
+
+Library caches group choices and ordered tabs while you type. File path matches,
+live counts and an immediate quick-paste refresh keep results in sync. Switches
+and buttons settle when motion is disabled. The Chrome popup retains keyboard
+focus across syncs, distinguishes recent matches from the catalog total and
+validates settings before import. A standalone companion ZIP shares the desktop
+payload. The host test supports both Windows PowerShell 5.1 and PowerShell 7.
+See [Round 2](../ASTRA_CHANGES_R2.md) for the source overlay and verification.
+
 ## New in 4.4 Preview
 
 Astra Round 1 hardens every layer of ClipDrop: Midnight (`#080808`), custom

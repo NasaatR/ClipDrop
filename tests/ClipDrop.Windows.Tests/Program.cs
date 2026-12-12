@@ -18,7 +18,11 @@ internal static class Program
     private static int _passed;
     private static void Check(bool value, string name) { if (!value) throw new Exception(name); Console.WriteLine("PASS " + name); _passed++; }
     [STAThread]
-    public static int Main(string[] args) => ClientAnimationProbe.RunProgram(() =>
+    public static int Main(string[] args) => args.Contains("--round2-only")
+        ? RunWithContext(args)
+        : ClientAnimationProbe.RunProgram(() => RunWithContext(args));
+
+    private static int RunWithContext(string[] args)
     {
         // Programmatic routed clicks must capture the same WPF context as real UI input.
         var oldContext = System.Threading.SynchronizationContext.Current;
@@ -26,12 +30,12 @@ internal static class Program
             new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
         try { return Run(args); }
         finally { System.Threading.SynchronizationContext.SetSynchronizationContext(oldContext); }
-    });
+    }
     private static int Run(string[] args)
     {
         if (args.Length == 2 && args[0] == "--paste-target") return PasteProbe.RunTarget(args[1]);
         using var watchdog = new System.Threading.Timer(_ => { Console.Error.WriteLine("Windows UI/clipboard checks stalled for 300 seconds."); Environment.Exit(2); }, null, TimeSpan.FromSeconds(300), System.Threading.Timeout.InfiniteTimeSpan);
-        PasteProbe.PolicyChecks(Check);
+        if (!args.Contains("--round2-only")) PasteProbe.PolicyChecks(Check);
         var root = Path.Combine(Path.GetTempPath(), "clipdrop-windows-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         var output = Path.GetFullPath(args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal)) ?? "artifacts/qa");
@@ -41,6 +45,12 @@ internal static class Program
             var app = new ComponentApp { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/ClipDrop;component/Theme.xaml", UriKind.Relative) });
             app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/ClipDrop;component/Icons.xaml", UriKind.Relative) });
+            if (args.Contains("--round2-only"))
+            {
+                try { Round2Probe.Run(root, output, Check, (element, path) => RenderElement(element, path)); }
+                finally { app.Shutdown(); }
+                Console.WriteLine($"{_passed} Round 2 UI checks passed."); return 0;
+            }
             if (args.Contains("--ui-audit-only"))
             {
                 try
@@ -49,6 +59,7 @@ internal static class Program
                     Wave2Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
                     Wave3Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
                     Wave4Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
+                    Round2Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
                 }
                 finally { app.Shutdown(); }
                 Console.WriteLine($"{_passed} focused UI audit checks passed."); return 0;
@@ -110,6 +121,7 @@ internal static class Program
             Wave2Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
             Wave3Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
             Wave4Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
+            Round2Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
             Interaction24Probe.Run(root, output, Check);
             StabilityProbe.Run(root, output, Check, (element, path) => RenderElement(element, path));
             var assets = new AssetStore(Path.Combine(root, "assets"));

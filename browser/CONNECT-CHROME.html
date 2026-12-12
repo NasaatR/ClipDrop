@@ -1,1 +1,41 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark light"><title>Connect Chrome to ClipDrop</title><style>:root{color-scheme:dark light;font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;color:#141414;background:#f5f5f5}body{max-width:650px;margin:8vh auto;padding:24px}h1{font-size:26px;display:flex;align-items:center;gap:10px}li{margin:14px 0}code{padding:3px 6px;background:#e5e5e5;border:1px solid #c7c7c7;border-radius:4px}footer{color:#525252;font-size:13px;margin-top:40px}@media(prefers-color-scheme:dark){:root{color:#ededed;background:#111}code{background:#242424;border-color:#373737}footer{color:#a3a3a3}}</style></head><body><h1><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Your Chrome downloads, in ClipDrop</h1><p>Connect once in each Chrome profile you use. Chrome chooses where files are saved; ClipDrop shows the newest completed downloads from all those locations.</p><ol><li>Open <code>chrome://extensions</code> in Google Chrome.</li><li>Enable <strong>Developer mode</strong> in the top-right corner.</li><li>Choose <strong>Load unpacked</strong> and select the <strong>chrome</strong> folder that ClipDrop just opened in Explorer.</li><li>Open the <strong>ClipDrop Downloads</strong> extension popup and choose <strong>Sync now</strong>. It should say <strong>Connected</strong>.</li><li>In ClipDrop, right-click the dock → <strong>Downloads</strong>. Hover the capsule and drag any file row directly into another app. Use Ctrl/Shift only when you want several files together.</li></ol><p>The connector runs locally with no account or subscription. It shares paths and completion times for up to 200 recent finished downloads per profile; the dock shows the newest 40 available files. No website content, cookies or source URLs are sent. Incognito and unfinished or blocked downloads are excluded.</p><p>To pause, turn off <strong>Share</strong> in the popup; this clears that profile's local list after the host acknowledges it. Removing the extension stops updates; previously received paths remain locally. Clear the <code>browser-downloads</code> directory in ClipDrop's data folder to remove that cache.</p><p>If the portable app was moved, use <strong>Settings → Downloads → Connect Chrome</strong> again. After updating ClipDrop, reload the extension in <code>chrome://extensions</code>. Chrome Web Store distribution and image-send actions are later stages.</p><footer>Made by Nasaat</footer></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Connect Chrome to ClipDrop</title>
+  <style>
+    :root { color-scheme: dark light; font: 16px/1.6 system-ui, "Segoe UI", sans-serif; color: #141414; background: #f5f5f5; }
+    body { max-width: 650px; margin: 5vh auto; padding: 24px; overflow-wrap: anywhere; }
+    h1 { font-size: 26px; display: flex; align-items: center; gap: 10px; }
+    h2 { font-size: 19px; margin-top: 30px; }
+    li { margin: 12px 0; }
+    code { padding: 2px 5px; background: #e5e5e5; border: 1px solid #c7c7c7; border-radius: 4px; }
+    footer { color: #525252; font-size: 13px; margin-top: 32px; }
+    @media(prefers-color-scheme:dark) {
+      :root { color: #ededed; background: #111; }
+      code { background: #242424; border-color: #373737; }
+      footer { color: #a3a3a3; }
+    }
+  </style>
+</head>
+<body>
+  <h1>Chrome downloads in ClipDrop</h1>
+  <p>The unpacked companion needs the ClipDrop desktop app and its local native host. Chrome decides where to save each download.</p>
+  <h2>First connection</h2>
+  <ol>
+    <li>In ClipDrop, choose <strong>Settings → Downloads → Connect Chrome</strong>. This registers the host and opens the bundled extension folder.</li>
+    <li>Open <code>chrome://extensions</code> in the Chrome profile you want to connect. Enable <strong>Developer mode</strong>.</li>
+    <li>Choose <strong>Load unpacked</strong>. Select the <strong>chrome</strong> folder containing <code>manifest.json</code>. Use the folder ClipDrop opened or the one you extracted from the companion ZIP to a permanent location.</li>
+    <li>In the <strong>ClipDrop Downloads</strong> popup, choose <strong>Sync now</strong> and look for <strong>Connected</strong>. Right-click the ClipDrop dock and choose <strong>Downloads</strong> to see available files.</li>
+  </ol>
+  <h2>Refresh an existing companion</h2>
+  <p>Extract the ZIP to a temporary directory. Copy the contents of its <strong>chrome</strong> folder into the same folder Chrome already loads, replacing the companion files. For the bundled copy this is <code>browser\chrome</code> under ClipDrop. Keep <code>manifest.json</code> directly inside that folder.</p>
+  <p>Choose <strong>Reload</strong> for ClipDrop Downloads at <code>chrome://extensions</code>, then <strong>Sync now</strong>. Keep the extension installed to retain profile preferences. Repeat Reload in other connected profiles. If you moved the desktop app, run <strong>Connect Chrome</strong> again.</p>
+  <h2>What stays on this PC</h2>
+  <p>The local host receives paths and completion times for up to 200 finished downloads per profile. The popup previews the latest 25 and the dock shows the newest 40 available files. Website content, cookies, source URLs, Incognito, unfinished and blocked downloads are excluded.</p>
+  <p>Turn <strong>Share</strong> off to pause. Wait for confirmation that the desktop list was cleared. If the host is unavailable, reconnect and choose <strong>Sync now</strong> with Share still off. Removing the extension alone can leave received paths on the PC.</p>
+  <footer>Made by Nasaat</footer>
+</body>
+</html>

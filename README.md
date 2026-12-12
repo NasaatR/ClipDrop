@@ -1,7 +1,7 @@
 # ClipDrop
 
 [![Windows CI](https://github.com/NasaatR/ClipDrop/actions/workflows/windows.yml/badge.svg)](https://github.com/NasaatR/ClipDrop/actions/workflows/windows.yml)
-[![Release](https://img.shields.io/badge/release-v4.4%20Preview-111111)](https://github.com/NasaatR/ClipDrop/releases/tag/v4.4)
+[![Release](https://img.shields.io/badge/source-v4.5%20Preview-111111)](https://github.com/NasaatR/ClipDrop/releases)
 ![Platform](https://img.shields.io/badge/.NET%2010-Windows%20x64-242424)
 ![Companion](https://img.shields.io/badge/Chrome-MV3-333333)
 [![License: MIT](https://img.shields.io/badge/license-MIT-444444)](LICENSE)
@@ -12,7 +12,7 @@ A fast, local Windows floating shelf for files, images, text, links, and Chrome 
 
 ## Download & Quick Start
 
-- **Current release:** **4.4 Preview** · [Windows x64 installer](https://github.com/NasaatR/ClipDrop/releases/tag/v4.4) (self-contained .NET 10, per-user NSIS setup, unsigned preview) or portable ZIP.
+- **Source version 4.5 Preview.** Find the per-user NSIS installer and portable ZIP on the [published Windows x64 releases](https://github.com/NasaatR/ClipDrop/releases) page.
 - **Upgrading:** Quit ClipDrop from the tray and run the installer over your existing directory — clips, saved panels, settings, and custom icons stay intact.
 - **Core flow:** Click **Save** (or drop items) to collect onto the compact dock. Click a clip to paste into your previous window, or drag out to copy. Unprotected clips move to recoverable **Trash** (`Ctrl+Z` restores); toggle the corner **Keep pin** (`Ctrl+K`) to keep items permanently.
 
@@ -55,6 +55,16 @@ The Chrome popup uses a separate profile format. `Ctrl+Shift+C` copies preferenc
 | `Delete` / `Ctrl+Z` / `Escape` | Move to Trash · undo removal · clear search / revert draft / hide |
 | Downloads (`Shift+Enter` / `Ctrl+Shift+C`) | Show in folder · copy path(s). `Ctrl+A` selects all in the Windows Downloads stack. |
 
+## What's new in 4.5 Preview
+
+Library search now includes file paths. Typing reuses sorted rows and group choices, and quick paste uses the latest query. Press and switch feedback respect Windows reduced motion. In the popup, use `Ctrl+F` to filter the latest 25 files. Move with the arrow keys, copy a path with `Enter` or show its folder with `Shift+Enter`.
+
+### Refresh the Chrome companion
+
+Run either `python -B scripts/package-chrome.py` or `.\scripts\package.ps1 -ChromeOnly`. The standalone build needs only Python 3. It writes the ZIP and SHA-256 checksum under `artifacts/release`. Use a fresh `--output` directory with the Python command for repeat local builds.
+
+For first use, choose **Settings → Downloads → Connect Chrome** in ClipDrop. Extract the ZIP and select its `chrome` folder with **Load unpacked** at `chrome://extensions`. For an update, copy the contents of `chrome` into the previously loaded folder. Choose **Reload**, then **Sync now**. Keep the extension installed to preserve profile settings. See [Round 2 installation and checks](ASTRA_CHANGES_R2.md).
+
 ## Build & Verification
 
 On Windows with **.NET 10 SDK**, **Node.js 22+**, and **Python 3**:
@@ -63,6 +73,7 @@ On Windows with **.NET 10 SDK**, **Node.js 22+**, and **Python 3**:
 node --test tests/browser/downloads.test.mjs
 python -B -m unittest discover -s tests -p test_packaging.py -v
 dotnet run --project tests/ClipDrop.Core.Tests -c Release
+dotnet run --project tests/ClipDrop.Windows.Tests -c Release -- --round2-only artifacts/qa
 dotnet run --project tests/ClipDrop.Windows.Tests -c Release -- --ui-audit-only artifacts/qa
 dotnet run --project tests/ClipDrop.Windows.Tests -c Release -- artifacts/qa
 dotnet run --project src/ClipDrop.Windows
@@ -70,9 +81,11 @@ dotnet run --project src/ClipDrop.Windows
 
 Use `--ui-audit-only` on locked Windows sessions (`CopyFromScreen` requires an unlocked interactive desktop). Local portable packaging: `python -B scripts/package-portable.py`. Full installer & Chrome-for-Testing E2E CI runs on GitHub Actions (`windows-2022`) — see [Actions](https://github.com/NasaatR/ClipDrop/actions).
 
+On Windows, `--round2-only` tests Library, motion and neutral rendering without injecting input or accessing the real clipboard. After the installer build, run `scripts/test-browser-host.ps1` in Windows PowerShell 5.1 and PowerShell 7.
+
 ## Documentation & License
 
-- [Release Notes (4.4 Preview)](docs/RELEASE.md) · [Detailed Release History](docs/HISTORY.md) · [Changelog](CHANGELOG.md) · [Roadmap](docs/ROADMAP.md)
+- [Release Notes (4.5 Preview)](docs/RELEASE.md) · [Detailed Release History](docs/HISTORY.md) · [Changelog](CHANGELOG.md) · [Roadmap](docs/ROADMAP.md)
 - [ShareX Setup](docs/SHAREX.md) · [Backup & Restore](docs/BACKUP_RESTORE.md) · [Versioning Policy](docs/VERSIONING.md)
 - Data directory: `%LOCALAPPDATA%\NasaatR\ClipDrop` (Schema 15, automatic migration backups)
 - License: **MIT** · Maintained at <https://github.com/NasaatR/ClipDrop>

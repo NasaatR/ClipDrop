@@ -24,6 +24,12 @@ value without changing files. Example:1.9.0 →2.0.0. Source Chrome metadata is
 checked against the authority by the browser tests. Packaging and publication
 derive their labels from this helper; runtime UI derives from assembly metadata.
 
+For the 4.5 Preview source tree, `python -B scripts/package-chrome.py` and
+`.\scripts\package.ps1 -ChromeOnly` both build `ClipDrop_v4.5_chrome-companion.zip`
+and its `.zip.sha256` sidecar. The build rejects an existing archive or sidecar.
+Use a fresh output directory for local retries. Keep both Chrome fields aligned
+with `4.5.0` and `4.5 Preview` before packaging.
+
 The transition **0.19.0 →1.0.0** is newer under numeric version comparison. Retain
 all issued 0.x tags, files and links. Never rename or replace an existing release
 asset. AppId, data directory, schema, extension key and native host ID do not

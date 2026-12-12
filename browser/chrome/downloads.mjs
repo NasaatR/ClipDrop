@@ -39,6 +39,20 @@ export function filterRecentItems(items, query = "") {
   });
 }
 
+// Preview filtering only covers the bounded local list, never the whole catalog.
+export function recentView(state = {}, query = "") {
+  const paused = state.enabled === false;
+  const items = !paused && Array.isArray(state.recentPreview)
+    ? state.recentPreview.filter(item => item && typeof item.path === "string" && item.path.length).slice(0, 25) : [];
+  const total = Number.isSafeInteger(state.syncedCount) && state.syncedCount >= items.length ? state.syncedCount : items.length;
+  const filtered = filterRecentItems(items, query);
+  const clipped = total > items.length;
+  const count = items.length === 0 ? "" : String(query ?? "").trim()
+    ? `${filtered.length} / ${items.length}${clipped ? " recent" : ""}`
+    : clipped ? `Latest ${items.length} of ${total}` : `${items.length} total`;
+  return {items, filtered, count, paused};
+}
+
 export function formatSettingsDiff(current, next) {
   const a = normalizePrefs(current);
   const b = normalizePrefs(next);

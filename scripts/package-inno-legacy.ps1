@@ -19,7 +19,8 @@ try {
     Copy-Item "browser/*" "$publish/browser" -Recurse -Force
     $hostManifest = @{ name = 'com.nasaat.clipdrop.downloads'; description = 'ClipDrop recent downloads'; path = 'ClipDrop.BrowserHost.exe'; type = 'stdio'; allowed_origins = @('chrome-extension://iedbmkchlbjjabmopniipnffmdjdpmmn/') } | ConvertTo-Json
     [IO.File]::WriteAllText("$publish/com.nasaat.clipdrop.downloads.json", $hostManifest)
-    Compress-Archive -Path browser/chrome, browser/CONNECT-CHROME.html -DestinationPath "$release/ClipDrop_v${label}_chrome-companion.zip" -Force
+    python scripts/package-chrome.py
+    if ($LASTEXITCODE -ne 0) { throw 'Chrome companion packaging failed' }
     Copy-Item LICENSE, README.md, README.ru.md, THIRD-PARTY-NOTICES.md $publish
     [xml]$project = Get-Content src/ClipDrop.Windows/ClipDrop.Windows.csproj
     $skiaVersion = $project.SelectSingleNode("/Project/ItemGroup/PackageReference[@Include='SkiaSharp']").Version

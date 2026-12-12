@@ -26,10 +26,13 @@
 
   <section class="status-card">
     <div class="status-head">
-      <span id="stateBadge" class="badge" data-state="checking">
-        <span class="badge-dot" aria-hidden="true"></span>
-        <span id="stateLabel">Checking</span>
-      </span>
+      <div class="state-copy">
+        <span id="stateBadge" class="badge" data-state="checking">
+          <span class="badge-dot" aria-hidden="true"></span>
+          <span id="stateLabel">Checking</span>
+        </span>
+        <p id="status" class="status-text" role="status" aria-live="polite">Checking connection…</p>
+      </div>
       <button id="sync" class="primary-btn" type="button">
         <svg class="icon-sm" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
           <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
@@ -40,19 +43,21 @@
         <span>Sync now</span>
       </button>
     </div>
-    <p id="status" class="status-text" role="status" aria-live="polite">Checking connection…</p>
   </section>
 
   <section class="recent-section" aria-label="Recent synced downloads">
     <div class="section-head">
-      <span class="section-title">Recent synced files</span>
-      <span id="recentCount" class="section-meta"></span>
+      <span class="section-title">Recent files</span>
+      <span id="recentCount" class="section-meta" role="status" aria-atomic="true"></span>
     </div>
     <div id="recentFilterWrap" class="filter-row" hidden>
-      <input id="recentFilter" aria-keyshortcuts="Control+F /" type="search" placeholder="Filter by name or folder · Ctrl+F" aria-label="Filter recent synced files" autocomplete="off" spellcheck="false">
+      <svg class="icon-sm search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/></svg>
+      <input id="recentFilter" aria-controls="recentList" aria-describedby="recentCount" aria-keyshortcuts="Control+F /" type="search" placeholder="Filter by name or folder" maxlength="512" aria-label="Filter recent synced files" autocomplete="off" spellcheck="false">
+      <kbd class="find-key">Ctrl F</kbd>
       <button id="clearFilter" class="icon-btn" type="button" title="Clear filter · Escape" aria-label="Clear filter" hidden>&times;</button>
     </div>
-    <ul id="recentList" class="recent-list"></ul>
+    <ul id="recentList" class="recent-list" aria-label="Recent files" aria-describedby="rowHelp"></ul>
+    <p id="rowHelp" class="row-help"><span><kbd>Enter</kbd> Copy path</span><span><kbd>Shift</kbd> + <kbd>Enter</kbd> Show folder</span></p>
     <p id="recentEmpty" class="empty-hint">Completed files from any save folder appear here after sync.</p>
   </section>
 
@@ -101,7 +106,7 @@
                  title="Max entries per sync · double-click to reset to 200 files"
                  aria-label="Max entries slider">
           <div id="maxItemsWrap" class="num-wrap">
-            <input id="maxItemsInput" type="number" min="1" max="200" step="1" value="200" aria-label="Max entries value">
+            <input id="maxItemsInput" type="number" min="1" max="200" step="1" value="200" aria-describedby="maxItemsHint prefsFeedback" aria-label="Max entries value">
             <span class="unit">files</span>
           </div>
           <button id="resetMaxItems" class="icon-btn" type="button" title="Reset max entries to 200 files" aria-label="Reset max entries">
@@ -122,7 +127,7 @@
           <button id="restoreDefault" type="button" title="Restore saved profile default or factory defaults">Reset defaults</button>
         </div>
         <div id="jsonBoxWrap" class="json-wrap" hidden>
-          <textarea id="jsonBox" rows="4" maxlength="16384" placeholder="Paste companion settings JSON" spellcheck="false" aria-label="Companion settings JSON"></textarea>
+          <textarea id="jsonBox" aria-describedby="jsonReview" rows="4" maxlength="16384" placeholder="Paste companion settings JSON" spellcheck="false" aria-label="Companion settings JSON"></textarea>
           <span id="jsonReview" class="hint-tag" role="status"></span>
           <div class="json-actions">
             <button id="applyJsonDefault" type="button">Apply &amp; default</button>
@@ -141,11 +146,12 @@
       <li>In ClipDrop: <strong>Settings → Downloads → Connect Chrome</strong>.</li>
       <li>In Chrome: <code>chrome://extensions</code> → Developer mode → Load unpacked → select the opened <code>chrome</code> folder.</li>
       <li>Return here and click <strong>Sync now</strong>. Enable in each Chrome profile you use.</li>
+      <li>For updates, replace the contents of the same <code>chrome</code> folder and choose <strong>Reload</strong> in <code>chrome://extensions</code>.</li>
     </ol>
   </details>
 
   <footer>
-    <span>Paths and times stay local on this PC. No page access or Incognito.</span>
+    <span>Local to this PC · No page or Incognito access</span>
     <span class="credit">Made by Nasaat</span>
   </footer>
   <script src="popup.mjs" type="module"></script>
