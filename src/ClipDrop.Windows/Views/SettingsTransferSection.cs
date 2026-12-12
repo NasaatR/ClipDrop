@@ -34,19 +34,27 @@ public sealed class SettingsTransferSection : StackPanel
     public SettingsTransferSection(ShelfSettings settings, string root, Action changed, Func<bool> save, Action<string>? copyText = null, Action? prepare = null)
     {
         _settings = settings; _root = root; _changed = changed; _save = save; _copyText = copyText ?? Clipboard.SetText; _prepare = prepare;
-        var actions = new WrapPanel();
-        actions.Children.Add(_copy);
-        actions.Children.Add(_paste);
-        actions.Children.Add(_pasteDefault);
-        actions.Children.Add(_copyBackup);
-        actions.Children.Add(_export);
-        actions.Children.Add(_import);
-        actions.Children.Add(_resetAll);
-        actions.Children.Add(_undo);
-        Children.Add(actions);
-        Children.Add(new TextBlock { Text = "All preferences, presets and icons. Clips stay unchanged.", TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 4, 0, 2) });
-        var privacy = new TextBlock { Text = "Copy settings shares portable defaults without paths or screen positions. Full backup and file export include them.", TextWrapping = TextWrapping.Wrap, FontSize = 11 };
-        privacy.SetResourceReference(TextBlock.ForegroundProperty, "Muted"); Children.Add(privacy);
+        void Actions(params Button[] commands)
+        {
+            var row = new WrapPanel();
+            foreach (var command in commands) row.Children.Add(command);
+            Children.Add(row);
+        }
+        void Note(string label)
+        {
+            var note = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(2, 6, 0, 4) };
+            note.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            Children.Add(note);
+        }
+        _copy.Tag = "primary";
+        System.Windows.Automation.AutomationProperties.SetAcceleratorKey(_copy, "Ctrl+Shift+C");
+        System.Windows.Automation.AutomationProperties.SetAcceleratorKey(_paste, "Ctrl+Shift+V");
+        Note("Portable settings include preferences, styles and icons. Folder paths and display positions stay on this PC.");
+        Actions(_copy, _paste, _pasteDefault);
+        Note("Ctrl+Shift+C copies settings. Ctrl+Shift+V previews an import. Neither changes clips.");
+        Note("Full backups and file exports also include local paths and positions.");
+        Actions(_copyBackup, _export, _import);
+        Actions(_undo, _resetAll);
         _status.SetResourceReference(TextBlock.ForegroundProperty, "Muted"); Children.Add(_status);
         System.Windows.Automation.AutomationProperties.SetLiveSetting(_status, System.Windows.Automation.AutomationLiveSetting.Polite);
         _copy.Click += async (_, _) => await Copy(false);
@@ -58,6 +66,9 @@ public sealed class SettingsTransferSection : StackPanel
         _resetAll.Click += (_, _) => ResetAll();
         _undo.Click += (_, _) => UndoLastImport();
     }
+
+    internal Task RunShortcut(bool copy) =>
+        !_copy.IsEnabled ? Task.CompletedTask : copy ? Copy(false) : PasteFromClipboardOrDialog(false);
 
     internal Button UndoButton => _undo;
     internal string StatusText => _status.Text;
@@ -95,7 +106,7 @@ public sealed class SettingsTransferSection : StackPanel
                 ? SettingsBundle.Export(snapshot, _root)
                 : SettingsBundle.ExportDefaults(snapshot, _root)));
             if (!IsLoaded || !IsVisible) { _status.Text = ""; return; }
-            if (NativeClipboard.GetClipboardSequenceNumber() != sequence)
+            if (sequence == 0 || NativeClipboard.GetClipboardSequenceNumber() != sequence)
             { _status.Text = "Clipboard changed · click Copy again"; return; }
             try
             {
@@ -127,7 +138,7 @@ public sealed class SettingsTransferSection : StackPanel
                 promoteDefault ? "Inspect & set default" : "Inspect & apply");
             if (string.IsNullOrWhiteSpace(json)) return;
         }
-        await ApplyEncodedBytes(Encoding.UTF8.GetBytes(json), promoteDefault);
+        await ApplyCore(() => SettingsBundle.Decode(SnapshotJson.EncodeClipboard(json)), promoteDefault);
     }
 
     private async Task Export()
@@ -139,8 +150,9 @@ public sealed class SettingsTransferSection : StackPanel
         {
             _prepare?.Invoke();
             var snapshot = SettingsBundle.Clone(_settings);
-            await Task.Run(() => SettingsBundle.WriteAtomic(picker.FileName, SettingsBundle.Export(snapshot, _root)));
-            _status.Text = "Settings exported · " + Path.GetFileName(picker.FileName);
+            var path = picker.FileName;
+            await Task.Run(() => SettingsBundle.WriteAtomic(path, SettingsBundle.Export(snapshot, _root)));
+            _status.Text = "Settings exported · " + Path.GetFileName(path);
         }
         catch (Exception ex) { _status.Text = "Settings export failed · " + ex.Message; }
         finally { Busy(false); }
@@ -155,14 +167,15 @@ public sealed class SettingsTransferSection : StackPanel
 
     private Task ApplyFromPath(string path) => ApplyCore(() => SettingsBundle.Read(path), promoteDefault: false);
 
-    private Task ApplyEncodedBytes(byte[] bytes, bool promoteDefault = false)
+    private byte[] CurrentSettings() => System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(_settings);
+
+    private bool StillCurrent(byte[] reviewed)
     {
-        if (bytes.Length > SettingsBundle.MaximumBytes)
-        {
-            _status.Text = "Settings snapshot exceeds 64 MB.";
-            return Task.CompletedTask;
-        }
-        return ApplyCore(() => SettingsBundle.Decode(bytes), promoteDefault);
+        if (!IsLoaded || !IsVisible) { _status.Text = "Import cancelled"; return false; }
+        _prepare?.Invoke();
+        if (CurrentSettings().AsSpan().SequenceEqual(reviewed)) return true;
+        _status.Text = "Settings changed during import · review the snapshot again";
+        return false;
     }
 
     private async Task ApplyCore(Func<SettingsPackage> loadPackage, bool promoteDefault)
@@ -170,13 +183,15 @@ public sealed class SettingsTransferSection : StackPanel
         Busy(true); _status.Text = "Checking settings…";
         try
         {
+            _prepare?.Invoke();
+            var reviewed = CurrentSettings();
             var package = await Task.Run(() =>
             {
                 var imported = loadPackage();
                 foreach (var bytes in imported.Icons.Values) IconAssets.ValidatePng(bytes);
                 return imported;
             });
-            if (!IsLoaded) return;
+            if (!StillCurrent(reviewed)) return;
             var isPortableDefaults = SettingsBundle.IsDefaultsFormat(package.Format);
             var scopeNote = isPortableDefaults
                 ? "Portable defaults snapshot · preserves your local folders and monitor positions."
@@ -185,13 +200,12 @@ public sealed class SettingsTransferSection : StackPanel
             var changes = SettingsBundle.DescribeChanges(_settings, package.Settings, isPortableDefaults);
             var diffPreview = changes.Count == 0
                 ? "No differences from your current settings."
-                : "Changes (" + changes.Count + "):\n" + string.Join("\n", changes.Take(8).Select(c => $"• {c.Label}: {c.CurrentValue} → {c.IncomingValue}")) +
-                  (changes.Count > 8 ? $"\n• +{changes.Count - 8} more changes" : "");
+                : "Changes (" + changes.Count + "):\n" + string.Join("\n", changes.Select(c => $"• {c.Label}: {c.CurrentValue} → {c.IncomingValue}"));
             var summary =
                 $"Apply settings from this {(isPortableDefaults ? "portable defaults snapshot" : "full settings backup")}?\n\n" +
                 $"Theme: {package.Settings.Theme} · Saved styles: {package.Settings.SavedStyles.Count} · Custom icons: {package.Icons.Count}\n\n" +
                 $"{diffPreview}\n\n" +
-                $"{scopeNote}{promoteNote}\nClips remain unchanged. Undo stays available until Settings closes.";
+                $"{scopeNote}{promoteNote}\nClips remain unchanged. Undo is available until the next edit or until Settings closes.";
             var hasExistingStyles = _settings.SavedStyles.Count > 0 &&
                 !_settings.SavedStyles.Select(s => s.Id).SequenceEqual(package.Settings.SavedStyles.Select(s => s.Id));
             var mergeSavedStyles = isPortableDefaults;
@@ -204,8 +218,9 @@ public sealed class SettingsTransferSection : StackPanel
                 optionLabel,
                 ref mergeSavedStyles))
             { _status.Text = "Import cancelled"; return; }
+            if (!StillCurrent(reviewed)) return;
             await Task.Run(() => SettingsBundle.InstallIcons(package, _root));
-            if (!IsLoaded) return;
+            if (!StillCurrent(reviewed)) return;
             CommitImportedPackage(package, hasExistingStyles && mergeSavedStyles, promoteDefault);
         }
         catch (Exception ex) { _status.Text = "Settings import failed · " + ex.Message; }
@@ -216,19 +231,18 @@ public sealed class SettingsTransferSection : StackPanel
     {
         _prepare?.Invoke();
         var previous = SettingsBundle.Clone(_settings);
-        _before = previous;
         try
         {
+            // Complete validation, merging and default promotion off the live object.
+            var next = SettingsBundle.Clone(previous);
+            SettingsBundle.ApplyPackage(package, next, mergeSavedStyles: mergeSavedStyles, reserveDefaultSlot: promoteDefault);
+            if (promoteDefault) AppearanceBundle.SaveDefault(next);
+            SettingsBundle.Apply(next, _settings);
             IconAssets.Refresh();
-            SettingsBundle.ApplyPackage(package, _settings, mergeSavedStyles: mergeSavedStyles, reserveDefaultSlot: promoteDefault);
-            if (promoteDefault) AppearanceBundle.SaveDefault(_settings);
+            _before = previous;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            SettingsBundle.Apply(previous, _settings);
-            _before = null;
-            _afterImport = null;
-            _undo.Visibility = Visibility.Collapsed;
             _status.Text = "Settings import failed · " + ex.Message;
             return false;
         }
@@ -244,7 +258,7 @@ public sealed class SettingsTransferSection : StackPanel
 
     private void ResetAll()
     {
-        var summary = "Restore factory default preferences across all ClipDrop sections?\n\nYour saved clips, Trash, panels, local watch folders, and monitor layouts are preserved. Undo stays available until Settings closes.";
+        var summary = "Restore factory default preferences across all ClipDrop sections?\n\nYour saved clips, Trash, panels, local watch folders, and monitor layouts are preserved. Undo is available until the next edit or until Settings closes.";
         if (!ThemedDialog.Confirm(Window.GetWindow(this), "Reset all settings", summary, "Reset all")) return;
         _prepare?.Invoke();
         _before = SettingsBundle.Clone(_settings);

@@ -142,6 +142,15 @@ internal static class PasteProbe
         Scenario(new Fake { Foreground = new IntPtr(2) }, PasteOutcome.TargetChanged, "Changed external foreground cancels paste without sending input");
         Scenario(new Fake { Sent = 1 }, PasteOutcome.InputBlocked, "Partial input is reported and never retried");
         Scenario(new Fake(), PasteOutcome.Requested, "A stable target gets exactly one paste request");
+        foreach (var allowedReads in new[] { 0, 1 })
+        {
+            var platform = new Fake();
+            using var service = new DesktopPaste(platform);
+            var reads = 0;
+            var result = service.Paste(target, () => reads++ < allowedReads).GetAwaiter().GetResult();
+            check(result == PasteOutcome.ClipboardChanged && platform.Sends == 0,
+                $"Clipboard changes before check {allowedReads + 1} suppress all injected input");
+        }
         check(NativePastePlatform.KeysToRelease(0).Length == 0 &&
             NativePastePlatform.KeysToRelease(1).SequenceEqual(new ushort[] { 0x11 }) &&
             NativePastePlatform.KeysToRelease(2).SequenceEqual(new ushort[] { 0x56, 0x11 }) &&
@@ -171,6 +180,24 @@ internal static class PasteProbe
             catch (InvalidDataException) { failed = true; }
             check(failed && descriptor.Disposed && Directory.GetFiles(tempRoot).Length == 0,
                 "VirtualFileReader disposes descriptor streams and deletes partial files on mid-batch failure");
+
+            // FD_FILESIZE is logical length, whereas GlobalSize can include padding.
+            BitConverter.TryWriteBytes(payload.AsSpan(0, 4), 1u);
+            BitConverter.TryWriteBytes(payload.AsSpan(4, 4), 0x40u);
+            BitConverter.TryWriteBytes(payload.AsSpan(4 + 68, 4), 3u);
+            var title = "Пример 👋.txt";
+            var unicode = System.Text.Encoding.Unicode.GetBytes(@"..\folder\" + title + "\0");
+            unicode.CopyTo(payload, 4 + 72);
+            var one = VirtualFileReader.Read(new FailingVirtualDataObject(new TrackingStream(payload)), tempRoot).Single();
+            check(one.OwnedAsset && one.Title == title && Path.GetDirectoryName(one.FilePath) == tempRoot &&
+                File.ReadAllBytes(one.FilePath!).SequenceEqual(new byte[] { 1, 2, 3 }),
+                "Virtual files keep the Unicode basename, ignore traversal and exclude HGLOBAL padding");
+            BitConverter.TryWriteBytes(payload.AsSpan(4 + 68, 4), 1024u);
+            failed = false;
+            try { VirtualFileReader.Read(new FailingVirtualDataObject(new TrackingStream(payload)), tempRoot); }
+            catch (InvalidDataException) { failed = true; }
+            check(failed && Directory.GetFiles(tempRoot).Length == 1 && File.Exists(one.FilePath),
+                "A truncated second transfer rolls back its own output and preserves the earlier virtual file");
         }
         finally { try { Directory.Delete(tempRoot, true); } catch (IOException) { } }
     }

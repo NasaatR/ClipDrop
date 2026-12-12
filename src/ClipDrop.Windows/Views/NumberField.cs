@@ -102,7 +102,7 @@ public sealed class NumberField : Grid
                 : $"{Label} · double-click to reset to {_default:0.##}{unitSuffix}";
         }
         finally { _syncing = false; }
-        Input.SetResourceReference(Control.BorderBrushProperty, "ControlStroke");
+        FieldFeedback.Valid(Input, "ControlStroke");
         ResetButton.IsEnabled = Math.Abs(Normalize(_read()) - Normalize(_default)) > .00001;
     }
     public void SyncPreview() { if (_pending is null && !_invalidDraft && !Rail.IsScrubbing && !Input.IsKeyboardFocusWithin) Sync(); }
@@ -116,7 +116,7 @@ public sealed class NumberField : Grid
     public bool Commit()
     {
         if (_syncing) return false;
-        if (_box.RetainingDraft || !TryDraft(out var value)) { _invalidDraft = true; Input.BorderBrush = Brushes.IndianRed; return false; }
+        if (_box.RetainingDraft || !TryDraft(out var value)) { _invalidDraft = true; FieldFeedback.Invalid(Input); return false; }
         _preview.Stop(); _pending = null; value = Normalize(value);
         if (_read() != value) _write(value); Sync(); return true;
     }
@@ -164,8 +164,8 @@ public sealed class NumberField : Grid
     {
         Input.Text = text;
         _invalidDraft = !TryDraft(out _);
-        if (_invalidDraft) Input.BorderBrush = Brushes.IndianRed;
-        else Input.SetResourceReference(Control.BorderBrushProperty, "ControlStroke");
+        if (_invalidDraft) FieldFeedback.Invalid(Input);
+        else FieldFeedback.Valid(Input, "ControlStroke");
     }
     public bool HasDraft => !TryDraft(out var value) || Math.Abs(value - Normalize(_read())) > .00001;
     private bool TryDraft(out double value) =>

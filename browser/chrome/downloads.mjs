@@ -13,18 +13,19 @@ export function normalizePrefs(raw = {}) {
   return {enabled, maxItems, syncIntervalMinutes};
 }
 
+const graphemes = new Intl.Segmenter(undefined, {granularity: "grapheme"});
 export function middleTruncateFileName(pathOrName, maxChars = 32) {
   const text = String(pathOrName ?? "");
-  const slash = Math.max(text.lastIndexOf("\\"), text.lastIndexOf("/"));
-  const name = slash >= 0 ? text.slice(slash + 1) : text;
+  const name = text.slice(1 + Math.max(text.lastIndexOf("\\"), text.lastIndexOf("/")));
   if (name.length <= maxChars) return name;
-  const dot = name.lastIndexOf(".");
-  const ext = dot > 0 && name.length - dot <= 10 ? name.slice(dot) : "";
-  const stem = ext ? name.slice(0, dot) : name;
-  const budget = Math.max(4, maxChars - ext.length - 1);
-  const head = Math.ceil(budget * 0.6);
-  const tail = Math.max(1, budget - head);
-  return `${stem.slice(0, head)}…${stem.slice(Math.max(head, stem.length - tail))}${ext}`;
+  const chars = Array.from(graphemes.segment(name), part => part.segment);
+  if (chars.length <= maxChars) return name;
+  if (maxChars <= 1) return maxChars === 1 ? "…" : "";
+  const dot = chars.lastIndexOf(".");
+  const ext = dot > 0 && chars.length - dot <= 10 ? chars.length - dot : 0;
+  const room = maxChars - 1;
+  const tail = Math.min(room, Math.max(ext + 1, Math.round(room * 0.4)));
+  return chars.slice(0, room - tail).join("") + "…" + chars.slice(-tail).join("");
 }
 
 export function filterRecentItems(items, query = "") {
@@ -61,104 +62,143 @@ export function exportSettingsSnapshot(prefs, persistence = "Saved") {
 }
 
 export function parseSettingsSnapshot(input) {
-  const parsed = typeof input === "string" ? JSON.parse(input) : input;
+  if (typeof input === "string" && input.length > 16384) throw new Error("Companion snapshot exceeds 16K characters.");
+  const parsed = typeof input === "string" ? JSON.parse(input.replace(/^\uFEFF/, "")) : input;
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error("Invalid ClipDrop companion settings JSON.");
   }
-  if (parsed.format !== "ClipDrop.ChromeCompanion" || parsed.version !== 1) {
+  if (parsed.format !== "ClipDrop.ChromeCompanion" || parsed.version !== 1 || parsed.scope !== "Profile") {
     throw new Error("Unsupported companion snapshot format or version.");
   }
   const s = parsed.settings;
   if (!s || typeof s !== "object" || Array.isArray(s) || typeof s.enabled !== "boolean") {
     throw new Error("Companion snapshot is missing valid settings.");
   }
-  const maxItems = Number(s.maxItems);
+  if (Object.keys(s).some(key => !Object.hasOwn(DEFAULT_PREFS, key))) throw new Error("Unknown profile preference.");
+  const maxItems = s.maxItems;
   if (!Number.isInteger(maxItems) || maxItems < 1 || maxItems > 200) {
     throw new Error("Max entries must be an integer between 1 and 200.");
   }
-  const interval = Number(s.syncIntervalMinutes);
+  const interval = s.syncIntervalMinutes;
   if (!VALID_INTERVALS.has(interval)) {
     throw new Error("Sync interval must be 0, 1, 5, or 15 minutes.");
   }
   return {enabled: s.enabled, maxItems, syncIntervalMinutes: interval};
 }
 
-export function snapshot(items, profileId, revision, now = new Date(), maxItems = DEFAULT_PREFS.maxItems) {
-  const limit = Number.isFinite(Number(maxItems)) ? Math.min(200, Math.max(1, Math.round(Number(maxItems)))) : 200;
-  const seen = new Set(), encoder = new TextEncoder();
-  const message = {version: 1, type: "downloads", profileId, revision, capturedUtc: now.toISOString(), files: []};
-  let size = encoder.encode(JSON.stringify(message)).length;
-  const candidates = items.filter(item => item.state === "complete" && item.exists !== false && !item.incognito &&
-    readyDanger.has(item.danger) && typeof item.filename === "string" && item.filename.length <= 4096 &&
-    /^(?:[a-z]:[\\/]|\\\\[^?.\\/])/i.test(item.filename) && !/[\u0000-\u001f]/.test(item.filename) &&
-    Number.isFinite(Date.parse(item.endTime)) && Date.parse(item.endTime) <= now.getTime() + 300000)
-    .sort((a, b) => Date.parse(b.endTime) - Date.parse(a.endTime));
-  for (const item of candidates) {
-    const key = item.filename.toLowerCase();
-    if (seen.has(key)) continue;
-    const entry = {path: item.filename, completedUtc: new Date(item.endTime).toISOString()};
-    const added = encoder.encode(JSON.stringify(entry)).length + (message.files.length ? 1 : 0);
-    if (size + added > 400 * 1024) break;
-    size += added; seen.add(key); message.files.push(entry);
-    if (message.files.length === limit) break;
+// Same lexical policy as BrowserDownloads.IsLocalWindowsPath. No filesystem
+// probes from the extension. Normalize separators before comparing or sending.
+export function localPath(name) {
+  if (typeof name !== "string" || name.length > 4096 || !/^[a-z]:[\\/]/i.test(name) ||
+      /[\x00-\x1f\x7f-\x9f<>:"|?*\uD800-\uDFFF]/u.test(name.slice(2))) return null;
+  const parts = name.slice(3).split(/[\\/]/);
+  for (const part of parts) {
+    if (!part || /[ .]$/.test(part) ||
+        /^(?:con|prn|aux|nul|conin\$|conout\$|clock\$|(?:com|lpt)[0-9¹²³]) *(?:\.|$)/i.test(part)) return null;
   }
-  return message;
+  if (/^\.|\.(crdownload|part|partial|tmp|download|opdownload)$/i.test(parts.at(-1))) return null;
+  return name.replaceAll("/", "\\");
 }
 
+function collect(items, profileId, revision, now, maxItems) {
+  const limit = normalizePrefs({maxItems}).maxItems;
+  const encoder = new TextEncoder();
+  const message = {version: 1, type: "downloads", profileId, revision, capturedUtc: now.toISOString(), files: []};
+  let size = encoder.encode(JSON.stringify(message)).length;
+  const newest = new Map(), preview = [];
+  for (const item of items) {
+    if (item?.state !== "complete" || item.exists !== true || item.incognito ||
+        !readyDanger.has(item.danger) || typeof item.endTime !== "string") continue;
+    const time = Date.parse(item.endTime);
+    if (!Number.isFinite(time) || time < 0 || time > now.getTime() + 300000) continue;
+    const path = localPath(item.filename);
+    if (!path) continue;
+    const key = path.toLowerCase(), previous = newest.get(key);
+    if (!previous || previous.time < time) newest.set(key, {path, time, id: item.id});
+  }
+  for (const {path, time, id} of [...newest.values()].sort((a, b) => b.time - a.time)) {
+    const entry = {path, completedUtc: new Date(time).toISOString()};
+    const added = encoder.encode(JSON.stringify(entry)).length + (message.files.length ? 1 : 0);
+    if (size + added > 400 * 1024) continue;
+    size += added;
+    message.files.push(entry);
+    // Retain the winning download ID for Show in folder, never a blocked duplicate.
+    if (preview.length < 25) preview.push({...entry, name: middleTruncateFileName(path, 48),
+      ...(Number.isInteger(id) && id >= 0 ? {id} : {})});
+    if (message.files.length === limit) break;
+  }
+  return {message, preview};
+}
+
+export function snapshot(items, profileId, revision, now = new Date(), maxItems = DEFAULT_PREFS.maxItems) {
+  return collect(items, profileId, revision, now, maxItems).message;
+}
+
+export async function saveLocal(storage, values) {
+  if (await storage.set(values) === false) throw new Error("Profile storage is unavailable.");
+}
+
+const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
 export function createSync(api, randomId = () => crypto.randomUUID(), clock = () => new Date()) {
   let active, pending = false;
-  async function once() {
-    const state = await api.storage.local.get(["enabled", "profileId", "revision", "maxItems", "syncIntervalMinutes"]);
-    const prefs = normalizePrefs(state);
-    const profileId = state.profileId || randomId();
-    const revision = Math.max(clock().getTime(), (state.revision || 0) + 1);
-    await api.storage.local.set({profileId, revision});
-    const items = !prefs.enabled ? [] : await api.downloads.search(QUERY);
-    const payload = snapshot(items, profileId, revision, clock(), prefs.maxItems);
-    const response = await api.runtime.sendNativeMessage(HOST, payload);
-    if (response?.ok !== true) throw new Error("Native host did not acknowledge the snapshot.");
-    const idByPath = new Map();
-    for (const item of items) {
-      if (typeof item?.filename === "string" && Number.isInteger(item?.id)) {
-        const key = item.filename.toLowerCase();
-        if (!idByPath.has(key)) idByPath.set(key, item.id);
-      }
-    }
-    const recentPreview = payload.files.slice(0, 25).map(f => {
-      const id = idByPath.get(f.path.toLowerCase());
-      return {
-        ...(Number.isInteger(id) ? {id} : {}),
-        name: middleTruncateFileName(f.path, 48),
-        path: f.path,
-        completedUtc: f.completedUtc
-      };
-    });
-    await api.storage.local.set({
-      status: !prefs.enabled
-        ? "Paused · local list cleared"
-        : `Connected · ${payload.files.length} ${payload.files.length === 1 ? "file" : "files"} synced`,
-      lastSync: clock().toISOString(),
-      syncedCount: payload.files.length,
-      recentPreview
-    });
-    await api.action.setBadgeText({text: ""});
-  }
-  return function sync() {
+  const local = api.storage.local;
+  async function current(prefs) {
+    const latest = normalizePrefs(await local.get(["enabled", "maxItems"]));
+    if (latest.enabled === prefs.enabled && latest.maxItems === prefs.maxItems) return true;
     pending = true;
-    if (!active) active = (async () => {
-      let ok = true;
+    return false;
+  }
+  async function once() {
+    const state = await local.get(["enabled", "profileId", "revision", "maxItems", "syncIntervalMinutes"]);
+    const prefs = normalizePrefs(state);
+    const profileId = uuid.test(state.profileId) ? state.profileId : randomId();
+    const previous = Number.isSafeInteger(state.revision) ? state.revision : 0;
+    const revision = Math.max(clock().getTime(), previous + 1);
+    if (!Number.isSafeInteger(revision) || revision <= 0) throw new Error("Invalid revision.");
+    await saveLocal(local, {profileId, revision, ...(!prefs.enabled ? {recentPreview: [], syncedCount: 0,
+      status: "Paused · waiting for local list to clear"} : {})});
+    const items = prefs.enabled ? await api.downloads.search(QUERY) : [];
+    if (!await current(prefs)) return;
+    const {message, preview} = collect(items, profileId, revision, clock(), prefs.maxItems);
+    const response = await api.runtime.sendNativeMessage(HOST, message);
+    if (response?.ok !== true || response.changed === false) throw new Error("Snapshot not applied.");
+    // A pause during the host call must not republish a stale preview.
+    if (!await current(prefs)) return;
+    const count = message.files.length;
+    await saveLocal(local, {
+      status: prefs.enabled ? "Connected · " + count + (count === 1 ? " file" : " files") + " synced"
+                            : "Paused · local list cleared",
+      lastSync: clock().toISOString(), syncedCount: count, recentPreview: preview
+    });
+  }
+  async function report(ok) {
+    if (!ok) {
+      try {
+        const {enabled} = await local.get(["enabled"]);
+        await saveLocal(local, enabled === false
+          ? {recentPreview: [], syncedCount: 0, status: "Paused · local list may remain. Reconnect and Sync now to clear."}
+          : {status: "Not connected · in ClipDrop Settings → Downloads, choose Connect Chrome"});
+      } catch { /* The popup can still use the returned acknowledgement. */ }
+    }
+    try {
+      if (!ok) await api.action.setBadgeBackgroundColor({color: "#424242"});
+      await api.action.setBadgeText({text: ok ? "" : "!"});
+    } catch { /* Badge failures do not change the result of a native write. */ }
+  }
+  async function drain() {
+    let ok = false;
+    try {
       while (pending) {
         pending = false;
         try { await once(); ok = true; }
-        catch {
-          ok = false;
-          await api.storage.local.set({status: "Not connected · in ClipDrop Settings → Downloads, choose Connect Chrome"});
-          await api.action.setBadgeText({text: "!"});
-          await api.action.setBadgeBackgroundColor({color: "#b45309"});
-        }
+        catch { ok = false; }
+        await report(ok);
       }
       return {ok};
-    })().finally(() => { active = undefined; });
-    return active;
+    } finally { active = undefined; }
+  }
+  return function sync() {
+    pending = true;
+    return active ??= drain();
   };
 }

@@ -81,7 +81,7 @@ public sealed partial class ShelfSession : IDisposable
             _store.Save(State); _persistedRevision = _revision; _dirty = false;
             StorageStatus = "Saved"; SetStatus("Saved"); return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException or System.Text.Json.JsonException)
         {
             Diagnostics.Record("Save library", ex); StorageStatus = "Unsaved changes retained";
             Notify("Save failed — changes kept open. Retry in Settings."); return false;
@@ -105,6 +105,8 @@ public sealed partial class ShelfSession : IDisposable
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             if (_disposed || _persistedRevision >= revision) return;
+            // A timer tick for newer edits may have run while this write was in flight.
+            if (_revision > revision && _dirty) _save.Start();
             Diagnostics.Record("Save library", ex); StorageStatus = "Unsaved changes retained";
             Notify("Save failed — changes kept open. Retry in Settings.");
         }
@@ -217,18 +219,25 @@ public sealed partial class ShelfSession : IDisposable
     {
         try
         {
-            if (_disposed) return true;
-            if (automatic && _figmaCapture is not null) return true;
+            var monitor = _historyMonitor;
+            bool Expired() => _disposed || (automatic && (monitor is null || !ReferenceEquals(monitor, _historyMonitor) ||
+                !State.Settings.AutoSaveClipboard || _figmaCapture is not null));
+            if (Expired()) return true;
             var sequence = NativeClipboard.GetClipboardSequenceNumber();
-            if (automatic && (sequence == _ownClipboardSequence || _clipboard.ExcludedFromHistory())) return true;
+            if (automatic && (sequence == 0 || sequence == _ownClipboardSequence || _clipboard.ExcludedFromHistory(sequence))) return true;
             var target = append ? Pins(panelId).LastOrDefault()?.Id : null;
             var data = Clipboard.GetDataObject();
+            if (Expired()) return true;
             if (data is null) { if (!automatic) Notify("Clipboard is empty"); return true; }
+            if (NativeClipboard.GetClipboardSequenceNumber() != sequence)
+            { if (!automatic) Notify("Clipboard changed · save again"); return false; }
             List<ShelfItem> items;
             try { items = Transfer.Import(data); }
             catch (Exception ex) when (ex is NotSupportedException or FileFormatException or InvalidDataException)
             { items = new(); Diagnostics.Record("Clipboard preview", ex); }
-            var snapshot = data.GetDataPresent(DataFormats.FileDrop) || data.GetDataPresent("FileGroupDescriptorW", false) || items.Any(i => i.Kind is ItemKind.File or ItemKind.Folder) ? null : _clipboard.Capture();
+            if (Expired()) return true;
+            var snapshot = data.GetDataPresent(DataFormats.FileDrop) || data.GetDataPresent("FileGroupDescriptorW", false) || items.Any(i => i.Kind is ItemKind.File or ItemKind.Folder) ? null : _clipboard.Capture(sequence, automatic);
+            if (Expired()) return true;
             if (NativeClipboard.GetClipboardSequenceNumber() != sequence) { if (!automatic) Notify("Clipboard changed · save again"); return false; }
             if (items.Count == 0 && snapshot is not null) items.Add(new ShelfItem { Kind = ItemKind.Clipboard, Title = "Clipboard item" });
             if (items.Count == 1) items[0].Clipboard = snapshot;
@@ -394,7 +403,10 @@ public sealed partial class ShelfSession : IDisposable
     // create an automatic History clip or mutate library membership.
     public void CopyPreferenceText(string text)
     {
-        Clipboard.SetText(text);
+        var data = new DataObject();
+        data.SetText(text, TextDataFormat.UnicodeText);
+        data.SetData("ExcludeClipboardContentFromMonitorProcessing", new MemoryStream(new byte[] { 1, 0, 0, 0 }, false), false);
+        Clipboard.SetDataObject(data, true);
         _ownClipboardSequence = NativeClipboard.GetClipboardSequenceNumber();
     }
 
@@ -409,11 +421,14 @@ public sealed partial class ShelfSession : IDisposable
             var target = Paster?.CaptureTarget();
             // The copied payload remains available on every fallback; never restore on a timer.
             WriteClipboard(items);
-            var result = Paster is null ? PasteOutcome.NoTarget : await Paster.Paste(target);
+            var sequence = _ownClipboardSequence;
+            var result = Paster is null ? PasteOutcome.NoTarget : await Paster.Paste(target,
+                () => !_disposed && sequence != 0 && NativeClipboard.GetClipboardSequenceNumber() == sequence);
             if (_disposed) return;
             Diagnostics.Note("Paste outcome", result.ToString());
             if (result == PasteOutcome.Requested) ArchiveUsed(items, "Paste requested");
             else Notify(result switch {
+                PasteOutcome.ClipboardChanged => "Clipboard changed · paste cancelled, clips kept",
                 PasteOutcome.TargetChanged => "Copied · destination changed; paste manually",
                 PasteOutcome.KeysHeld => "Copied · release modifier keys and paste manually",
                 _ => "Copied · focus your app and press Ctrl+V"

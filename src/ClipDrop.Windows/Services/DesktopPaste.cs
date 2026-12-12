@@ -8,7 +8,7 @@ using System.Windows.Interop;
 namespace ClipDrop.Windows.Services;
 
 public sealed record PasteTarget(IntPtr Window, uint Process, uint Thread);
-public enum PasteOutcome { Requested, NoTarget, TargetChanged, FocusDenied, KeysHeld, InputBlocked }
+public enum PasteOutcome { Requested, NoTarget, TargetChanged, FocusDenied, KeysHeld, InputBlocked, ClipboardChanged }
 
 public interface IPastePlatform
 {
@@ -29,15 +29,20 @@ public sealed class DesktopPaste : IDisposable
     public DesktopPaste() { _native = new NativePastePlatform(); _platform = _native; }
     public DesktopPaste(IPastePlatform platform, Func<PasteTarget?>? capture = null) { _platform = platform; _capture = capture; }
     public PasteTarget? CaptureTarget() => _native?.CaptureTarget() ?? _capture?.Invoke();
-    public async Task<PasteOutcome> Paste(PasteTarget? target)
+    public async Task<PasteOutcome> Paste(PasteTarget? target, Func<bool>? payloadCurrent = null)
     {
         if (target is null || !_platform.Valid(target)) return PasteOutcome.NoTarget;
         // A different external window taking focus cancels this request; no paste into a new app.
-        bool Changed() => _platform.Foreground != IntPtr.Zero && _platform.Foreground != target.Window && !_platform.OwnWindow(_platform.Foreground);
+        bool Changed()
+        {
+            var active = _platform.Foreground;
+            return active != IntPtr.Zero && active != target.Window && !_platform.OwnWindow(active);
+        }
         if (Changed()) return PasteOutcome.TargetChanged;
         if (_platform.Foreground != target.Window) _platform.Focus(target);
         for (var attempt = 0; attempt < 12; attempt++)
         {
+            if (payloadCurrent?.Invoke() == false) return PasteOutcome.ClipboardChanged;
             if (!_platform.Valid(target)) return PasteOutcome.NoTarget;
             if (Changed()) return PasteOutcome.TargetChanged;
             if (_platform.Foreground == target.Window && !_platform.KeysHeld) break;
@@ -46,6 +51,7 @@ public sealed class DesktopPaste : IDisposable
         if (_platform.Foreground != target.Window) return PasteOutcome.FocusDenied;
         if (_platform.KeysHeld) return PasteOutcome.KeysHeld;
         if (!_platform.Valid(target)) return PasteOutcome.NoTarget;
+        if (payloadCurrent?.Invoke() == false) return PasteOutcome.ClipboardChanged;
         // No queued retry: duplicate paste is a document mutation.
         var sent = _platform.SendPaste(target);
         if (sent != 4) { _platform.ReleaseInjectedKeys(sent); return PasteOutcome.InputBlocked; }

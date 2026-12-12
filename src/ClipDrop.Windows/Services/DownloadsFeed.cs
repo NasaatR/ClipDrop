@@ -28,7 +28,9 @@ public sealed class DownloadsFeed : IDisposable
     private readonly DispatcherTimer _debounce;
     private readonly CancellationTokenSource _stop = new();
     private FileSystemWatcher? _watcher;
-    private bool _disposed, _running, _again;
+    private volatile bool _disposed;
+    private bool _running, _again;
+    private int _watchGeneration;
     private int _settleRetries;
     private int _queued, _reconnect;
     public string Folder { get; }
@@ -44,22 +46,28 @@ public sealed class DownloadsFeed : IDisposable
     }
     private FileSystemWatcher? CreateWatcher()
     {
-        if (IsChrome) Directory.CreateDirectory(Folder);
-        if (!Directory.Exists(Folder)) return null;
+        FileSystemWatcher? watcher = null;
         try
         {
-            var watcher = new FileSystemWatcher(Folder) { IncludeSubdirectories = false,
+            if (IsChrome) Directory.CreateDirectory(Folder);
+            if (!Directory.Exists(Folder)) return null;
+            watcher = new FileSystemWatcher(Folder) { IncludeSubdirectories = false,
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size };
             watcher.Changed += OnFile; watcher.Created += OnFile; watcher.Deleted += OnFile; watcher.Renamed += OnFile;
             watcher.Error += (_, _) => Queue(reconnect: true);
             watcher.EnableRaisingEvents = true; return watcher;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
-        return null;
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        { watcher?.Dispose(); return null; }
     }
     private void OnFile(object sender, FileSystemEventArgs e)
     {
-        if (IsChrome) { if ((e.Name ?? "").EndsWith(".json", StringComparison.OrdinalIgnoreCase)) Queue(); return; }
+        if (IsChrome)
+        {
+            if ((e.Name ?? "").EndsWith(".json", StringComparison.OrdinalIgnoreCase) ||
+                e is RenamedEventArgs change && (change.OldName ?? "").EndsWith(".json", StringComparison.OrdinalIgnoreCase)) Queue();
+            return;
+        }
         if (RecentDownloads.IsTemporary(e.Name ?? "") &&
             (e is not RenamedEventArgs renamed || RecentDownloads.IsTemporary(renamed.OldName ?? ""))) return;
         Queue();
@@ -72,7 +80,7 @@ public sealed class DownloadsFeed : IDisposable
         _dispatcher.BeginInvoke(() => {
             Interlocked.Exchange(ref _queued, 0);
             if (_disposed) return;
-            if (Interlocked.Exchange(ref _reconnect, 0) == 1) { _watcher?.Dispose(); _watcher = null; }
+            if (Interlocked.Exchange(ref _reconnect, 0) == 1) { _watchGeneration++; _watcher?.Dispose(); _watcher = null; }
             _settleRetries = 0; RequestRefresh();
         }, DispatcherPriority.Background);
     }
@@ -90,6 +98,7 @@ public sealed class DownloadsFeed : IDisposable
         {
             var token = _stop.Token;
             var watch = _watcher is null;
+            var generation = _watchGeneration;
             var result = await Task.Run(async () => {
                 await Workers.WaitAsync(token);
                 try
@@ -100,26 +109,28 @@ public sealed class DownloadsFeed : IDisposable
                 }
                 finally { Workers.Release(); }
             }, token);
-            if (_disposed) { result.Watcher?.Dispose(); return; }
+            if (_disposed || generation != _watchGeneration) { result.Watcher?.Dispose(); return; }
             if (_watcher is null) _watcher = result.Watcher; else result.Watcher?.Dispose();
             var snapshot = result.Snapshot;
-            if (Snapshot.Notice != snapshot.Notice || !System.Linq.Enumerable.SequenceEqual(Snapshot.Files, snapshot.Files))
+            if (Snapshot.Notice != snapshot.Notice || Snapshot.Settling != snapshot.Settling || !System.Linq.Enumerable.SequenceEqual(Snapshot.Files, snapshot.Files))
             { Snapshot = snapshot; Changed?.Invoke(); }
             if (snapshot.Settling && _settleRetries++ < 3) _again = true;
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) when (ex is not OutOfMemoryException)
-        { Snapshot = new(Array.Empty<DownloadFile>(), "Downloads unavailable · reconnect in Settings"); Changed?.Invoke(); }
+        { if (_disposed) return; Snapshot = new(Array.Empty<DownloadFile>(), "Downloads unavailable · reconnect in Settings"); Changed?.Invoke(); }
         finally
         {
             _running = false;
-            if (!_disposed && _again) { _again = false; RequestRefresh(); }
+            if (_disposed) _stop.Dispose();
+            else if (_again) { _again = false; RequestRefresh(); }
         }
     }
     public void Dispose()
     {
         if (_disposed) return; _disposed = true;
         _debounce.Stop(); _watcher?.Dispose(); _stop.Cancel();
+        if (!_running) _stop.Dispose();
         // A blocked filesystem call keeps its one worker; cancellation never
         // creates replacement threads or publishes into a disposed view.
     }

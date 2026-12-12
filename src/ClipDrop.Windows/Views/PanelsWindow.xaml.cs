@@ -25,6 +25,8 @@ public partial class PanelsWindow : Window
         WindowButton.Visibility = docks is null ? Visibility.Collapsed : Visibility.Visible;
         _ = new WindowDrag(this, () => { }, () => { });
         _session.Changed += Refresh;
+        Loaded += (_, _) => WindowPlacement.FitToMonitor(this);
+        WindowPlacement.OnScaleChanged(this, () => WindowPlacement.FitToMonitor(this));
         SizeChanged += (_, _) => Dispatcher.BeginInvoke(() => {
             if (IsVisible && PanelList.SelectedItem is not null) PanelList.ScrollIntoView(PanelList.SelectedItem);
         }, System.Windows.Threading.DispatcherPriority.Loaded);

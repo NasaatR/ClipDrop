@@ -65,11 +65,22 @@ try {
   assert.equal(saved.version, 1); assert.ok(saved.files[0].completedUtc); assert.equal(JSON.stringify(saved).includes("127.0.0.1"), false);
   assert.deepEqual(await readFile(download.filename), webp);
   console.log("PASS Chrome for Testing loads the MV3 companion and a real WebP download to a custom Save As folder reaches the published Windows host with completion time and intact original bytes.");
-  await evaluate("chrome.storage.local.set({enabled:false})");
   const {targetId: popupId} = await cdp.call("Target.createTarget", {url: `chrome-extension://${extensionId}/popup.html`});
   const {sessionId: popupSession} = await cdp.call("Target.attachToTarget", {targetId: popupId, flatten: true});
-  await until(async () => (await cdp.call("Runtime.evaluate", {expression: "Boolean(document.querySelector('#sync'))", returnByValue: true}, popupSession)).result.value, "companion popup");
-  await cdp.call("Runtime.evaluate", {expression: "chrome.runtime.sendMessage({type:'sync'})", awaitPromise: true, returnByValue: true}, popupSession);
+  const popup = async expression => {
+    const result = await cdp.call("Runtime.evaluate", {expression, awaitPromise: true, returnByValue: true}, popupSession);
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? "Popup evaluation failed");
+    return result.result.value;
+  };
+  await cdp.call("Emulation.setDeviceMetricsOverride", {width: 360, height: 580, deviceScaleFactor: 1, mobile: false}, popupSession);
+  await until(() => popup("Boolean(document.querySelector('.recent-item'))"), "rendered download in companion popup");
+  assert.equal(await popup("document.querySelector('.recent-item').title"), download.filename);
+  assert.equal(await popup("document.documentElement.scrollWidth <= innerWidth"), true);
+  assert.equal(await popup("document.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyF',key:'а',ctrlKey:true}));document.activeElement.id"), "recentFilter");
+  assert.equal(await popup("document.querySelector('#sync').focus();document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyV',key:'М',ctrlKey:true,shiftKey:true,bubbles:true}));document.activeElement.id"), "jsonBox");
+  assert.equal(await popup("document.querySelector('#jsonBox').value='invalid';document.querySelector('#jsonBox').dispatchEvent(new Event('input'));document.querySelector('#jsonReview').textContent.includes('complete')"), true);
+  await popup("document.querySelector('#closeJson').click();document.querySelector('#enabled').click()");
+  await until(() => popup("document.querySelector('.recent-item') === null && document.querySelector('#status').textContent.includes('cleared')"), "acknowledged pause from the actual switch");
   await until(async () => JSON.parse(await readFile(catalog, "utf8")).files.length === 0, "paused profile clears local list");
   await cdp.call("Page.captureScreenshot", {format: "png"}, popupSession).then(async ({data}) => {
     const {writeFile} = await import("node:fs/promises"); await mkdir("artifacts/qa", {recursive: true}); await writeFile("artifacts/qa/chrome-companion-popup.png", Buffer.from(data, "base64"));

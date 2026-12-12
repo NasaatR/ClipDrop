@@ -6,6 +6,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using ClipDrop.Core;
 using ClipDrop.Windows;
 using ClipDrop.Windows.Services;
@@ -36,8 +37,37 @@ internal static class UiAuditProbe
             $"{label}: Muted and Ink text achieve >= 4.5:1 contrast");
     }
 
+    private static void CheckClipboardAndThumbnails(Action<bool, string> check)
+    {
+        check(Shortcuts.Control(ModifierKeys.Control) && Shortcuts.Control(ModifierKeys.Control | ModifierKeys.Shift, true) &&
+            !Shortcuts.Control(ModifierKeys.Control | ModifierKeys.Alt) &&
+            !Shortcuts.Control(ModifierKeys.Control | ModifierKeys.Shift | ModifierKeys.Alt, true),
+            "Shortcut modifiers accept Control and Control+Shift while leaving AltGr to text input");
+        using var source = new MemoryStream(new byte[] { 1, 2, 3, 4 }) { Position = 2 };
+        check(ImageFiles.ReadStream(source, 4).SequenceEqual(new byte[] { 1, 2, 3, 4 }) && source.Position == 2,
+            "The complete payload can be read without taking ownership or changing the caller's position");
+        var rejected = false;
+        try { ImageFiles.ReadStream(source, 3); }
+        catch (InvalidDataException) { rejected = true; }
+        check(rejected && source.CanRead && source.Position == 2, "Over-limit stream reads restore position even on failure");
+
+        var pixels = new byte[] { 12, 72, 254, 128, 222, 44, 91, 255 };
+        var original = BitmapSource.Create(2, 1, 96, 96, PixelFormats.Bgra32, null, pixels, 8);
+        var preview = IconAssets.NeutralIcon(original);
+        var gray = new byte[8];
+        preview.CopyPixels(gray, 8, 0);
+        check(preview.IsFrozen && gray[0] == gray[1] && gray[1] == gray[2] && gray[3] == 128 &&
+            gray[4] == gray[5] && gray[5] == gray[6] && gray[7] == 255,
+            "Custom icon preview preserves alpha and projects all RGB channels to equal values");
+        var portrait = BitmapSource.Create(32, 320, 96, 96, PixelFormats.Bgra32, null, new byte[32 * 320 * 4], 32 * 4);
+        var thumb = ImageFiles.Load(ImageFiles.Encode(portrait), 80);
+        check(thumb.IsFrozen && thumb.PixelHeight == 80 && thumb.PixelWidth == 8,
+            "Portrait thumbnails use the longest side and preserve the original aspect ratio");
+    }
+
     public static void Run(string root, string output, Action<bool, string> check, Action<FrameworkElement, string>? render = null)
     {
+        CheckClipboardAndThumbnails(check);
         var store = new StateStore(Path.Combine(root, "ui-audit"));
         var state = store.Load();
         state.Settings.AnimationsEnabled = false;
@@ -53,6 +83,17 @@ internal static class UiAuditProbe
 
             // 1. Strict R=G=B monochrome on Dark and Light default themes
             AssertMonochromeTheme(settings, "Graphite Dark", check);
+            var custom = new ShelfSettings { Theme = "Midnight", DockColor = "#0028F0", LibraryColor = "#FF0088", AccentColor = "#00DDAA" };
+            foreach (var dock in new[] { false, true })
+            {
+                var preview = new Border();
+                Appearance.Apply(custom, preview, dock);
+                var keys = new[] { "Surface", "Raised", "Control", "Hover", "Stroke", "ControlStroke", "Ink", "Muted", "Selected", "Accent", "OnAccent" };
+                Color BrushColor(string name) => ((SolidColorBrush)preview.FindResource(name)).Color;
+                check(keys.All(key => IsNeutralGray(BrushColor(key))) && Appearance.Contrast(BrushColor("Accent"), BrushColor("OnAccent")) >= 4.5,
+                    $"Imported palette has neutral controls and readable action text on {(dock ? "dock" : "library")}");
+            }
+            Appearance.Apply(state.Settings);
             var appTheme = UiProbe.Find<SegmentedControl>(settings, c => AutomationProperties.GetName(c) == "App theme");
             appTheme.SelectIndex(1); // Paper (Light)
             UiProbe.Pump();
@@ -97,7 +138,7 @@ internal static class UiAuditProbe
             hexInput.Text = "not-hex";
             hexInput.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(hexInput)!, 0, Key.Enter) { RoutedEvent = UIElement.PreviewKeyDownEvent });
             UiProbe.Pump();
-            check(state.Settings.SharedBackgroundColor == "#336699" && hexInput.BorderBrush == Brushes.IndianRed,
+            check(state.Settings.SharedBackgroundColor == "#336699" && ClipDrop.Windows.Views.FieldFeedback.IsInvalid(hexInput) && hexInput.BorderThickness.Left == 2,
                 "Invalid inline HEX draft flags error state without overwriting valid color");
             hexInput.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(hexInput)!, 0, Key.Escape) { RoutedEvent = UIElement.PreviewKeyDownEvent });
             UiProbe.Pump();
@@ -163,6 +204,22 @@ internal static class UiAuditProbe
             check(UiProbe.Find<Button>(settings, b => Equals(b.Content, "Paste settings")) is not null &&
                   UiProbe.Find<Button>(settings, b => Equals(b.Content, "Reset all settings…")) is not null,
                 "SettingsTransferSection exposes Paste settings and Reset all settings actions");
+
+            var copy = UiProbe.Find<Button>(settings, b => Equals(b.Content, "Copy settings"));
+            var paste = UiProbe.Find<Button>(settings, b => Equals(b.Content, "Paste settings"));
+            check(AutomationProperties.GetAcceleratorKey(copy) == "Ctrl+Shift+C" &&
+                AutomationProperties.GetAcceleratorKey(paste) == "Ctrl+Shift+V",
+                "Settings copy and review shortcuts are exposed to assistive technology");
+            var transfer = UiProbe.Find<SettingsTransferSection>(settings, _ => true);
+            var prior = state.Settings.DockOpacity;
+            var incoming = SettingsBundle.Clone(state.Settings);
+            incoming.DockOpacity = prior == 67 ? 44 : 67;
+            var trial = new SettingsPackage { Settings = incoming };
+            check(transfer.CommitImportedPackage(trial, false, false) && state.Settings.DockOpacity == incoming.DockOpacity,
+                "Import applies a complete validated settings candidate");
+            incoming.DockOpacity = double.NaN;
+            check(!transfer.CommitImportedPackage(trial, false, false) && transfer.UndoLastImport() && state.Settings.DockOpacity == prior,
+                "An invalid second import retains the prior undo and leaves the original settings recoverable");
 
             render?.Invoke((FrameworkElement)settings.Content, Path.Combine(output, "settings-audit-backups-dark.png"));
             settings.ShowSection("Dock");

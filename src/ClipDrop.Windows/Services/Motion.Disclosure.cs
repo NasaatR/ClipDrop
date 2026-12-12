@@ -49,11 +49,18 @@ public static partial class Motion
     }
     private static void StopDisclosures()
     {
-        Disclosures.RemoveAll(reference => {
-            if (!reference.TryGetTarget(out var element)) return true;
-            if (DisclosureStates.TryGetValue(element, out var state)) { var hide = state.Hide; state.Stop(); hide?.Invoke(); }
-            element.BeginAnimation(UIElement.OpacityProperty, null); element.Opacity = 1; return false;
-        });
+        // A hide callback may start another disclosure. Finish the old clocks
+        // first, then invoke callbacks outside the collection traversal.
+        var previous = Disclosures.ToArray();
+        Disclosures.Clear();
+        foreach (var reference in previous)
+        {
+            if (!reference.TryGetTarget(out var element) || !DisclosureStates.TryGetValue(element, out var state) || !state.Active) continue;
+            var hide = state.Hide;
+            state.Stop();
+            element.BeginAnimation(UIElement.OpacityProperty, null); element.Opacity = 1;
+            hide?.Invoke();
+        }
     }
     public static void Conceal(FrameworkElement surface, Action hide, bool immediate = false)
     {
@@ -61,7 +68,7 @@ public static partial class Motion
         var opacity = surface.Opacity; var scaleX = state.Scale.ScaleX; var scaleY = state.Scale.ScaleY; var x = state.Move.X; var y = state.Move.Y;
         state.Stop();
         if (immediate || !Allowed || !surface.IsVisible)
-        { hide(); surface.BeginAnimation(UIElement.OpacityProperty, null); surface.Opacity = 1; return; }
+        { surface.BeginAnimation(UIElement.OpacityProperty, null); surface.Opacity = 1; hide(); return; }
         state.Scale.ScaleX = scaleX; state.Scale.ScaleY = scaleY; state.Move.X = x; state.Move.Y = y;
         state.Active = true; state.Hide = hide; var revision = state.Revision;
         Disclosures.RemoveAll(reference => !reference.TryGetTarget(out var target) || ReferenceEquals(target, surface));
@@ -71,8 +78,9 @@ public static partial class Motion
         };
         fade.Completed += (_, _) => {
             if (state.Revision != revision) return;
-            var finish = state.Hide; state.Stop(); finish?.Invoke();
+            var finish = state.Hide; state.Stop();
             surface.BeginAnimation(UIElement.OpacityProperty, null); surface.Opacity = 1;
+            finish?.Invoke();
         };
         surface.BeginAnimation(UIElement.OpacityProperty, fade, HandoffBehavior.SnapshotAndReplace);
     }

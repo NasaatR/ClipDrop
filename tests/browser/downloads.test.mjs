@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   snapshot,
+  localPath,
   createSync,
   QUERY,
   DEFAULT_PREFS,
@@ -194,6 +195,7 @@ test("popup.mjs handles numeric commits, invalid/empty drafts, extended rail, db
     append(...nodes) { this.children.push(...nodes); }
     focus() { fakeDoc.activeElement = this; }
     select() {}
+    click() { return this.dispatch("click"); }
     querySelectorAll(sel) {
       if (sel === ".recent-item") return this.children.filter(c => c.className === "recent-item");
       return [];
@@ -212,7 +214,7 @@ test("popup.mjs handles numeric commits, invalid/empty drafts, extended rail, db
     "enabled", "status", "stateBadge", "stateLabel", "sync", "recentFilterWrap", "recentFilter",
     "clearFilter", "recentList", "recentCount", "recentEmpty", "saveState", "resetCadence",
     "maxItemsHint", "maxItemsRow", "maxItemsSlider", "maxItemsWrap", "maxItemsInput", "resetMaxItems",
-    "copyPrefs", "pastePrefs", "pasteDefault", "saveDefault", "restoreDefault",
+    "prefsDetails", "importPrefs", "jsonReview", "copyPrefs", "pastePrefs", "pasteDefault", "saveDefault", "restoreDefault",
     "jsonBoxWrap", "jsonBox", "applyJsonDefault", "applyJson", "closeJson", "prefsFeedback"
   ];
   const byId = new Map(ids.map(k => {
@@ -416,6 +418,33 @@ test("popup.mjs handles numeric commits, invalid/empty drafts, extended rail, db
     assert.equal(fakeDoc.activeElement, byId.get("copyPrefs"));
     clipboardFail = false;
 
+    // Import is a review step, and physical shortcuts leave AltGr and editor input alone.
+    byId.get("sync").focus();
+    await dispatchDocKey({key: "М", code: "KeyV", ctrlKey: true, shiftKey: true, altKey: true});
+    assert.equal(byId.get("jsonBoxWrap").hidden, true);
+    await dispatchDocKey({key: "М", code: "KeyV", ctrlKey: true, shiftKey: true});
+    assert.equal(byId.get("prefsDetails").open, true);
+    assert.equal(fakeDoc.activeElement, byId.get("jsonBox"));
+    byId.get("jsonBox").value = JSON.stringify(exportSettingsSnapshot({...DEFAULT_PREFS, maxItems: 7}));
+    await byId.get("jsonBox").dispatch("input");
+    assert.match(byId.get("jsonReview").textContent, /120 → 7/);
+    assert.equal(storageData.maxItems, 120);
+    clipboardText = "untouched";
+    await dispatchDocKey({key: "С", code: "KeyC", ctrlKey: true, shiftKey: true});
+    assert.equal(clipboardText, "untouched");
+    await byId.get("applyJson").dispatch("click");
+    assert.equal(storageData.maxItems, 7);
+    assert.equal(fakeDoc.activeElement, byId.get("importPrefs"));
+    await dispatchDocKey({key: "С", code: "KeyC", ctrlKey: true, shiftKey: true});
+    assert.equal(parseSettingsSnapshot(clipboardText).maxItems, 7);
+    assert.equal(clipboardText.includes("alpha_sheet"), false);
+    clipboardText = "private clipboard text";
+    await byId.get("pastePrefs").dispatch("click");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(byId.get("jsonBox").value, "");
+    assert.doesNotMatch(byId.get("prefsFeedback").textContent, /private clipboard/);
+    await byId.get("closeJson").dispatch("click");
+
     const editable = new FakeElement("div");
     editable.isContentEditable = true;
     fakeDoc.activeElement = editable;
@@ -428,4 +457,166 @@ test("popup.mjs handles numeric commits, invalid/empty drafts, extended rail, db
     globalThis.HTMLInputElement = prevGlobals.HTMLInputElement;
     globalThis.HTMLTextAreaElement = prevGlobals.HTMLTextAreaElement;
   }
+});
+
+test("Windows path policy handles Unicode and rejects aliases, hidden downloads and streams", () => {
+  for (const path of ["C:/a/../b", "C:/a/./b", "C://a", "C:/a /b", "C:/a./b", "D:/a:stream",
+    "//host/file", "D:relative", "C:/a\u0000", "C:/a\u0085", "C:/NUL .txt", "C:/conin$/a",
+    "C:/com¹.txt", "C:/Lpt3/report", "C:/a.crdownload", "C:/.secret", "C:/bad\uD800", "A:/bad|path",
+    "C:/bad?", "C:/trailing.", "C:/" + "a".repeat(4094)]) assert.equal(localPath(path), null, path);
+  for (let i = 0; i < 1024; i++) {
+    const name = "Портрет " + i + " 👨‍👩‍👧‍👦.tiff";
+    assert.equal(localPath("D:/Эскизы/" + name), "D:\\Эскизы\\" + name);
+    assert.equal(localPath("D:/Эскизы/" + name + ":hidden"), null);
+  }
+});
+
+test("middle elision preserves whole graphemes, extensions and very small limits", () => {
+  const name = "👩‍🎨".repeat(24) + ".psd";
+  assert.equal(middleTruncateFileName(name, 0), "");
+  assert.equal(middleTruncateFileName(name, 1), "…");
+  const result = middleTruncateFileName(name, 10);
+  assert.match(result, /^(👩‍🎨)+…(👩‍🎨)+\.psd$/u);
+  assert.equal([...new Intl.Segmenter().segment(result)].length, 10);
+});
+
+test("snapshot import validates scope, primitive types, bounds, BOM and unknown preferences", () => {
+  const base = exportSettingsSnapshot({...DEFAULT_PREFS, enabled: false, syncIntervalMinutes: 0});
+  assert.deepEqual(parseSettingsSnapshot("\ufeff" + JSON.stringify(base)), base.settings);
+  for (const invalid of [{enabled: 0}, {maxItems: "20"}, {maxItems: 2.5}, {syncIntervalMinutes: null},
+    {syncIntervalMinutes: "5"}, {maxItems: 201}, {profileId: id}]) {
+    assert.throws(() => parseSettingsSnapshot({...base, settings: {...base.settings, ...invalid}}));
+  }
+  assert.throws(() => parseSettingsSnapshot({...base, scope: "Desktop"}));
+  assert.throws(() => parseSettingsSnapshot(" ".repeat(16384) + JSON.stringify(base)));
+});
+
+test("only the newest eligible duplicate supplies Show in folder, even with mixed separators", async () => {
+  const m = mock();
+  m.api.downloads.search = async () => [
+    {...file("D:/Эскизы/a.psd", -100), id: 8},
+    {...file("d:\\эскизы\\a.psd", -200), id: 2},
+    {...file("d:\\Эскизы\\a.PSD"), id: 3, danger: "content"},
+    {...file("d:\\Эскизы\\a.PSD"), id: 4, incognito: true},
+    {...file("D:/future", 300001), id: 5}
+  ];
+  await createSync(m.api, () => id, () => now)();
+  assert.equal(m.state.recentPreview.length, 1);
+  assert.equal(m.state.recentPreview[0].id, 8);
+  assert.equal(m.sent[0].message.files[0].path, "D:\\Эскизы\\a.psd");
+  assert.deepEqual(Object.keys(m.sent[0].message.files[0]).sort(), ["completedUtc", "path"]);
+});
+
+test("pausing during a search prevents any stale native publish", async () => {
+  const m = mock();
+  m.api.downloads.search = async () => { m.state.enabled = false; return [file("D:/stale.txt")]; };
+  const result = await createSync(m.api, () => id, () => now)();
+  assert.equal(result.ok, true);
+  assert.deepEqual(m.sent.map(entry => entry.message.files), [[]]);
+  assert.deepEqual(m.state.recentPreview, []);
+});
+
+test("pausing during native delivery clears the desktop without republishing the old local preview", async () => {
+  const m = mock(), send = m.api.runtime.sendNativeMessage, set = m.api.storage.local.set;
+  const previews = [];
+  m.api.runtime.sendNativeMessage = async (...args) => { m.state.enabled = false; return send(...args); };
+  m.api.storage.local.set = async patch => { if (patch.recentPreview) previews.push(patch.recentPreview); return set(patch); };
+  await createSync(m.api, () => id, () => now)();
+  assert.deepEqual(m.sent.map(entry => entry.message.files.length), [1, 0]);
+  assert.equal(m.sent[1].message.revision, m.sent[0].message.revision + 1);
+  assert.ok(previews.length && previews.every(items => items.length === 0));
+  assert.match(m.state.status, /cleared/);
+});
+
+test("an unavailable host during pause clears the popup and explains the pending desktop list", async () => {
+  const m = mock();
+  Object.assign(m.state, {enabled: false, recentPreview: [{path: "C:\\old"}], syncedCount: 1});
+  m.api.runtime.sendNativeMessage = async () => { throw new Error("offline"); };
+  assert.equal((await createSync(m.api, () => id, () => now)()).ok, false);
+  assert.deepEqual(m.state.recentPreview, []);
+  assert.equal(m.state.syncedCount, 0);
+  assert.match(m.state.status, /may remain/);
+});
+
+test("a reduced cap during search restarts with only the new maximum", async () => {
+  const m = mock();
+  m.api.downloads.search = async () => { m.state.maxItems = 1; return [file("C:/x"), file("C:/y", -1000)]; };
+  await createSync(m.api, () => id, () => now)();
+  assert.deepEqual(m.sent.map(entry => entry.message.files.length), [1]);
+});
+
+test("failed storage admission prevents sending and a stale host acknowledgement cannot claim success", async () => {
+  const m = mock(), set = m.api.storage.local.set;
+  const sync = createSync(m.api, () => id, () => now);
+  m.api.storage.local.set = async () => false;
+  assert.equal((await sync()).ok, false);
+  assert.equal(m.sent.length, 0);
+  m.api.storage.local.set = set;
+  m.api.runtime.sendNativeMessage = async () => ({ok: true, changed: false});
+  assert.equal((await sync()).ok, false);
+  assert.equal(m.state.lastSync, undefined);
+});
+
+test("badge API errors never turn an acknowledged write into a failed sync", async () => {
+  const m = mock();
+  m.api.action.setBadgeText = async () => { throw new Error("badge"); };
+  assert.equal((await createSync(m.api, () => id, () => now)()).ok, true);
+  assert.equal(m.sent.length, 1);
+});
+
+test("event bursts use at most two strictly ordered calls, even with a stalled native response", async () => {
+  const m = mock(), send = m.api.runtime.sendNativeMessage;
+  let wake, ready;
+  const start = new Promise(resolve => { ready = resolve; });
+  const slow = new Promise(resolve => { wake = resolve; });
+  m.api.runtime.sendNativeMessage = async (...args) => { ready(); await slow; return send(...args); };
+  const sync = createSync(m.api, () => id, () => now);
+  const job = sync();
+  await start;
+  const jobs = Array.from({length: 300}, () => sync());
+  assert.ok(jobs.every(task => task === job));
+  wake();
+  assert.equal((await job).ok, true);
+  assert.equal(m.sent.length, 2);
+  assert.ok(m.sent[0].message.revision < m.sent[1].message.revision);
+});
+
+test("worker restricts callers, honors pause and handles alarm API failures independently", async () => {
+  const old = globalThis.chrome;
+  const m = mock(), events = {}, schedules = [];
+  const on = key => ({addListener: handler => { events[key] = handler; }});
+  const runtime = Object.assign(m.api.runtime, {id: "local", getURL: name => "chrome-extension://local/" + name,
+    onStartup: on("startup"), onInstalled: on("install"), onMessage: on("message")});
+  m.state.profileId = id;
+  m.api.storage.onChanged = on("storage");
+  Object.assign(m.api.downloads, {onChanged: on("download"), onErased: on("erase")});
+  m.api.alarms = {onAlarm: on("alarm"), clear: async name => schedules.push(["clear", name]),
+    create: async (name, spec) => schedules.push([name, spec.periodInMinutes])};
+  globalThis.chrome = m.api;
+  const sender = {id: runtime.id, url: runtime.getURL("popup.html")};
+  const command = type => new Promise(resolve => {
+    assert.equal(events.message({type}, sender, resolve), true);
+  });
+  try {
+    await import("../../browser/chrome/worker.mjs?worker-test");
+    assert.equal(events.message({type: "sync"}, {...sender, url: "https://example.invalid/"}, assert.fail), false);
+    assert.equal(events.message({type: "sync"}, {...sender, id: "other"}, assert.fail), false);
+    assert.equal(events.message({type: "arbitrary"}, sender, assert.fail), false);
+    Object.assign(m.state, {enabled: false, syncIntervalMinutes: 5});
+    assert.deepEqual(await command("reconfigure"), {ok: true, alarmOk: true});
+    assert.deepEqual(schedules, [["clear", "reconcile"]]);
+    events.erase(); events.download({filename: {}}); events.alarm({name: "other"});
+    events.storage({enabled: {}}, "sync");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(m.sent.length, 1);
+    assert.equal(m.searchCalls(), 0);
+    Object.assign(m.state, {enabled: true, syncIntervalMinutes: 15});
+    events.storage({enabled: {}}, "local");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(schedules.at(-1), ["reconcile", 15]);
+    assert.equal(m.searchCalls(), 1);
+    m.api.alarms.create = async () => { throw new Error("schedule failed"); };
+    assert.deepEqual(await command("reconfigure"), {ok: true, alarmOk: false});
+    assert.equal(m.searchCalls(), 2);
+  } finally { globalThis.chrome = old; }
 });

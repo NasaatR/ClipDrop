@@ -43,7 +43,7 @@ internal static class StabilityProbe
         var text = UiProbe.Find<TextBlock>(fallback, _ => true);
         var bounds = text.TransformToAncestor(fallback).TransformBounds(new Rect(0, 0, text.ActualWidth, text.ActualHeight));
         check(bounds.Left >= -.1 && bounds.Top >= -.1 && bounds.Right <= fallback.ActualWidth + .1 && bounds.Bottom <= fallback.ActualHeight + .1,
-            "Even a tiny fallback emoji fits its full measured bounds without line-box clipping");
+            "Even a tiny fallback glyph fits its full measured bounds without line-box clipping");
         host.Close();
         var tiny = new DockStrip(); state.Settings.DockSpacing = 0; state.Settings.DockButtonSize = 30;
         tiny.Apply(state.Settings); tiny.SetPins(state.Items.Take(4), 4);

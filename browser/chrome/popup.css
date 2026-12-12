@@ -1,22 +1,35 @@
 :root {
   color-scheme: dark light;
-  --canvas: light-dark(#f5f5f5, #111111);
-  --surface: light-dark(#ffffff, #1a1a1a);
-  --control: light-dark(#ebebeb, #242424);
-  --hover: light-dark(#e0e0e0, #303030);
-  --selected: light-dark(#d4d4d4, #3d3d3d);
-  --hairline: light-dark(#dedede, #2e2e2e);
-  --border: light-dark(#8c8c8c, #6b6b6b);
-  --ink: light-dark(#141414, #ededed);
-  --muted: light-dark(#525252, #a3a3a3);
-  --accent: light-dark(#141414, #ffffff);
-  --on-accent: light-dark(#ffffff, #111111);
-  --ok: light-dark(#15803d, #22c55e);
-  --warn: light-dark(#b45309, #f59e0b);
-  --err: light-dark(#b91c1c, #ef4444);
+  --canvas: #f5f5f5;
+  --surface: #ffffff;
+  --control: #ebebeb;
+  --hover: #e0e0e0;
+  --selected: #d4d4d4;
+  --hairline: #dedede;
+  --border: #8c8c8c;
+  --ink: #141414;
+  --muted: #525252;
+  --accent: #141414;
+  --on-accent: #ffffff;
   font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
   color: var(--ink);
   background: var(--canvas);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #111111;
+    --surface: #1a1a1a;
+    --control: #242424;
+    --hover: #303030;
+    --selected: #3d3d3d;
+    --hairline: #2e2e2e;
+    --border: #6b6b6b;
+    --ink: #ededed;
+    --muted: #a3a3a3;
+    --accent: #ffffff;
+    --on-accent: #111111;
+  }
 }
 
 * {
@@ -184,15 +197,18 @@ textarea {
 }
 
 .badge[data-state="connected"] .badge-dot {
-  background: var(--ok);
+  background: var(--ink);
 }
 
 .badge[data-state="paused"] .badge-dot {
-  background: var(--warn);
+  background: transparent;
+  border: 1.5px solid var(--ink);
 }
 
 .badge[data-state="error"] .badge-dot {
-  background: var(--err);
+  background: var(--ink);
+  border-radius: 1px;
+  transform: rotate(45deg);
 }
 
 button {
@@ -207,6 +223,7 @@ button {
   background: var(--control);
   cursor: pointer;
   font-size: 12px;
+  transition: background-color 120ms ease, transform 100ms ease;
 }
 
 button:hover:not(:disabled) {
@@ -307,7 +324,7 @@ textarea:focus-visible {
 
 .recent-item:focus-visible {
   outline: 2px solid var(--ink);
-  outline-offset: -1px;
+  outline-offset: -2px;
   background: var(--hover);
 }
 
@@ -370,7 +387,7 @@ textarea:focus-visible {
 .recent-item:hover .recent-name,
 .recent-item:focus-within .recent-name,
 .recent-item:focus-visible .recent-name {
-  padding-right: 44px;
+  padding-right: 58px;
 }
 
 .recent-item:hover .recent-time,
@@ -494,7 +511,7 @@ textarea:focus-visible {
 }
 
 .num-wrap[data-invalid="true"] {
-  border-color: var(--err);
+  border: 2px dashed var(--ink);
 }
 
 .slider-row[data-extended="true"] input[type="range"] {
@@ -565,8 +582,8 @@ textarea:focus-visible {
 }
 
 .feedback {
-  margin: 2px 0 0;
-  min-height: 15px;
+  margin: 0 2px 8px;
+  overflow-wrap: anywhere;
   font-size: 11px;
   color: var(--muted);
 }
@@ -601,10 +618,43 @@ footer {
   font-weight: 500;
 }
 
+button:active:not(:disabled) { transform: scale(.97); }
+button[aria-busy="true"] svg { animation: turn 950ms linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
+::selection { color: var(--canvas); background: var(--ink); }
+.feedback:empty { display: none; }
+.cadence-note { margin: -4px 0 0; color: var(--muted); }
+.num-wrap:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
+.panel summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin: 0 3px 2px 8px;
+  border-bottom: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform 140ms ease;
+}
+.panel[open] summary::after { transform: rotate(225deg); margin-bottom: -2px; }
+.save-state { margin-left: auto; }
+.json-actions { flex-wrap: wrap; }
+.recent-item:hover, .recent-item:hover .recent-actions { background: var(--hover); }
+*:focus { scroll-margin-block: 54px 12px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     transition: none !important;
+    animation: none !important;
   }
+  button:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* Color emoji in file names can otherwise tint a neutral row. Clipboard and
+   search strings retain their original code points. Respect forced colors. */
+@media (forced-colors: none) {
+  .recent-name, .filter-row input, .feedback, .json-wrap textarea { filter: grayscale(1); }
+  .filter-row input::-webkit-search-cancel-button { display: none; }
 }
 
 @media (forced-colors: active) {

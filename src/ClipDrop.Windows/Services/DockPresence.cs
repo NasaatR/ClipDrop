@@ -27,6 +27,7 @@ public sealed class DockPresence : IDisposable
         window.MouseEnter += Enter; window.MouseLeave += Leave; window.IsVisibleChanged += Visibility;
         window.GotMouseCapture += CaptureChanged; window.LostMouseCapture += CaptureChanged;
         PopupDismiss.Changed += PopupChanged;
+        Motion.Settling += Refresh;
         _settle.Tick += (_, _) => { _settle.Stop(); Refresh(); };
         _reveal.Tick += (_, _) => { _reveal.Stop(); _pulse = false; Refresh(); };
         _collapse.Tick += (_, _) => {
@@ -90,6 +91,7 @@ public sealed class DockPresence : IDisposable
     {
         if (_disposed) return; _disposed = true; _fadeRevision++; _settle.Stop(); _reveal.Stop(); _collapse.Stop();
         PopupDismiss.Changed -= PopupChanged;
+        Motion.Settling -= Refresh;
         _window.MouseEnter -= Enter; _window.MouseLeave -= Leave; _window.IsVisibleChanged -= Visibility;
         _window.GotMouseCapture -= CaptureChanged; _window.LostMouseCapture -= CaptureChanged;
         _window.BeginAnimation(UIElement.OpacityProperty, null);

@@ -43,13 +43,13 @@ internal static class ColorModelChecks
         check(old.SharedBackgroundColor == "#1E1E1E" && old.DockColor == "#224466" && old.LibraryPalette == "Light" && old.HasColorOverrides,
             "A new default palette never rewrites explicit existing background or surface overrides");
         var resolved = ThemeColors.Resolve(old);
-        check(resolved["DockBackground"] == "#224466" && resolved["DownloadsBackground"] == "#224466" && resolved["LibraryBackground"] == "#F5F5F5",
+        check(resolved["DockBackground"] == ThemeColors.Neutral("#224466") && resolved["DownloadsBackground"] == ThemeColors.Neutral("#224466") && resolved["LibraryBackground"] == "#F5F5F5",
             "Resolved appearance copies describe the actually inherited and overridden surface colors");
         old.DockTop = 133; old.ShareXEnabled = true; old.SetSharedBackground("#123456");
-        check(!old.HasColorOverrides && ThemeColors.Resolve(old).Where(p => p.Key.EndsWith("Background", StringComparison.Ordinal)).All(p => p.Value == "#123456") && old.DockTop == 133 && old.ShareXEnabled,
+        check(!old.HasColorOverrides && ThemeColors.Resolve(old).Where(p => p.Key.EndsWith("Background", StringComparison.Ordinal)).All(p => p.Value == ThemeColors.Neutral("#123456")) && old.DockTop == 133 && old.ShareXEnabled,
             "Editing a global background links all surfaces while preserving positions and capture policy");
         old.DockPalette = "Midnight"; old.LibraryColor = "#F5F5F5"; old.SetSharedAccent("#2563EB");
-        check(!old.HasColorOverrides && ThemeColors.Resolve(old).Where(p => p.Key.Contains("Accent", StringComparison.Ordinal)).All(p => p.Value == "#2563EB"), "Editing a global accent restores shared color scope for every surface");
+        check(!old.HasColorOverrides && ThemeColors.Resolve(old).Where(p => p.Key.Contains("Accent", StringComparison.Ordinal)).All(p => p.Value == ThemeColors.Neutral("#2563EB")), "Editing a global accent restores shared color scope for every surface");
         old.SetSharedTheme("Light");
         check(!old.HasColorOverrides && old.SharedBackgroundColor == "" && ThemeColors.Resolve(old)["SharedBackground"] == "#F5F5F5", "App theme changes clear background overrides and restore linked inheritance");
         old.AccentColor = ""; old.SharedBackgroundColor = "#FFFFFF"; old.Theme = "Dark";

@@ -20,7 +20,7 @@ public static class WindowPlacement
     { var ok = GetCursorPos(out var native); point = new Point(native.X, native.Y); return ok; }
     public static Rect PixelBounds(Window window)
     {
-        if (!GetWindowRect(Handle(window), out var r)) return new Rect(0, 0, Math.Max(1, window.ActualWidth), Math.Max(1, window.ActualHeight));
+        if (!GetWindowRect(Handle(window), out var r)) return new Rect(0, 0, Math.Max(1, window.ActualWidth * Scale(window)), Math.Max(1, window.ActualHeight * Scale(window)));
         return new Rect(r.Left, r.Top, Math.Max(1, r.Right - r.Left), Math.Max(1, r.Bottom - r.Top));
     }
     public static void MovePixels(Window window, double x, double y) => SetWindowPos(Handle(window), IntPtr.Zero, (int)Math.Round(x), (int)Math.Round(y), 0, 0, 0x1 | 0x4 | 0x10);
@@ -55,15 +55,46 @@ public static class WindowPlacement
         MovePixels(window, Math.Clamp(bounds.Left, display.Left, display.Left + Math.Max(0, display.Width - bounds.Width)),
             Math.Clamp(bounds.Top, display.Top, display.Top + Math.Max(0, display.Height - bounds.Height)));
     }
+    public static void OnScaleChanged(Window window, Action update)
+    {
+        window.UseLayoutRounding = true;
+        window.SnapsToDevicePixels = true;
+        var queued = false;
+        window.DpiChanged += (_, _) =>
+        {
+            if (queued || window.Dispatcher.HasShutdownStarted) return;
+            queued = true;
+            // Wait for WPF to accept the suggested physical bounds and relayout.
+            window.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+            {
+                queued = false;
+                if (window.IsLoaded && window.IsVisible && window.WindowState == WindowState.Normal) update();
+            }));
+        };
+    }
+    private sealed record PreferredMinimum(double Width, double Height);
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Window, PreferredMinimum> Minimums = new();
+
+    public static void FitToMonitor(Window window)
+    {
+        var area = WorkArea(window);
+        // A 720p display at 175% can have less than 400 DIPs of usable height.
+        // Restore the design minimum when a window moves back to a larger screen.
+        if (area.Width <= 0 || area.Height <= 0) return;
+        var preferred = Minimums.GetValue(window, w => new(w.MinWidth, w.MinHeight));
+        window.MinWidth = Math.Min(preferred.Width, Math.Floor(area.Width));
+        window.MinHeight = Math.Min(preferred.Height, Math.Floor(area.Height));
+        if (double.IsFinite(window.Width)) window.Width = Math.Max(window.MinWidth, Math.Min(window.Width, area.Width));
+        if (double.IsFinite(window.Height)) window.Height = Math.Max(window.MinHeight, Math.Min(window.Height, area.Height));
+        window.UpdateLayout();
+        Clamp(window);
+    }
     public static void Restore(Window window, double? left, double? top, double width, double height)
     {
         window.Width = Appearance.Bound(width, 320, 900, 376);
         window.Height = Appearance.Bound(height, 300, 1000, 500);
         if (left is double x && top is double y && double.IsFinite(x) && double.IsFinite(y)) { window.Left = x; window.Top = y; }
-        var area = WorkArea(window);
-        window.Width = Math.Max(window.MinWidth, Math.Min(window.Width, area.Width));
-        window.Height = Math.Max(window.MinHeight, Math.Min(window.Height, area.Height));
-        Clamp(window);
+        FitToMonitor(window);
     }
     public static void Clamp(Window window)
     {

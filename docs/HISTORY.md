@@ -2,6 +2,21 @@
 
 Detailed version-by-version notes moved from [README.md](../README.md). See also [CHANGELOG.md](../CHANGELOG.md).
 
+## New in 4.4 Preview
+
+Astra Round 1 hardens every layer of ClipDrop: Midnight (`#080808`), custom
+colors, shell icons, custom PNG icons, and Chrome companion styles enforce
+strict `R=G=B` monochrome (preserving saved RGB values on export) with 28 vector
+line icons (+2 variants) and a neutral `ClipDrop.ico`; `Shortcuts.Read` and
+`KeyboardEvent.code` unify RU/EN shortcuts including `Ctrl+Shift+C`/`Ctrl+Shift+V`
+snapshot copy/review and profile-only Chrome import diffs; `WindowPlacement`
+coalesces per-monitor DPI changes and fits short work areas; `SnapshotJson`
+enforces strict UTF-8 and duplicate-key rejection; `VirtualFileReader` streams
+via 64 KiB buffers with rollback; `BrowserHost` + `BrowserDownloads` enforce
+512 KiB caps, 15s pipe timeouts, named mutexes, and drive-qualified paths; and
+NSIS/portable packaging adds setup locks, PerMonitorV2 DPI, and literal
+uninstall manifests.
+
 ## New in 4.3 Preview
 
 Wave 5 release-lock polish closes remaining privacy, snapshot-cap, and

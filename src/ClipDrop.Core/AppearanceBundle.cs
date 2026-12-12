@@ -45,7 +45,7 @@ public static class AppearanceBundle
     public static AppearancePackage Decode(byte[] bytes)
     {
         if (bytes.Length > SettingsBundle.MaximumBytes) throw new InvalidDataException("Appearance snapshot exceeds 64 MB.");
-        using var document = JsonDocument.Parse(bytes);
+        using var document = SnapshotJson.Open(bytes);
         if (document.RootElement.ValueKind != JsonValueKind.Object ||
             !document.RootElement.TryGetProperty("Format", out var format) ||
             !document.RootElement.TryGetProperty("Version", out var version) ||

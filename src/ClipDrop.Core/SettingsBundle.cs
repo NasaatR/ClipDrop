@@ -243,7 +243,7 @@ public static class SettingsBundle
     public static SettingsPackage Decode(byte[] bytes)
     {
         if (bytes.Length > MaximumBytes) throw new InvalidDataException("Settings file exceeds 64 MB.");
-        using var document = JsonDocument.Parse(bytes);
+        using var document = SnapshotJson.Open(bytes);
         if (document.RootElement.ValueKind != JsonValueKind.Object ||
             !document.RootElement.TryGetProperty("Format", out var format) || !document.RootElement.TryGetProperty("Version", out var version) ||
             !document.RootElement.TryGetProperty("Settings", out var preferences) || !document.RootElement.TryGetProperty("Icons", out _))
@@ -257,7 +257,7 @@ public static class SettingsBundle
             .Where(p => p.CanWrite && !InteractionSettings.AdditiveFields.Contains(p.Name) && p.Name is not (nameof(ShelfSettings.ShareXWatchFolder) or nameof(ShelfSettings.ShareXWatchSinceUtc) or nameof(ShelfSettings.DockDirection) or nameof(ShelfSettings.MatchDownloadsDockSize) or nameof(ShelfSettings.UseDownloadsFolderIcon) or nameof(ShelfSettings.UseSaveBookmarkIcon)))
             .Any(p => !preferences.TryGetProperty(p.Name, out _)))
             throw new InvalidDataException("The settings snapshot is incomplete. Export it again from ClipDrop.");
-        var package = JsonSerializer.Deserialize<SettingsPackage>(bytes, Json)
+        var package = document.RootElement.Deserialize<SettingsPackage>(Json)
             ?? throw new InvalidDataException("Settings file is empty.");
         if (package.Settings is null || package.Icons is null || package.Icons.Count > 1344)
             throw new InvalidDataException("Settings file is incomplete.");
@@ -273,6 +273,8 @@ public static class SettingsBundle
         foreach (var hash in hashes.Distinct(StringComparer.Ordinal))
         {
             var path = Path.Combine(dataRoot, "icons", hash + ".png");
+            RestorePaths.Check(Path.Combine(dataRoot, "icons"));
+            RestorePaths.Check(path);
             var bytes = ReadBounded(path, 5 * 1024 * 1024);
             ValidateIcon(hash, bytes);
             total += bytes.Length;
@@ -303,7 +305,10 @@ public static class SettingsBundle
     }
     internal static void InstallIconPayloads(Dictionary<string, byte[]> icons, string dataRoot)
     {
-        var root = Path.Combine(dataRoot, "icons"); Directory.CreateDirectory(root);
+        if (icons.Count == 0) return;
+        var root = Path.Combine(dataRoot, "icons");
+        Directory.CreateDirectory(dataRoot);
+        RestorePaths.EnsureDirectory(dataRoot, root);
         foreach (var icon in icons)
         {
             var path = Path.Combine(root, icon.Key + ".png");
@@ -312,6 +317,7 @@ public static class SettingsBundle
                 try { WriteAtomic(path, icon.Value, false); }
                 catch (IOException) when (File.Exists(path)) { }
             }
+            RestorePaths.Check(path);
             ValidateIcon(icon.Key, ReadBounded(path, 5 * 1024 * 1024));
         }
     }
@@ -329,8 +335,12 @@ public static class SettingsBundle
     public static byte[] ReadBounded(string path, int maximum)
     {
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (file.Length > maximum) throw new InvalidDataException("File exceeds its size limit.");
-        var bytes = new byte[checked((int)file.Length)]; file.ReadExactly(bytes); return bytes;
+        var length = file.Length;
+        if (length > maximum) throw new InvalidDataException("File exceeds its size limit.");
+        var bytes = GC.AllocateUninitializedArray<byte>((int)length);
+        file.ReadExactly(bytes);
+        if (file.ReadByte() != -1) throw new InvalidDataException("File changed during the read.");
+        return bytes;
     }
     private static string[] IconHashes(ShelfSettings settings) => settings.SavedStyles.Select(s => s.Style)
         .Prepend(settings).SelectMany(s => s.PngIcons.Values).Distinct(StringComparer.Ordinal).ToArray();

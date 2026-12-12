@@ -142,8 +142,7 @@ public sealed partial class ShelfSession
         if (codec.EncodedFormat == SKEncodedImageFormat.Gif && codec.FrameCount > 1)
             throw new InvalidDataException("Animated GIF exceeds the Figma limits.");
 
-        var scale = Math.Min(1d, FigmaDelivery.MaximumSide / (double)side);
-        var bitmap = ImageFiles.Load(bytes, scale < 1 ? Math.Max(1, (int)(width * scale)) : 0);
+        var bitmap = ImageFiles.Load(bytes, FigmaDelivery.MaximumSide);
         if (Math.Max(bitmap.PixelWidth, bitmap.PixelHeight) > FigmaDelivery.MaximumSide)
             bitmap = Resize(bitmap, FigmaDelivery.MaximumSide);
         while (true)

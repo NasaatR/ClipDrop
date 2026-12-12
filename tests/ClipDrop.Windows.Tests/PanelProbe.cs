@@ -47,10 +47,10 @@ internal static class PanelProbe
         var image = UiProbe.Find<Image>(saveIcon, _ => true);
         var builtIn = image.Source;
         check(builtIn is BitmapSource { IsFrozen: true, PixelWidth: 128 },
-            "Dock actions load frozen glass icons from embedded resources");
+            "Dock actions load frozen monochrome icons from embedded resources");
         var roleImages = AppIcon.Roles.Select(role => Application.Current.Resources["IconImage." + role.Key]).ToArray();
         check(roleImages.All(source => source is BitmapSource { IsFrozen: true }) &&
-            roleImages.Distinct().Count() == AppIcon.Roles.Count, "Every icon role loads its own bundled glass image");
+            roleImages.Distinct().Count() == AppIcon.Roles.Count, "Every icon role loads its own bundled line image");
         session.State.Settings.FontSize += 1;
         session.ChangeSettings();
         check(ReferenceEquals(image.Source, builtIn), "An unrelated setting keeps the same cached icon source");
@@ -61,10 +61,10 @@ internal static class PanelProbe
         using (var file = File.Create(png)) encoder.Save(file);
         var hash = IconAssets.Import(png); File.Delete(png); session.State.Settings.PngIcons["Save"] = hash; session.Change(); UiProbe.Pump();
         check(image.Source is BitmapSource { IsFrozen: true } && !ReferenceEquals(image.Source, builtIn),
-            "A managed custom PNG overrides glass artwork without depending on its original file");
+            "A managed custom PNG overrides line artwork without depending on its original file");
         session.TrySave(); check(new StateStore(root).Load().Settings.PngIcons["Save"] == hash, "Custom PNG choice survives storage roundtrip");
         session.State.Settings.PngIcons["Save"] = new string('F', 64); session.Change(); UiProbe.Pump();
-        check(ReferenceEquals(image.Source, builtIn), "Missing custom PNG falls back to the bundled glass image");
+        check(ReferenceEquals(image.Source, builtIn), "Missing custom PNG falls back to the bundled line image");
         session.State.Settings.PngIcons.Clear(); session.Change();
         var invalid = Path.Combine(root, "invalid.png"); File.WriteAllText(invalid, "not a png");
         var rejected = false; try { IconAssets.Import(invalid); } catch (Exception ex) when (ex is FileFormatException or NotSupportedException or InvalidDataException) { rejected = true; }

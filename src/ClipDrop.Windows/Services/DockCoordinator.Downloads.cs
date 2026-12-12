@@ -83,6 +83,7 @@ public sealed partial class DockCoordinator
                 window = new DownloadsWindow(_session, _downloadsFeed, () => _library.OpenSettings("Downloads"), CloseDownloads);
                 _downloadsViews.Add(assignment.Display.Id, window);
                 var captured = window;
+                window.DpiChanged += (_, _) => ScheduleDisplayChange();
                 window.GeometryCommitted += () => SaveDownloadsGeometry(captured);
                 window.MoveCompleted += () => CompleteMove();
                 window.IsVisibleChanged += (_, _) => SaveDownloadsVisibility(captured);

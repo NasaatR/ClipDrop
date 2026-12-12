@@ -37,24 +37,24 @@ internal static class ColorSettingsProbe
             var view = UiProbe.Find<ColorPickerView>(field.ColorPopup!.Child, _ => true);
             check(view.ColorArea.IsVisible && !UiProbe.Find<Expander>(view, e => e.Name == "ExactValues").IsExpanded,
                 "Visual selection and HEX are directly visible while optional RGB channels stay collapsed");
-            var blue = UiProbe.Find<Button>(view, b => AutomationProperties.GetName(b) == "Use #2563EB"); UiProbe.Click(blue); UiProbe.Pump();
-            check(state.SharedBackgroundColor == "#2563EB" && !state.HasColorOverrides && settings.Background is SolidColorBrush bg && bg.Color == (Color)ColorConverter.ConvertFromString("#2563EB"),
+            var tone = UiProbe.Find<Button>(view, b => AutomationProperties.GetName(b) == "Use #606060"); UiProbe.Click(tone); UiProbe.Pump();
+            check(state.SharedBackgroundColor == "#606060" && !state.HasColorOverrides && settings.Background is SolidColorBrush bg && bg.Color == (Color)ColorConverter.ConvertFromString("#606060"),
                 "Choosing a shared color links Dock, Downloads, Library and menus and updates live appearance");
             UiProbe.Find<Button>(view, b => b.Name == "PreviousButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             check(state.SharedBackgroundColor == saved.SharedBackgroundColor && state.DockColor == "#F5F5F7" && state.LibraryPalette == "Midnight", "The comparison swatch restores the opening shared color and its surface overrides");
-            UiProbe.Click(blue); field.ColorPopup.IsOpen = false; UiProbe.Pump(); UiProbe.Click(pick);
+            UiProbe.Click(tone); field.ColorPopup.IsOpen = false; UiProbe.Pump(); UiProbe.Click(pick);
             view = UiProbe.Find<ColorPickerView>(field.ColorPopup.Child, _ => true);
-            check(UiProbe.Find<Button>(view, b => AutomationProperties.GetName(b) == "Reuse #2563EB").IsVisible,
+            check(UiProbe.Find<Button>(view, b => AutomationProperties.GetName(b) == "Reuse #606060").IsVisible,
                 "The final applied color is available in the recent strip on the next opening");
             var exact = UiProbe.Find<Expander>(view, e => e.Name == "ExactValues"); exact.IsExpanded = true; UiProbe.Pump();
             var input = UiProbe.Find<TextBox>(view, t => t.Name == "HexInput"); input.Focus(); input.Text = "#GG0000"; UiProbe.PressKey(0x0D);
-            check(state.SharedBackgroundColor == "#2563EB" && input.BorderBrush == Brushes.IndianRed, "Invalid exact input stays a draft without changing the valid preview");
+            check(state.SharedBackgroundColor == "#606060" && ClipDrop.Windows.Views.FieldFeedback.IsInvalid(input) && input.BorderThickness.Left == 2, "Invalid exact input stays a draft without changing the valid preview");
             field.ColorPopup.IsOpen = false; UiProbe.Pump();
             UiProbe.Click(pick); view = UiProbe.Find<ColorPickerView>(field.ColorPopup.Child, _ => true); input = UiProbe.Find<TextBox>(view, t => t.Name == "HexInput");
             check(input.Text == "#GG0000", "Closing and reopening the color popup retains an unfinished exact draft");
-            input.Focus(); UiProbe.Escape(); check(input.Text == "#2563EB" && field.ColorPopup.IsOpen, "First Escape discards invalid text while preserving the preview");
+            input.Focus(); UiProbe.Escape(); check(input.Text == "#606060" && field.ColorPopup.IsOpen, "First Escape discards invalid text while preserving the preview");
             input.Focus(); input.Text = "123456"; UiProbe.PressKey(0x0D);
-            check(state.SharedBackgroundColor == "#123456", "Exact HEX without a hash commits through the native keyboard route");
+            check(state.SharedBackgroundColor == "#123456" && settings.Background is SolidColorBrush custom && custom.Color.R == custom.Color.G && custom.Color.G == custom.Color.B, "Exact HEX without a hash commits through the native keyboard route");
             view.HueSlider.Value = 210; UiProbe.Pump(30);
             var area = view.ColorArea;
             UiProbe.ClickAt(area.PointToScreen(new Point(area.ActualWidth * .65, area.ActualHeight * .25))); UiProbe.Pump(80);
@@ -108,7 +108,7 @@ internal static class ColorSettingsProbe
             UiProbe.Find<Button>(settings, b => b.Content as string == "Copy appearance").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             check(UiProbe.Until(() => Clipboard.ContainsText() && Clipboard.GetText().Contains("ResolvedColors", StringComparison.Ordinal), 5000), "Copy appearance includes the effective shared colors");
             var package = JsonSerializer.Deserialize<AppearancePackage>(Clipboard.GetText())!;
-            check(package.ResolvedColors["SharedBackground"] == "#AABBCC" && package.ResolvedColors["DownloadsBackground"] == "#AABBCC" && package.Style.DockPalette == "Shared", "Copied appearance preserves both inheritance and actual surface colors");
+            check(package.Style.SharedBackgroundColor == "#AABBCC" && package.ResolvedColors["SharedBackground"] == ThemeColors.Neutral("#AABBCC") && package.ResolvedColors["DownloadsBackground"] == ThemeColors.Neutral("#AABBCC") && package.Style.DockPalette == "Shared", "Copied appearance preserves both inheritance and actual surface colors");
             UiProbe.Click(pick); UiProbe.Pump(); view = UiProbe.Find<ColorPickerView>(field.ColorPopup.Child, _ => true);
             check(((SolidColorBrush)((Border)field.ColorPopup.Child).Background).Color == ((SolidColorBrush)settings.FindResource("Raised")).Color,
                 "The open visual picker follows the current light theme");

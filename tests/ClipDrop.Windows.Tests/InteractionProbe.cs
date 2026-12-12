@@ -87,7 +87,7 @@ internal static class InteractionProbe
                 UiProbe.PressKey(0x26);
                 check(state.Settings.DownloadsWidth == 258 && width.Input.Text == "258", "Exact entry retains keyboard adjustment alongside the smooth slider");
                 UiProbe.Click(width.Input); width.Input.Text = "invalid"; UiProbe.PressKey(0x0D);
-                check(state.Settings.DownloadsWidth == 258 && width.Input.BorderBrush == Brushes.IndianRed,
+                check(state.Settings.DownloadsWidth == 258 && ClipDrop.Windows.Views.FieldFeedback.IsInvalid(width.Input) && width.Input.BorderThickness.Left == 2,
                     "An invalid numeric draft stays visible without writing corrupt settings");
                 UiProbe.PressKey(0x1B);
                 check(width.Input.Text == "258", "Escape restores the stored number without closing Settings");

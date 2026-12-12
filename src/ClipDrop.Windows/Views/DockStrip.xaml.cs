@@ -56,6 +56,9 @@ public partial class DockStrip : UserControl
     }
     public DockStrip()
     {
+        void Settle() { if (_revealClip.HasAnimatedProperties) SurfaceSize(false); }
+        Loaded += (_, _) => Motion.Settling += Settle;
+        Unloaded += (_, _) => Motion.Settling -= Settle;
         InitializeComponent(); PinnedItems.ItemsSource = _rows;
         Stage.SizeChanged += (_, _) => SurfaceSize(false);
         SaveButton.SizeChanged += (_, _) => SurfaceSize(false);

@@ -72,12 +72,11 @@ public sealed class TransferService
             try
             {
                 var value = data.GetData(format, false);
-                byte[]? bytes;
-                using (value as IDisposable)
-                    bytes = value switch { byte[] b => b, Stream s => ImageFiles.ReadStream(s), _ => null };
+                // IDataObject owns returned streams, and can return the same one again.
+                var bytes = value switch { byte[] b => b, Stream s => ImageFiles.ReadStream(s), _ => null };
                 if (bytes is not null)
                 {
-                    ImageFiles.Load(bytes);
+                    ImageFiles.Load(bytes, 160);
                     return CacheImage(bytes);
                 }
             }
@@ -151,9 +150,9 @@ public sealed class TransferService
                 // Large files still transfer by path without loading their full contents.
                 if (info.Length <= ImageFiles.MaximumBytes)
                 {
-                    var bytes = File.ReadAllBytes(item.FilePath);
                     try
                     {
+                        var bytes = SettingsBundle.ReadBounded(item.FilePath, ImageFiles.MaximumBytes);
                         var image = ImageFiles.Load(bytes);
                         var png = Path.GetExtension(item.FilePath).Equals(".png", StringComparison.OrdinalIgnoreCase)
                             ? bytes : ImageFiles.Encode(image);

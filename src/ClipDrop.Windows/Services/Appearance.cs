@@ -41,7 +41,7 @@ public static class Appearance
             var choice = (hash, asset);
             if (choices.TryGetValue(role.Key, out var previous) && previous == choice) continue;
             var key = "IconImage." + role.Key;
-            var image = (ImageSource?)IconAssets.Get(hash) ?? IconAssets.Default(asset) ?? EmojiGlyphs.Get(role.Emoji);
+            var image = IconAssets.Get(hash) ?? IconAssets.Default(asset);
             if (!ReferenceEquals(resources[key], image)) resources[key] = image;
             choices[role.Key] = choice;
         }
@@ -60,7 +60,7 @@ public static class Appearance
         return .2126 * Channel(color.R) + .7152 * Channel(color.G) + .0722 * Channel(color.B);
     }
     public static double Contrast(Color a, Color b) => (Math.Max(Luminance(a), Luminance(b)) + .05) / (Math.Min(Luminance(a), Luminance(b)) + .05);
-    private static Color Read(string value) => (Color)ColorConverter.ConvertFromString(value);
+    private static Color Read(string value) => (Color)ColorConverter.ConvertFromString(ThemeColors.Neutral(value));
     private static void ApplyTo(ResourceDictionary resources, ShelfSettings settings, string palette, string custom)
     {
         var applied = AppliedStyles.GetOrCreateValue(resources);
@@ -99,7 +99,7 @@ public static class Appearance
         var accent = Read(light ? ThemeColors.LightAutoAccent : "#FFFFFF");
         if (AppearanceStyle.TryColor(settings.AccentColor, out normalized) && normalized.Length > 0) accent = Read(normalized);
         // A custom accent always keeps a readable foreground on its own button.
-        var onAccent = Read(Luminance(accent) > .179 ? "#111111" : "#FFFFFF");
+        var onAccent = Read(Luminance(accent) > .179 ? "#000000" : "#FFFFFF");
         Color Background(Color value)
         {
             var away = Read(light ? "#FFFFFF" : "#000000");

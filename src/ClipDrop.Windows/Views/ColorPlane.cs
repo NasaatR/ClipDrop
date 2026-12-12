@@ -14,7 +14,7 @@ namespace ClipDrop.Windows.Views;
 public sealed class ColorPlane : FrameworkElement
 {
     private HsvColor _value;
-    private Brush _color = Brushes.Red;
+    private Brush _color = Freeze(new SolidColorBrush(Color.FromRgb(54, 54, 54)));
     private static readonly Brush WhiteFade = Freeze(new LinearGradientBrush(Colors.White, Colors.Transparent, 0));
     private static readonly Brush BlackFade = Freeze(new LinearGradientBrush(Color.FromArgb(0, 0, 0, 0), Colors.Black, 90));
     private static readonly Pen OuterRing = Freeze(new Pen(Brushes.Black, 3));
@@ -38,7 +38,8 @@ public sealed class ColorPlane : FrameworkElement
         if (_value.Hue != next.Hue)
         {
             var rgb = ColorValues.FromHsv(new(next.Hue, 1, 1));
-            _color = Freeze(new SolidColorBrush(Color.FromRgb(rgb.R, rgb.G, rgb.B)));
+            var y = ThemeColors.Gray(rgb.R, rgb.G, rgb.B);
+            _color = Freeze(new SolidColorBrush(Color.FromRgb(y, y, y)));
         }
         _value = next; InvalidateVisual();
     }

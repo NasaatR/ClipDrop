@@ -13,7 +13,7 @@ public partial class ColorPickerView : UserControl
 {
     private enum DisplayFormat { Hex, Rgb, Hsl }
     public sealed record Draft(string Hex, string Red, string Green, string Blue, string? Hue = null, string? Saturation = null, string? Brightness = null);
-    public static readonly string[] Palette = { "#111111", "#1E1E1E", "#F5F5F5", "#141C2B", "#334155", "#2563EB", "#7C3AED", "#E11D48", "#F59E0B", "#16A34A", "#06B6D4", "#FFFFFF" };
+    public static readonly string[] Palette = { "#080808", "#111111", "#1E1E1E", "#303030", "#484848", "#606060", "#787878", "#949494", "#AFAFAF", "#D1D1D1", "#F5F5F5", "#FFFFFF" };
     private readonly List<(Button Button, string Color)> _swatches = new();
     private readonly Action<string> _copy;
     private readonly NumberField _hue, _saturation, _brightness;
@@ -76,7 +76,11 @@ public partial class ColorPickerView : UserControl
         System.Windows.Automation.AutomationProperties.SetName(FormatToggle, "Color format: HEX");
         SetColor(color);
     }
-    private static Color ColorFrom(RgbColor rgb) => Color.FromRgb(rgb.R, rgb.G, rgb.B);
+    internal static Color ColorFrom(RgbColor rgb)
+    {
+        var y = ThemeColors.Gray(rgb.R, rgb.G, rgb.B);
+        return Color.FromRgb(y, y, y);
+    }
     private static Brush Ramp(RgbColor from, RgbColor to)
     {
         var brush = new LinearGradientBrush { StartPoint = new Point(0, .5), EndPoint = new Point(1, .5) };
@@ -84,11 +88,11 @@ public partial class ColorPickerView : UserControl
         {
             var position = i / 24d; var t = position * position;
             byte Channel(byte a, byte b) => (byte)Math.Round(a + (b - a) * t);
-            brush.GradientStops.Add(new GradientStop(Color.FromRgb(Channel(from.R, to.R), Channel(from.G, to.G), Channel(from.B, to.B)), position));
+            brush.GradientStops.Add(new GradientStop(ColorFrom(new(Channel(from.R, to.R), Channel(from.G, to.G), Channel(from.B, to.B))), position));
         }
         brush.Freeze(); return brush;
     }
-    private static Brush Brush(RgbColor rgb) { var brush = new SolidColorBrush(Color.FromRgb(rgb.R, rgb.G, rgb.B)); brush.Freeze(); return brush; }
+    private static Brush Brush(RgbColor rgb) { var brush = new SolidColorBrush(ColorFrom(rgb)); brush.Freeze(); return brush; }
     public void SetOpening(RgbColor color)
     {
         OpeningFace.Background = Brush(color);
@@ -133,9 +137,9 @@ public partial class ColorPickerView : UserControl
             var colorChanged = _displayedColor != _color;
             if (colorChanged) CurrentFace.Background = Brush(_color);
             _displayedColor = _color;
-            if (force || !HexInput.IsKeyboardFocusWithin) { HexInput.Text = FormattedColor(); HexInput.SetResourceReference(BorderBrushProperty, "Stroke"); }
+            if (force || !HexInput.IsKeyboardFocusWithin) { HexInput.Text = FormattedColor(); FieldFeedback.Valid(HexInput, "Stroke"); }
             void Channel(TextBox box, byte value)
-            { if (force || !box.IsKeyboardFocusWithin) { box.Text = value.ToString(CultureInfo.InvariantCulture); box.SetResourceReference(BorderBrushProperty, "Stroke"); } }
+            { if (force || !box.IsKeyboardFocusWithin) { box.Text = value.ToString(CultureInfo.InvariantCulture); FieldFeedback.Valid(box, "Stroke"); } }
             Channel(Red, _color.R); Channel(Green, _color.G); Channel(Blue, _color.B);
             if (!colorChanged) return;
             foreach (var entry in _swatches)
@@ -160,14 +164,14 @@ public partial class ColorPickerView : UserControl
         FormatToggle.Content = label;
         System.Windows.Automation.AutomationProperties.SetName(FormatToggle, "Color format: " + label);
         HexInput.Text = FormattedColor();
-        HexInput.SetResourceReference(BorderBrushProperty, "Stroke");
+        FieldFeedback.Valid(HexInput, "Stroke");
         Status.Text = "";
     }
     private void CommitHex()
     {
         if (_sync) return;
         if (!ColorValues.TryParse(HexInput.Text, out var color))
-        { HexInput.BorderBrush = Brushes.IndianRed; Status.Text = "Enter #RRGGBB, #RGB, rgb(r,g,b), or hsl(h,s%,l%)"; return; }
+        { FieldFeedback.Invalid(HexInput); Status.Text = "Enter #RRGGBB, #RGB, rgb(r,g,b), or hsl(h,s%,l%)"; return; }
         ApplyExact(color);
     }
     private void CommitChannels()
@@ -176,9 +180,9 @@ public partial class ColorPickerView : UserControl
         var validR = byte.TryParse(Red.Text, out var r); var validG = byte.TryParse(Green.Text, out var g); var validB = byte.TryParse(Blue.Text, out var b);
         if (!validR || !validG || !validB)
         {
-            if (validR) Red.SetResourceReference(BorderBrushProperty, "Stroke"); else Red.BorderBrush = Brushes.IndianRed;
-            if (validG) Green.SetResourceReference(BorderBrushProperty, "Stroke"); else Green.BorderBrush = Brushes.IndianRed;
-            if (validB) Blue.SetResourceReference(BorderBrushProperty, "Stroke"); else Blue.BorderBrush = Brushes.IndianRed;
+            if (validR) FieldFeedback.Valid(Red, "Stroke"); else FieldFeedback.Invalid(Red);
+            if (validG) FieldFeedback.Valid(Green, "Stroke"); else FieldFeedback.Invalid(Green);
+            if (validB) FieldFeedback.Valid(Blue, "Stroke"); else FieldFeedback.Invalid(Blue);
             Status.Text = "RGB channels use whole numbers from 0 to 255"; return;
         }
         ApplyExact(new(r, g, b));
@@ -195,8 +199,8 @@ public partial class ColorPickerView : UserControl
         {
             // Keeping the same HEX must not quantize precise HSV or make an inherited color custom.
             HexInput.Text = FormattedColor();
-            HexInput.SetResourceReference(BorderBrushProperty, "Stroke");
-            foreach (var channel in new[] { Red, Green, Blue }) channel.SetResourceReference(BorderBrushProperty, "Stroke");
+            FieldFeedback.Valid(HexInput, "Stroke");
+            foreach (var channel in new[] { Red, Green, Blue }) FieldFeedback.Valid(channel, "Stroke");
         }
         Status.Text = "";
     }

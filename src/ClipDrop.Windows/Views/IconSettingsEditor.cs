@@ -26,7 +26,7 @@ internal sealed class IconSettingsEditor
     private readonly AppIcon _selected = new() { Width = 25, Height = 25, Margin = new Thickness(0, 0, 7, 0) };
     private readonly Button _paste = new() { Content = "Paste image", ToolTip = "Replace the selected icon with an image from the clipboard · Ctrl+V" };
     private readonly Button _browse = new() { Content = "Choose file…" };
-    private readonly Button _reset = new() { Content = "Use default", ToolTip = "Restore the built-in glass artwork for the selected icon" };
+    private readonly Button _reset = new() { Content = "Use default", ToolTip = "Restore the built-in line artwork for the selected icon" };
     private readonly Dictionary<string, (WrapPanel Row, Button Default, Button Alternate, Func<bool> IsAlternate)> _builtInStyles = new();
     private readonly ShelfSettings _settings;
     private readonly string _folder;
@@ -103,7 +103,7 @@ internal sealed class IconSettingsEditor
         _reset.Click += (_, _) =>
         {
             if (Gallery.SelectedItem is not ListBoxItem { Tag: string key } || !_settings.PngIcons.Remove(key)) return;
-            _changed(); Sync(); _status.Text = "Glass icon restored";
+            _changed(); Sync(); _status.Text = "Line icon restored";
         };
         Gallery.PreviewKeyDown += OnPasteKey;
         Toolbar.PreviewKeyDown += OnPasteKey;
@@ -162,8 +162,8 @@ internal sealed class IconSettingsEditor
 
     private async void OnPasteKey(object sender, KeyEventArgs e)
     {
-        var key = e.Key == Key.System ? e.SystemKey : e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
-        if (key != Key.V || Keyboard.Modifiers != ModifierKeys.Control) return;
+        var key = Shortcuts.Read(e);
+        if (key != Key.V || !Shortcuts.Control(Keyboard.Modifiers) || e.IsRepeat || Keyboard.FocusedElement is TextBox) return;
         e.Handled = true;
         await Paste();
     }
@@ -172,13 +172,13 @@ internal sealed class IconSettingsEditor
     {
         foreach (ListBoxItem item in Gallery.Items)
         {
-            var status = _settings.PngIcons.ContainsKey((string)item.Tag) ? "Custom image" : "Glass icon";
+            var status = _settings.PngIcons.ContainsKey((string)item.Tag) ? "Custom image" : "Line icon";
             if (AutomationProperties.GetItemStatus(item) != status) AutomationProperties.SetItemStatus(item, status);
         }
         if (Gallery.SelectedItem is not ListBoxItem { Tag: string key } selected) return;
         _selected.Kind = key;
         var custom = _settings.PngIcons.ContainsKey(key);
-        _role.Text = AutomationProperties.GetName(selected) + (custom ? "  ·  Custom image" : "  ·  Glass icon");
+        _role.Text = AutomationProperties.GetName(selected) + (custom ? "  ·  Custom image" : "  ·  Line icon");
         _reset.IsEnabled = !_busy && custom;
         _paste.IsEnabled = _browse.IsEnabled = Gallery.IsEnabled = !_busy;
         foreach (var (role, styles) in _builtInStyles)

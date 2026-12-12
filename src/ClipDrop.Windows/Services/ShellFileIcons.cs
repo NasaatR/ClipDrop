@@ -59,15 +59,18 @@ public static class ShellFileIcons
             Volatile.Write(ref entry.LastAccess, Interlocked.Increment(ref _accessTick));
             return entry.Icon;
         }
-        var lazy = Pending.GetOrAdd(key, _ => new Lazy<Task<Icon?>>(() => RequestIcon(perFile ? path : "file" + extension, perFile), LazyThreadSafetyMode.ExecutionAndPublication));
-        try
-        {
-            var icon = await lazy.Value;
-            if (Cache.Count >= 256) TrimCache(now);
-            Cache[key] = new(icon, now.AddMinutes(icon is null ? .2 : perFile ? 1 : 10), Interlocked.Increment(ref _accessTick));
-            return icon;
-        }
+        var lazy = Pending.GetOrAdd(key, _ => new Lazy<Task<Icon?>>(
+            () => LoadOnce(key, perFile ? path : "file" + extension, perFile), LazyThreadSafetyMode.ExecutionAndPublication));
+        try { return await lazy.Value.ConfigureAwait(false); }
         finally { ((ICollection<KeyValuePair<string, Lazy<Task<Icon?>>>>)Pending).Remove(new(key, lazy)); }
+    }
+    private static async Task<Icon?> LoadOnce(string key, string path, bool perFile)
+    {
+        var icon = await RequestIcon(path, perFile).ConfigureAwait(false);
+        var now = DateTimeOffset.UtcNow;
+        if (Cache.Count >= 256) TrimCache(now);
+        Cache[key] = new(icon, now.AddMinutes(icon is null ? .2 : perFile ? 1 : 10), Interlocked.Increment(ref _accessTick));
+        return icon;
     }
     private static void TrimCache(DateTimeOffset now)
     {
@@ -81,7 +84,7 @@ public static class ShellFileIcons
     {
         var completion = new TaskCompletionSource<Icon?>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!Queue.TryAdd(new(path, perFile, completion))) return null;
-        try { return await completion.Task.WaitAsync(TimeSpan.FromSeconds(3)); }
+        try { return await completion.Task.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); }
         catch (TimeoutException) { completion.TrySetCanceled(); return null; }
     }
     private static void Work()
@@ -114,7 +117,7 @@ public static class ShellFileIcons
             // USEFILEATTRIBUTES looks up associations without opening every document.
             if (SHGetFileInfo(path, 0x80, out info, (uint)Marshal.SizeOf<FileInfoNative>(), 0x100u | (perFile ? 0u : 0x10u)) == UIntPtr.Zero || info.Icon == IntPtr.Zero) return null;
             var image = Imaging.CreateBitmapSourceFromHIcon(info.Icon, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
-            image.Freeze(); return (image, info.Index);
+            return (IconAssets.NeutralIcon(image), info.Index);
         }
         finally { if (info.Icon != IntPtr.Zero) DestroyIcon(info.Icon); }
     }

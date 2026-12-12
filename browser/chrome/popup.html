@@ -49,12 +49,14 @@
       <span id="recentCount" class="section-meta"></span>
     </div>
     <div id="recentFilterWrap" class="filter-row" hidden>
-      <input id="recentFilter" type="search" placeholder="Filter recent files… (/)" aria-label="Filter recent synced files" autocomplete="off" spellcheck="false">
+      <input id="recentFilter" aria-keyshortcuts="Control+F /" type="search" placeholder="Filter by name or folder · Ctrl+F" aria-label="Filter recent synced files" autocomplete="off" spellcheck="false">
       <button id="clearFilter" class="icon-btn" type="button" title="Clear filter · Escape" aria-label="Clear filter" hidden>&times;</button>
     </div>
     <ul id="recentList" class="recent-list"></ul>
     <p id="recentEmpty" class="empty-hint">Completed files from any save folder appear here after sync.</p>
   </section>
+
+  <p id="prefsFeedback" class="feedback" role="status" aria-live="polite"></p>
 
   <details id="prefsDetails" class="panel">
     <summary>
@@ -84,10 +86,11 @@
           <button type="button" role="radio" class="seg-btn" data-interval="1" aria-checked="false">1 min</button>
           <button type="button" role="radio" class="seg-btn" data-interval="5" aria-checked="true">5 min</button>
           <button type="button" role="radio" class="seg-btn" data-interval="15" aria-checked="false">15 min</button>
-          <button type="button" role="radio" class="seg-btn" data-interval="0" aria-checked="false">Manual</button>
+          <button type="button" role="radio" class="seg-btn" data-interval="0" aria-checked="false">Off</button>
         </div>
       </div>
 
+      <p class="hint-tag cadence-note">Download events still sync when the timer is off. Turn off Share to pause.</p>
       <div class="setting-block">
         <div class="setting-head">
           <label for="maxItemsInput">Max entries per sync</label>
@@ -111,21 +114,23 @@
 
       <div class="setting-block">
         <div class="snapshot-actions">
-          <button id="copyPrefs" type="button" title="Copy portable profile preferences JSON">Copy settings</button>
+          <button id="copyPrefs" type="button" aria-keyshortcuts="Control+Shift+C" title="Copy this profile’s preferences · Ctrl+Shift+C">Copy settings</button>
+          <button id="importPrefs" type="button" aria-keyshortcuts="Control+Shift+V" title="Review a JSON snapshot before applying · Ctrl+Shift+V">Import settings</button>
           <button id="pastePrefs" type="button" title="Apply companion settings JSON from clipboard or box">Paste settings</button>
           <button id="pasteDefault" type="button" title="Apply companion settings JSON and promote as your profile default">Paste &amp; set default</button>
           <button id="saveDefault" type="button" title="Save current preferences as your profile default">Set default</button>
-          <button id="restoreDefault" class="span-2" type="button" title="Restore saved profile default or factory defaults">Reset defaults</button>
+          <button id="restoreDefault" type="button" title="Restore saved profile default or factory defaults">Reset defaults</button>
         </div>
         <div id="jsonBoxWrap" class="json-wrap" hidden>
-          <textarea id="jsonBox" rows="4" spellcheck="false" aria-label="Companion settings JSON"></textarea>
+          <textarea id="jsonBox" rows="4" maxlength="16384" placeholder="Paste companion settings JSON" spellcheck="false" aria-label="Companion settings JSON"></textarea>
+          <span id="jsonReview" class="hint-tag" role="status"></span>
           <div class="json-actions">
             <button id="applyJsonDefault" type="button">Apply &amp; default</button>
             <button id="applyJson" class="primary-btn" type="button">Apply JSON</button>
             <button id="closeJson" type="button">Close</button>
           </div>
         </div>
-        <p id="prefsFeedback" class="feedback" role="status" aria-live="polite"></p>
+
       </div>
     </div>
   </details>

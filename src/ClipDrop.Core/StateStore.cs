@@ -31,15 +31,34 @@ public sealed partial class StateStore
 
     public ShelfState Load()
     {
+        lock (_queue)
+        {
+            // Reload is an ordering boundary just like backup restore. Wait for
+            // earlier writes without holding the disk gate. A failed write is
+            // reported to its SaveAsync caller and cannot mask a readable backup.
+            _writeTail.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing).GetAwaiter().GetResult();
+            return LoadAfterWrites();
+        }
+    }
+
+    private ShelfState LoadAfterWrites()
+    {
         lock (_gate)
         {
+            // A failed reload (including a future schema) revokes prior write permission.
+            _loaded = _recovered = false;
+            _migrationVersion = null; _migrationSource = RecoveryNotice = null;
             Directory.CreateDirectory(Root);
-            if (!File.Exists(_path))
+            RestorePaths.Check(Root);
+            var hasBackup = RestorePaths.Exists(_path + ".bak");
+            if (hasBackup) RestorePaths.Check(_path + ".bak");
+            if (!RestorePaths.Exists(_path))
             {
-                if (File.Exists(_path + ".bak")) return Recover();
+                if (hasBackup) return Recover();
                 _loaded = true;
                 return new ShelfState();
             }
+            RestorePaths.Check(_path);
             try { var state = LoadFile(_path); _loaded = true; return state; }
             catch (Exception ex) when (ex is JsonException or InvalidDataException)
             {
@@ -73,30 +92,24 @@ public sealed partial class StateStore
 
     private static ShelfState Read(string path, out int originalVersion)
     {
-        return ReadContents(File.ReadAllText(path), out originalVersion);
+        return ReadContents(File.ReadAllBytes(path), out originalVersion);
     }
-    public static ShelfState ReadSnapshot(byte[] bytes) => ReadContents(System.Text.Encoding.UTF8.GetString(bytes), out _);
-    private static ShelfState ReadContents(string contents, out int originalVersion)
+    public static ShelfState ReadSnapshot(byte[] bytes) => ReadContents(bytes, out _);
+    private static ShelfState ReadContents(byte[] contents, out int originalVersion)
     {
-        using var document = JsonDocument.Parse(contents);
-        if (document.RootElement.ValueKind != JsonValueKind.Object ||
-            !document.RootElement.TryGetProperty("SchemaVersion", out _) ||
-            !document.RootElement.TryGetProperty("Items", out _) ||
-            !document.RootElement.TryGetProperty("Settings", out _))
-        {
-            // Still report future schemas explicitly even when their structure differs.
-            if (document.RootElement.ValueKind == JsonValueKind.Object &&
-                document.RootElement.TryGetProperty("SchemaVersion", out var version) &&
-                version.ValueKind == JsonValueKind.Number &&
-                version.TryGetInt32(out var number) && number > ShelfState.CurrentSchema)
-                throw new NotSupportedException("This shelf requires a newer ClipDrop.");
+        using var document = SnapshotJson.Open(contents, 64);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("SchemaVersion", out var version) ||
+            version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out var schema))
+            throw new InvalidDataException("Missing or invalid shelf schema.");
+        // Check before binding any field. Future types may no longer fit our DTOs.
+        if (schema > ShelfState.CurrentSchema)
+            throw new NotSupportedException("This shelf requires a newer ClipDrop.");
+        if (!root.TryGetProperty("Items", out var items) || items.ValueKind != JsonValueKind.Array ||
+            !root.TryGetProperty("Settings", out var settings) || settings.ValueKind != JsonValueKind.Object)
             throw new InvalidDataException("The saved shelf structure is incomplete.");
-        }
-        var state = JsonSerializer.Deserialize<ShelfState>(contents, Json)
+        var state = document.RootElement.Deserialize<ShelfState>(Json)
             ?? throw new InvalidDataException("The saved shelf is empty.");
-        // A newer schema must never silently fall back to an older backup.
-        if (state.SchemaVersion > ShelfState.CurrentSchema)
-            throw new NotSupportedException("This shelf was saved by a newer ClipDrop. Install that version to open it.");
         originalVersion = state.SchemaVersion;
         if (state.SchemaVersion == 1) state.SchemaVersion = ShelfState.CurrentSchema;
         else if (!document.RootElement.TryGetProperty("Trash", out _)) throw new InvalidDataException("The saved trash structure is incomplete.");
@@ -236,9 +249,9 @@ public sealed partial class StateStore
     {
         // Encode while the caller owns mutable state. The disk worker only receives
         // immutable bytes, and the queue preserves call order even after a failure.
-        var bytes = CaptureSnapshot(state);
         lock (_queue)
         {
+            var bytes = CaptureSnapshot(state);
             return _writeTail = _writeTail.ContinueWith(_ => SaveBytes(bytes),
                 System.Threading.CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
         }
@@ -258,6 +271,9 @@ public sealed partial class StateStore
         lock (_gate)
         {
             if (!_loaded) throw new InvalidOperationException("Load the shelf before saving it.");
+            RestorePaths.Check(Root);
+            if (RestorePaths.Exists(_path)) RestorePaths.Check(_path);
+            if (RestorePaths.Exists(_path + ".bak")) RestorePaths.Check(_path + ".bak");
             // Keep an immutable pre-migration copy; ordinary .bak rotates on every save.
             if (_migrationVersion is int old && _migrationSource is string source)
             {

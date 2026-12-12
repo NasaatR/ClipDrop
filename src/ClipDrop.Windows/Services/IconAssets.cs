@@ -48,8 +48,7 @@ public static class IconAssets
         if (codec is null) throw new InvalidDataException("Choose a supported image.");
         if ((long)codec.Info.Width * codec.Info.Height > 64_000_000)
             throw new InvalidDataException("Choose an image up to 64 megapixels.");
-        var scale = Math.Min(1d, 512d / Math.Max(codec.Info.Width, codec.Info.Height));
-        return ImageFiles.Load(bytes, scale < 1 ? Math.Max(1, (int)(codec.Info.Width * scale)) : 0);
+        return ImageFiles.Load(bytes, 512);
     }
 
     internal static (string Hash, BitmapSource Preview) Install(string folder, BitmapSource image)
@@ -59,13 +58,20 @@ public static class IconAssets
         var bytes = ImageFiles.Encode(scaled);
         var hash = Convert.ToHexString(SHA256.HashData(bytes));
         Directory.CreateDirectory(folder);
+        if ((File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException("The icon folder was redirected.");
         var path = Path.Combine(folder, hash + ".png");
         if (!File.Exists(path))
         {
             try { SettingsBundle.WriteAtomic(path, bytes, false); }
             catch (IOException) when (File.Exists(path)) { }
         }
-        using var input = new MemoryStream(bytes, false);
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException("The icon file was redirected.");
+        using var input = File.OpenRead(path);
+        if (input.Length != bytes.Length || !SHA256.HashData(input).AsSpan().SequenceEqual(Convert.FromHexString(hash)))
+            throw new InvalidDataException("The cached icon has changed.");
+        input.Position = 0;
         return (hash, Decode(input) ?? throw new InvalidDataException("The PNG icon could not be decoded."));
     }
 
@@ -78,18 +84,24 @@ public static class IconAssets
     internal static BitmapSource? Default(string role)
     {
         if (BuiltIn.TryGetValue(role, out var image)) return image;
-        var resource = Application.GetResourceStream(new Uri(
-            "/ClipDrop;component/Assets/Glass/" + role + ".png", UriKind.Relative));
-        using var stream = resource?.Stream;
-        if (stream is not null)
+        // Original vector paths ship in Icons.xaml, including both icon variants.
+        // A contrasting keyline keeps one frozen image legible on mixed palettes.
+        if (Application.Current.TryFindResource(role + "Icon") is Geometry geometry)
         {
-            var bitmap = new BitmapImage();
-            bitmap.BeginInit();
-            bitmap.CacheOption = BitmapCacheOption.OnLoad;
-            bitmap.DecodePixelWidth = 128;
-            bitmap.StreamSource = stream;
-            bitmap.EndInit();
-            bitmap.Freeze();
+            var visual = new DrawingVisual();
+            using (var context = visual.RenderOpen())
+            {
+                context.PushTransform(new ScaleTransform(128d / 24, 128d / 24));
+                foreach (var pen in new[] { new Pen(Brushes.Black, 3.2), new Pen(Brushes.White, 1.8) })
+                {
+                    pen.LineJoin = PenLineJoin.Round;
+                    pen.StartLineCap = pen.EndLineCap = PenLineCap.Round;
+                    context.DrawGeometry(null, pen, geometry);
+                }
+                context.Pop();
+            }
+            var bitmap = new RenderTargetBitmap(128, 128, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(visual); bitmap.Freeze();
             image = bitmap;
         }
         BuiltIn[role] = image;
@@ -105,13 +117,30 @@ public static class IconAssets
     public static void Refresh() { Cache.Clear(); Revision++; }
     private static BitmapSource? Decode(Stream stream)
     {
-        var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.OnLoad);
+        var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
         if (decoder is not PngBitmapDecoder || decoder.Frames.Count == 0) return null;
         var frame = decoder.Frames[0];
         if (frame.PixelWidth is < 1 or > 2048 || frame.PixelHeight is < 1 or > 2048) return null;
         stream.Position = 0;
         var image = new BitmapImage(); image.BeginInit(); image.CacheOption = BitmapCacheOption.OnLoad;
-        image.StreamSource = stream; image.DecodePixelWidth = Math.Min(128, frame.PixelWidth); image.EndInit(); image.Freeze(); return image;
+        image.StreamSource = stream;
+        if (frame.PixelWidth >= frame.PixelHeight) image.DecodePixelWidth = Math.Min(128, frame.PixelWidth);
+        else image.DecodePixelHeight = Math.Min(128, frame.PixelHeight);
+        image.EndInit(); image.Freeze();
+        return NeutralIcon(image);
+    }
+    internal static BitmapSource NeutralIcon(BitmapSource source)
+    {
+        // Preserve the managed PNG and its alpha. Only the small UI copy is neutral.
+        var bitmap = new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+        var stride = checked(bitmap.PixelWidth * 4);
+        var pixels = new byte[checked(stride * bitmap.PixelHeight)];
+        bitmap.CopyPixels(pixels, stride, 0);
+        for (var i = 0; i < pixels.Length; i += 4)
+            pixels[i] = pixels[i + 1] = pixels[i + 2] = ThemeColors.Gray(pixels[i + 2], pixels[i + 1], pixels[i]);
+        var result = BitmapSource.Create(bitmap.PixelWidth, bitmap.PixelHeight, 96, 96, PixelFormats.Bgra32, null, pixels, stride);
+        result.Freeze();
+        return result;
     }
     public static BitmapSource? Get(string? hash)
     {
@@ -121,7 +150,16 @@ public static class IconAssets
         try
         {
             var path = Path.Combine(_root, hash + ".png");
-            if (new FileInfo(path).Length <= 5 * 1024 * 1024) { using var file = File.OpenRead(path); image = Decode(file); }
+            if ((File.GetAttributes(_root) & FileAttributes.ReparsePoint) == 0 &&
+                (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0)
+            {
+                using var file = File.OpenRead(path);
+                if (file.Length <= 5 * 1024 * 1024 && Convert.ToHexString(SHA256.HashData(file)).Equals(hash, StringComparison.OrdinalIgnoreCase))
+                {
+                    file.Position = 0;
+                    image = Decode(file);
+                }
+            }
         }
         catch (Exception ex) when (ex is FileFormatException or IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException or System.Runtime.InteropServices.COMException) { }
         CacheIcon(hash, image); return image;

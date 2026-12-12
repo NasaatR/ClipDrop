@@ -5,7 +5,8 @@ import {
   formatSettingsDiff,
   middleTruncateFileName,
   normalizePrefs,
-  parseSettingsSnapshot
+  parseSettingsSnapshot,
+  saveLocal
 } from "./downloads.mjs";
 
 const enabled = document.querySelector("#enabled");
@@ -44,9 +45,15 @@ const prefsFeedback = document.querySelector("#prefsFeedback");
 
 let currentPrefs = {...DEFAULT_PREFS};
 let latestState = {};
-let persistTimer = null;
+let writes = Promise.resolve();
+let rendering = 0, syncing = 0;
+let lastSaved = null, lastListKey = null;
+let writing = false, sliding = false;
+let pasteRequest = 0;
+const prefsDetails = document.querySelector("#prefsDetails");
+const importPrefs = document.querySelector("#importPrefs");
+const review = document.querySelector("#jsonReview");
 let saveRevision = 0;
-let suppressSliderCommitUntil = 0;
 let syncInFlight = false;
 let jsonPromoteDefault = false;
 let jsonReturnTarget = pastePrefs;
@@ -92,10 +99,27 @@ async function copyFilePath(item, button) {
   }
 }
 
+async function reveal(item) {
+  try {
+    await chrome.downloads.show(item.id);
+  } catch {
+    prefsFeedback.textContent = "Could not open folder for this file.";
+  }
+}
+
 function renderRecent(state) {
-  const allItems = Array.isArray(state.recentPreview) ? state.recentPreview : [];
+  const allItems = currentPrefs.enabled && state.enabled !== false && Array.isArray(state.recentPreview)
+    ? state.recentPreview.filter(item => item && typeof item.path === "string").slice(0, 25) : [];
   const query = recentFilter.value;
+  // Native revision and badge writes must not tear down the focused list.
+  const key = JSON.stringify([state.enabled, state.syncedCount, query, allItems]);
+  if (key === lastListKey) return;
+  lastListKey = key;
+  const previous = document.activeElement?.closest?.(".recent-item");
+  const focusPath = previous?.title;
+  const action = previous && document.activeElement !== previous ? document.activeElement.className : "";
   const filtered = filterRecentItems(allItems, query);
+  let moveFocus;
 
   recentFilterWrap.hidden = allItems.length === 0;
   clearFilter.hidden = query.length === 0;
@@ -123,7 +147,8 @@ function renderRecent(state) {
     li.className = "recent-item";
     li.tabIndex = index === 0 ? 0 : -1;
     li.title = item.path || item.name;
-    li.setAttribute("aria-label", item.name || "Synced file");
+    li.setAttribute("aria-label", item.path || item.name || "Synced file");
+    li.setAttribute("aria-keyshortcuts", "Enter Control+C Shift+Enter");
 
     const name = document.createElement("span");
     name.className = "recent-name";
@@ -145,8 +170,7 @@ function renderRecent(state) {
       showBtn.innerHTML = '<svg class="icon-sm" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
       showBtn.addEventListener("click", e => {
         e.stopPropagation();
-        try { chrome.downloads.show(item.id); }
-        catch { prefsFeedback.textContent = "Could not open folder for this file."; }
+        void reveal(item);
       });
       actions.append(showBtn);
     }
@@ -163,7 +187,9 @@ function renderRecent(state) {
     });
     actions.append(copy);
 
+    li.addEventListener("click", () => void copyFilePath(item, copy));
     li.addEventListener("keydown", async e => {
+      if (e.isComposing || e.altKey || (e.repeat && (e.key === "Enter" || e.code === "KeyC"))) return;
       const rows = [...recentList.querySelectorAll(".recent-item")];
       if (e.key === "ArrowDown") {
         e.preventDefault();
@@ -192,7 +218,7 @@ function renderRecent(state) {
           target.tabIndex = 0;
           target.focus();
         }
-      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === "KeyC" || e.key.toLowerCase() === "c")) {
+      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === "KeyC" || (!e.code && e.key?.toLowerCase() === "c"))) {
         const selectedText = typeof globalThis.getSelection === "function" ? String(globalThis.getSelection() ?? "") : "";
         if (!selectedText) {
           e.preventDefault();
@@ -204,8 +230,7 @@ function renderRecent(state) {
         e.preventDefault();
         if (e.shiftKey) {
           if (Number.isInteger(item.id) && typeof chrome?.downloads?.show === "function") {
-            try { chrome.downloads.show(item.id); }
-            catch { prefsFeedback.textContent = "Could not open folder for this file."; }
+            await reveal(item);
           } else {
             prefsFeedback.textContent = "Folder view unavailable for this entry.";
           }
@@ -217,13 +242,23 @@ function renderRecent(state) {
 
     li.append(name, time, actions);
     recentList.append(li);
+    if (focusPath && focusPath === li.title) moveFocus = action ? li.querySelector("." + action) ?? li : li;
   });
+  if (focusPath) {
+    const row = moveFocus?.closest(".recent-item");
+    if (row) {
+      recentList.querySelector(".recent-item").tabIndex = -1;
+      row.tabIndex = 0;
+    }
+    (moveFocus ?? (allItems.length ? recentFilter : syncBtn)).focus({preventScroll: true});
+  }
 }
 
 function updateMaxItemsChrome(val) {
   const extended = val < 10;
   maxItemsRow.dataset.extended = String(extended);
   maxItemsSlider.value = String(Math.max(10, val));
+  maxItemsSlider.setAttribute("aria-valuetext", val + " files" + (extended ? " (below slider range)" : ""));
   maxItemsSlider.title = extended
     ? `Extended value (${val} below 10–200 rail) · double-click to reset to 200 files`
     : "Max entries per sync · double-click to reset to 200 files";
@@ -249,58 +284,85 @@ function renderPrefsUI(prefs) {
 }
 
 async function render() {
-  const state = await chrome.storage.local.get(["enabled", "status", "lastSync", "maxItems", "syncIntervalMinutes", "syncedCount", "recentPreview"]);
-  latestState = state;
-  renderPrefsUI(state);
-  renderBadge(state);
-  if (!syncInFlight) {
-    status.textContent = (state.status || "In ClipDrop Settings → Downloads, choose Connect Chrome") +
-      (state.lastSync ? " · " + formatTime(state.lastSync) : "");
+  const request = ++rendering;
+  try {
+    const state = await chrome.storage.local.get(["enabled", "status", "lastSync", "maxItems", "syncIntervalMinutes", "syncedCount", "recentPreview"]);
+    if (request !== rendering) return;
+    latestState = state;
+    if (!writing && !sliding) {
+      lastSaved = normalizePrefs(state);
+      renderPrefsUI(lastSaved);
+    }
+    const visible = {...state, enabled: currentPrefs.enabled};
+    renderBadge(visible);
+    if (!syncInFlight) {
+      status.textContent = (state.status || "In ClipDrop Settings → Downloads, choose Connect Chrome") +
+        (state.lastSync ? " · " + formatTime(state.lastSync) : "");
+    }
+    renderRecent(visible);
+  } catch {
+    if (request === rendering) status.textContent = "Cannot read this profile. Reopen the popup to retry.";
   }
-  renderRecent(state);
 }
 
 async function synchronize(type = "sync") {
-  syncInFlight = true;
-  syncBtn.disabled = true;
+  const request = ++syncing;
+  syncInFlight = syncBtn.disabled = true;
+  syncBtn.setAttribute("aria-busy", "true");
   status.textContent = "Syncing…";
-  try {
-    await chrome.runtime.sendMessage({type});
-  } catch {
-    status.textContent = "Could not sync · reopen this popup and try again";
-    syncInFlight = false;
-    syncBtn.disabled = false;
-    return;
-  }
-  syncInFlight = false;
-  syncBtn.disabled = false;
+  let response;
+  try { response = await chrome.runtime.sendMessage({type}); }
+  catch { response = {ok: false}; }
+  if (request !== syncing) return;
+  syncInFlight = syncBtn.disabled = false;
+  syncBtn.removeAttribute("aria-busy");
   await render();
+  if (request !== syncing) return;
+  if (response?.ok !== true) {
+    status.textContent = currentPrefs.enabled
+      ? "Sync failed. Reconnect Chrome in ClipDrop Settings → Downloads, then retry."
+      : "Paused. Reconnect and Sync now to clear the desktop list.";
+  } else if (response.alarmOk === false) {
+    status.textContent = "Synced. Could not update the schedule. Try again.";
+  }
 }
 
-async function persistPrefs(nextPrefs, messageType = "sync") {
-  clearTimeout(persistTimer);
+async function persistPrefs(nextPrefs, messageType = "sync", promote = false) {
   const revision = ++saveRevision;
   const normalized = normalizePrefs(nextPrefs);
+  const patch = {...normalized, ...(promote ? {defaultPrefs: normalized} : {})};
+  writing = true;
+  renderPrefsUI(normalized);
+  if (!normalized.enabled) renderRecent({...latestState, enabled: false});
   saveState.textContent = "Saving…";
+  // Serialize writes only. A missing native host must not hold up the next edit.
+  const write = writes.then(async () => {
+    const changed = !lastSaved || formatSettingsDiff(lastSaved, normalized).length !== 0;
+    await saveLocal(chrome.storage.local, patch);
+    lastSaved = normalized;
+    return changed;
+  });
+  writes = write.catch(() => {});
+  let changed;
   try {
-    await chrome.storage.local.set(normalized);
+    changed = await write;
   } catch {
-    if (revision === saveRevision) saveState.textContent = "Save failed";
+    if (revision === saveRevision) {
+      writing = false;
+      saveState.textContent = "Save failed";
+      renderPrefsUI(lastSaved ?? latestState);
+      await render();
+    }
     return false;
   }
-  if (revision === saveRevision) saveState.textContent = "Saved";
-  await synchronize(messageType);
-  return true;
-}
-
-function queueMaxItemsSave(value, messageType = "sync") {
-  clearTimeout(persistTimer);
-  const revision = ++saveRevision;
-  saveState.textContent = "Pending";
-  persistTimer = setTimeout(() => {
-    if (revision !== saveRevision) return;
-    void persistPrefs({...currentPrefs, maxItems: value}, messageType);
-  }, 260);
+  if (revision !== saveRevision) return false;
+  writing = false;
+  saveState.textContent = "Saved";
+  // Exactly one initiator per preference change. The storage listener survives
+  // popup closure. An identical write emits no event, so explicitly retry it.
+  if (changed) await render();
+  else await synchronize(messageType);
+  return revision === saveRevision;
 }
 
 enabled.addEventListener("change", async () => {
@@ -358,7 +420,7 @@ resetCadence.addEventListener("click", () => {
 });
 
 maxItemsSlider.addEventListener("input", () => {
-  if (Date.now() < suppressSliderCommitUntil) return;
+  sliding = true;
   const val = normalizePrefs({...currentPrefs, maxItems: maxItemsSlider.value}).maxItems;
   maxItemsInput.value = String(val);
   delete maxItemsWrap.dataset.invalid;
@@ -368,16 +430,15 @@ maxItemsSlider.addEventListener("input", () => {
 });
 
 maxItemsSlider.addEventListener("change", () => {
-  if (Date.now() < suppressSliderCommitUntil) return;
+  sliding = false;
   const val = normalizePrefs({...currentPrefs, maxItems: maxItemsSlider.value}).maxItems;
   renderPrefsUI({...currentPrefs, maxItems: val});
-  queueMaxItemsSave(val);
+  void persistPrefs({...currentPrefs, maxItems: val});
 });
 
 maxItemsSlider.addEventListener("dblclick", e => {
   e.preventDefault();
-  suppressSliderCommitUntil = Date.now() + 250;
-  clearTimeout(persistTimer);
+  sliding = false;
   const resetVal = DEFAULT_PREFS.maxItems;
   maxItemsInput.value = String(resetVal);
   delete maxItemsWrap.dataset.invalid;
@@ -389,7 +450,7 @@ maxItemsSlider.addEventListener("dblclick", e => {
 
 function commitNumericInput() {
   const trimmed = maxItemsInput.value.trim();
-  const raw = trimmed.length === 0 ? NaN : Number(trimmed);
+  const raw = /^[0-9]+$/.test(trimmed) ? Number(trimmed) : NaN;
   if (!Number.isFinite(raw) || !Number.isInteger(raw) || raw < 1 || raw > 200) {
     maxItemsWrap.dataset.invalid = "true";
     maxItemsInput.setAttribute("aria-invalid", "true");
@@ -425,7 +486,6 @@ maxItemsInput.addEventListener("keydown", e => {
 maxItemsInput.addEventListener("blur", () => { void commitNumericInput(); });
 
 resetMaxItems.addEventListener("click", () => {
-  clearTimeout(persistTimer);
   maxItemsInput.value = String(DEFAULT_PREFS.maxItems);
   delete maxItemsWrap.dataset.invalid;
   maxItemsInput.removeAttribute("aria-invalid");
@@ -442,12 +502,9 @@ async function applyParsedSnapshot(text, promoteDefault) {
   maxItemsInput.removeAttribute("aria-invalid");
   maxItemsInput.value = String(parsed.maxItems);
   renderPrefsUI(parsed);
-  if (!await persistPrefs(parsed, "reconfigure")) {
+  if (!await persistPrefs(parsed, "reconfigure", promoteDefault)) {
     prefsFeedback.textContent = "Could not save companion settings.";
     return false;
-  }
-  if (promoteDefault) {
-    await chrome.storage.local.set({defaultPrefs: parsed});
   }
   const summary = diffs.length > 0 ? diffs.join(" · ") : "no value changes";
   prefsFeedback.textContent = promoteDefault
@@ -456,47 +513,62 @@ async function applyParsedSnapshot(text, promoteDefault) {
   return true;
 }
 
+function editJson(target, text = "", promote = false) {
+  jsonPromoteDefault = promote;
+  jsonReturnTarget = target;
+  jsonBox.value = text;
+  jsonBoxWrap.hidden = false;
+  applyJson.textContent = promote ? "Apply & default" : "Apply JSON";
+  applyJsonDefault.hidden = promote;
+  previewImport();
+  jsonBox.focus();
+}
+
+function previewImport() {
+  if (!review) return;
+  if (!jsonBox.value.trim()) { review.textContent = "Only ClipDrop companion preferences are imported."; return; }
+  try {
+    const changes = formatSettingsDiff(currentPrefs, parseSettingsSnapshot(jsonBox.value));
+    review.textContent = changes.join(" · ") || "No preference changes";
+  } catch { review.textContent = "Enter a complete companion settings snapshot."; }
+}
+
+importPrefs?.addEventListener("click", () => {
+  pasteRequest++;
+  editJson(importPrefs);
+  prefsFeedback.textContent = "Paste JSON to review changes before applying.";
+});
+jsonBox.addEventListener("input", previewImport);
+
 copyPrefs.addEventListener("click", async () => {
+  const request = ++pasteRequest;
   const payload = JSON.stringify(exportSettingsSnapshot(currentPrefs, saveState.textContent === "Saved" ? "Saved" : "Pending"), null, 2);
   try {
     await navigator.clipboard.writeText(payload);
-    prefsFeedback.textContent = "Companion settings copied to clipboard.";
+    if (request === pasteRequest) prefsFeedback.textContent = "Companion settings copied to clipboard.";
   } catch {
-    jsonReturnTarget = copyPrefs;
-    jsonBox.value = payload;
-    jsonBoxWrap.hidden = false;
-    jsonBox.focus();
+    if (request !== pasteRequest) return;
+    editJson(copyPrefs, payload);
     jsonBox.select();
     prefsFeedback.textContent = "Clipboard blocked — copy the JSON below.";
   }
 });
 
 async function startPaste(promoteDefault) {
-  jsonPromoteDefault = promoteDefault;
-  jsonReturnTarget = promoteDefault ? pasteDefault : pastePrefs;
+  const target = promoteDefault ? pasteDefault : pastePrefs;
+  const request = ++pasteRequest, revision = saveRevision;
   let text = "";
-  try {
-    text = await navigator.clipboard.readText();
-  } catch {
-    text = "";
+  try { text = await navigator.clipboard.readText(); }
+  catch { /* use the manual editor */ }
+  if (request !== pasteRequest || revision !== saveRevision) return;
+  if (text.trim()) {
+    try {
+      if (await applyParsedSnapshot(text, promoteDefault)) jsonBoxWrap.hidden = true;
+      return;
+    } catch { /* Never display unrelated clipboard contents or parser excerpts. */ }
   }
-  if (!text.trim()) {
-    jsonBox.value = "";
-    jsonBoxWrap.hidden = false;
-    jsonBox.focus();
-    prefsFeedback.textContent = promoteDefault
-      ? "Paste JSON below and click Apply & default."
-      : "Paste companion settings JSON below and click Apply JSON.";
-    return;
-  }
-  try {
-    await applyParsedSnapshot(text, promoteDefault);
-  } catch (err) {
-    jsonBox.value = text;
-    jsonBoxWrap.hidden = false;
-    jsonBox.focus();
-    prefsFeedback.textContent = err.message;
-  }
+  editJson(target, "", promoteDefault);
+  prefsFeedback.textContent = "Paste a companion settings snapshot below to review it.";
 }
 
 pastePrefs.addEventListener("click", () => void startPaste(false));
@@ -506,7 +578,7 @@ applyJson.addEventListener("click", async () => {
   try {
     if (await applyParsedSnapshot(jsonBox.value, jsonPromoteDefault)) closeJsonEditor();
   } catch (err) {
-    prefsFeedback.textContent = err.message;
+    prefsFeedback.textContent = err instanceof SyntaxError ? "Enter valid companion JSON." : err.message;
   }
 });
 
@@ -514,11 +586,14 @@ applyJsonDefault.addEventListener("click", async () => {
   try {
     if (await applyParsedSnapshot(jsonBox.value, true)) closeJsonEditor();
   } catch (err) {
-    prefsFeedback.textContent = err.message;
+    prefsFeedback.textContent = err instanceof SyntaxError ? "Enter valid companion JSON." : err.message;
   }
 });
 
 function closeJsonEditor() {
+  pasteRequest++;
+  jsonPromoteDefault = false;
+  jsonBox.value = "";
   jsonBoxWrap.hidden = true;
   jsonReturnTarget.focus();
 }
@@ -535,12 +610,18 @@ jsonBox.addEventListener("keydown", e => {
 
 saveDefault.addEventListener("click", async () => {
   const defaults = normalizePrefs(currentPrefs);
-  await chrome.storage.local.set({defaultPrefs: defaults});
-  prefsFeedback.textContent = "Saved current settings as your profile default.";
+  try {
+    await saveLocal(chrome.storage.local, {defaultPrefs: defaults});
+    prefsFeedback.textContent = "Saved current settings as your profile default.";
+  } catch { prefsFeedback.textContent = "Could not save your profile default."; }
 });
 
 restoreDefault.addEventListener("click", async () => {
-  const stored = await chrome.storage.local.get(["defaultPrefs"]);
+  const revision = saveRevision;
+  let stored;
+  try { stored = await chrome.storage.local.get(["defaultPrefs"]); }
+  catch { prefsFeedback.textContent = "Could not load your profile default."; return; }
+  if (revision !== saveRevision) return;
   const next = stored.defaultPrefs ? normalizePrefs(stored.defaultPrefs) : {...DEFAULT_PREFS};
   delete maxItemsWrap.dataset.invalid;
   maxItemsInput.removeAttribute("aria-invalid");
@@ -554,10 +635,18 @@ restoreDefault.addEventListener("click", async () => {
 });
 
 document.addEventListener("keydown", e => {
+  if (e.defaultPrevented || e.isComposing || e.altKey) return;
   const isSelect = typeof HTMLSelectElement === "function" && e.target instanceof HTMLSelectElement;
   const inField = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || isSelect || Boolean(e.target?.isContentEditable);
-  const isSlash = !inField && !e.ctrlKey && !e.altKey && !e.metaKey && ((e.code === "Slash" && !e.shiftKey) || e.key === "/");
-  const isFind = (e.ctrlKey || e.metaKey) && !e.altKey && (e.code === "KeyF" || e.key.toLowerCase() === "f");
+  if (!inField && !e.repeat && e.ctrlKey && e.shiftKey && !e.metaKey &&
+      !e.target?.closest?.(".recent-item") && (e.code === "KeyC" || e.code === "KeyV")) {
+    e.preventDefault();
+    if (prefsDetails) prefsDetails.open = true;
+    (e.code === "KeyC" ? copyPrefs : importPrefs)?.click();
+    return;
+  }
+  const isSlash = !inField && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.code === "Slash" || (!e.code && e.key === "/"));
+  const isFind = (e.ctrlKey || e.metaKey) && !e.shiftKey && (e.code === "KeyF" || (!e.code && e.key?.toLowerCase() === "f"));
   if (isSlash || isFind) {
     if (!recentFilterWrap.hidden) {
       e.preventDefault();
@@ -576,9 +665,10 @@ document.addEventListener("keydown", e => {
   }
 });
 
-chrome.storage.onChanged.addListener(changes => {
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area && area !== "local") return;
   const keys = Object.keys(changes || {});
-  if (keys.length === 1 && keys[0] === "defaultPrefs") return;
+  if (keys.every(key => ["defaultPrefs", "revision", "profileId"].includes(key))) return;
   void render();
 });
 void render();

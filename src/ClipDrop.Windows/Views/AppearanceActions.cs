@@ -25,6 +25,9 @@ public sealed class AppearanceActions : StackPanel
     private readonly List<Button> _commands = new();
     private readonly List<Button> _undoButtons = new();
     private bool _busy;
+    private List<SavedStyle>? _priorStyles;
+    private byte[]? _promotedStyles;
+    private byte[] Styles() => System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(_settings.SavedStyles);
     private (AppearanceStyle Style, AppearanceLayout Layout)? _before;
     private (AppearanceStyle Style, AppearanceLayout Layout)? _applied;
 
@@ -86,8 +89,10 @@ public sealed class AppearanceActions : StackPanel
     private bool SameAs((AppearanceStyle Style, AppearanceLayout Layout) snapshot) =>
         snapshot.Style.EquivalentTo(_settings) && snapshot.Layout.EquivalentTo(AppearanceLayout.Capture(_settings));
 
-    private void Commit((AppearanceStyle Style, AppearanceLayout Layout) before, string message)
+    private void Commit((AppearanceStyle Style, AppearanceLayout Layout) before, string message, List<SavedStyle>? priorStyles = null)
     {
+        _priorStyles = priorStyles;
+        _promotedStyles = priorStyles is null ? null : Styles();
         _before = before;
         _applied = Snapshot();
         foreach (var undo in _undoButtons) undo.Visibility = Visibility.Visible;
@@ -127,13 +132,16 @@ public sealed class AppearanceActions : StackPanel
     private void Undo()
     {
         _prepare?.Invoke();
-        if (_before is not { } before || _applied is not { } applied || !SameAs(applied))
+        if (_before is not { } before || _applied is not { } applied || !SameAs(applied) ||
+            (_promotedStyles is not null && !Styles().AsSpan().SequenceEqual(_promotedStyles)))
         {
             foreach (var undo in _undoButtons) undo.Visibility = Visibility.Collapsed;
             _status.Text = "Appearance changed since the last apply";
             return;
         }
         before.Style.CopyTo(_settings); before.Layout.Apply(_settings);
+        if (_priorStyles is not null) _settings.SavedStyles = _priorStyles;
+        _priorStyles = null; _promotedStyles = null;
         _before = _applied = null;
         foreach (var undo in _undoButtons) undo.Visibility = Visibility.Collapsed;
         _changed();
@@ -163,6 +171,7 @@ public sealed class AppearanceActions : StackPanel
         {
             _prepare?.Invoke();
             var before = Snapshot();
+            var styles = promoteDefault ? Styles() : null;
             var json = path is null ? Clipboard.GetText() : null;
             if (string.IsNullOrWhiteSpace(json) && path is null)
             {
@@ -176,8 +185,7 @@ public sealed class AppearanceActions : StackPanel
             {
                 var bytes = path is not null
                     ? SettingsBundle.ReadBounded(path, SettingsBundle.MaximumBytes)
-                    : Encoding.UTF8.GetByteCount(json!) <= SettingsBundle.MaximumBytes
-                        ? Encoding.UTF8.GetBytes(json!) : throw new InvalidDataException("Appearance snapshot exceeds 64 MB.");
+                    : SnapshotJson.EncodeClipboard(json!);
                 var imported = AppearanceBundle.Decode(bytes);
                 foreach (var image in imported.Icons.Values) IconAssets.ValidatePng(image);
                 AppearanceBundle.InstallIcons(imported, _root);
@@ -185,15 +193,16 @@ public sealed class AppearanceActions : StackPanel
             });
             if (!IsLoaded) return;
             _prepare?.Invoke();
-            if (!SameAs(before)) { _status.Text = "Appearance changed while importing · paste again to apply"; return; }
+            if (!SameAs(before) || (styles is not null && !Styles().AsSpan().SequenceEqual(styles))) { _status.Text = "Appearance changed while importing · paste again to apply"; return; }
             IconAssets.Refresh();
+            var priorStyles = promoteDefault ? SettingsBundle.Clone(_settings).SavedStyles : null;
             try
             {
                 package.Style.CopyTo(_settings); package.Layout.Apply(_settings);
                 if (promoteDefault)
                 {
                     AppearanceBundle.SaveDefault(_settings);
-                    Commit(before, "Appearance applied and saved as your personal default");
+                    Commit(before, "Appearance applied and saved as your personal default", priorStyles);
                 }
                 else
                 {
@@ -204,6 +213,7 @@ public sealed class AppearanceActions : StackPanel
             {
                 before.Style.CopyTo(_settings);
                 before.Layout.Apply(_settings);
+                if (priorStyles is not null) _settings.SavedStyles = priorStyles;
                 throw;
             }
         }
@@ -238,7 +248,7 @@ public sealed class AppearanceActions : StackPanel
             else
             {
                 if (!IsLoaded) return;
-                if (NativeClipboard.GetClipboardSequenceNumber() != sequence)
+                if (sequence == 0 || NativeClipboard.GetClipboardSequenceNumber() != sequence)
                 { _status.Text = "Clipboard changed while preparing · click Copy again"; return; }
                 var json = Encoding.UTF8.GetString(bytes);
                 try

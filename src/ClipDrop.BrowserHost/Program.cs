@@ -1,6 +1,6 @@
 using System;
 using System.IO;
-using System.Linq;
+using System.Threading.Tasks;
 using System.Text.Json;
 using System.Threading;
 using ClipDrop.Core;
@@ -12,19 +12,17 @@ if (args.Length == 0 || args[0] != BrowserDownloads.Origin) return 2;
 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 try
 {
-    using var stdin = Console.OpenStandardInput();
-    using var stdout = Console.OpenStandardOutput();
-    var bytes = await BrowserDownloads.ReadFrame(stdin, timeout.Token);
-    var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NasaatR", "ClipDrop", "browser-downloads");
-    // Serialize cross-profile admission and per-profile revision checks across
-    // short-lived hosts. The catalog never shares the app's metadata lock.
-    using var mutex = new Mutex(false, "Local\\NasaatR.ClipDrop.BrowserDownloads");
-    bool owned;
-    try { owned = mutex.WaitOne(3000); } catch (AbandonedMutexException) { owned = true; }
-    if (!owned) throw new IOException("Browser catalog busy.");
-    bool changed;
-    try { changed = BrowserDownloads.Save(folder, bytes); } finally { mutex.ReleaseMutex(); }
+    var stdin = Console.OpenStandardInput(); // process-owned; do not block Dispose on a stalled read
+    // Console streams can block synchronously inside ReadAsync. Bound the
+    // caller's wait even if a truncated sender holds its pipe open.
+    var bytes = await Task.Run(() => BrowserDownloads.ReadFrame(stdin, timeout.Token))
+        .WaitAsync(timeout.Token);
+    var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    if (!Path.IsPathFullyQualified(root)) throw new IOException("Local app data unavailable.");
+    var folder = Path.Combine(root, "NasaatR", "ClipDrop", "browser-downloads");
+    var changed = BrowserDownloads.SaveFromChrome(folder, bytes);
     var reply = JsonSerializer.SerializeToUtf8Bytes(new { ok = true, changed });
+    using var stdout = Console.OpenStandardOutput();
     await BrowserDownloads.WriteFrame(stdout, reply, timeout.Token);
     return 0;
 }

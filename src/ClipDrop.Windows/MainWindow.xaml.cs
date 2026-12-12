@@ -65,6 +65,7 @@ public partial class MainWindow : Window
             LocationChanged += (_, _) => QueueGeometrySave();
             SizeChanged += (_, _) => { PositionNearDock(); QueueGeometrySave(); };
         };
+        WindowPlacement.OnScaleChanged(this, () => { WindowPlacement.FitToMonitor(this); PositionNearDock(); });
         Closing += OnClosing;
         DragLeave += (_, e) => {
             var point = e.GetPosition(this);
@@ -574,9 +575,18 @@ public partial class MainWindow : Window
     }
     private void OnKey(object sender, KeyEventArgs e)
     {
-        var key = e.Key == Key.System ? e.SystemKey : e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
+        var key = Shortcuts.Read(e);
         if (_editing is not null && key is Key.Enter or Key.Escape)
         { if (key == Key.Enter) OnSaveEdit(this, e); else OnCancelEdit(this, e); e.Handled = true; return; }
+        var modifiers = Keyboard.Modifiers;
+        var quickSlot = Shortcuts.Control(modifiers) && _editing is null &&
+            key is >= Key.D1 and <= Key.D9 or >= Key.NumPad1 and <= Key.NumPad9;
+        // Search intentionally allows quick paste. A held key must still dispatch once.
+        if (e.IsRepeat && (quickSlot || (Keyboard.FocusedElement is not TextBox &&
+            ((modifiers == ModifierKeys.None && key is Key.Enter or Key.Delete or Key.Space) ||
+             (Shortcuts.Control(modifiers) && key is Key.V or Key.P or Key.K or Key.O or Key.Z) ||
+             (Shortcuts.Control(modifiers, true) && key is Key.N or Key.F)))))
+        { e.Handled = true; return; }
         if (TrySwitchFilterKey(key, Keyboard.Modifiers)) { e.Handled = true; return; }
         if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && Keyboard.FocusedElement is not TextBox)
         {
@@ -607,6 +617,7 @@ public partial class MainWindow : Window
                 e.Handled = true;
             }
         }
+        else if (Keyboard.Modifiers != ModifierKeys.None) return;
         else if (key == Key.Down && SearchBox.IsKeyboardFocusWithin && _rows.Count > 0)
         {
             if (ItemList.SelectedIndex < 0) ItemList.SelectedIndex = 0;

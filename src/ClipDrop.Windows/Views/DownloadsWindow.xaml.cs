@@ -327,7 +327,7 @@ public partial class DownloadsWindow : Window
     }
     private void OnKey(object sender, KeyEventArgs e)
     {
-        var key = e.Key == Key.System ? e.SystemKey : e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
+        var key = Shortcuts.Read(e);
         if (key == Key.Escape) { Dismiss(); e.Handled = true; }
         else if ((key == Key.Apps || key == Key.F10 && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) && Files.SelectedItem is Row row)
         {
@@ -341,7 +341,7 @@ public partial class DownloadsWindow : Window
         }
         else if (key == Key.C && Keyboard.Modifiers == ModifierKeys.Control) { Copy(Selected()); e.Handled = true; }
         else if (key == Key.A && Keyboard.Modifiers == ModifierKeys.Control) { SelectAllRows(); e.Handled = true; }
-        else if (key == Key.Enter && !IsRowAction(e.OriginalSource as DependencyObject) && Selected() is { Length: 1 } items)
+        else if (key == Key.Enter && !e.IsRepeat && Keyboard.Modifiers is (ModifierKeys.None or ModifierKeys.Shift) && !IsRowAction(e.OriginalSource as DependencyObject) && Selected() is { Length: 1 } items)
         {
             if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) RevealSelectedFolder();
             else Open(items[0]);

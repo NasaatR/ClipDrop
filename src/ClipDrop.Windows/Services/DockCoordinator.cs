@@ -92,6 +92,7 @@ public sealed partial class DockCoordinator : IDisposable
                     view.MoveCompleted += () => CompleteMove(created!);
                     view.IsVisibleChanged += (_, _) => SaveVisibility(created);
                     view.SizeChanged += (_, _) => QueuePlacement(created);
+                    view.DpiChanged += (_, _) => ScheduleDisplayChange();
                     view.Assignment = assignment;
                     // Obtain a native handle before projection so WPF receives the target DPI.
                     WindowPlacement.PlaceOnDisplay(view, assignment.Display, assignment.Layout);

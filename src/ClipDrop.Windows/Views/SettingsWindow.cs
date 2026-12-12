@@ -40,6 +40,7 @@ public sealed partial class SettingsWindow : Window
     private readonly Dictionary<string, string> _aliases = new(StringComparer.OrdinalIgnoreCase) { ["Style"] = "Appearance", ["Library"] = "Appearance", ["Screens"] = "Dock", ["ShareX"] = "Capture" };
     private readonly Dictionary<StackPanel, StackPanel> _help = new();
     private readonly Border _appearancePreview = new();
+    private SettingsTransferSection? _transfer;
     private IconSettingsEditor? _iconEditor;
     private readonly Border _librarySample = new();
     private readonly TextBlock _libraryText = new();
@@ -100,15 +101,24 @@ public sealed partial class SettingsWindow : Window
             _notice.Text = ok ? "Settings saved" : "Save failed · copy diagnostics";
             return ok;
         };
-        PreviewKeyDown += (_, e) =>
+        PreviewKeyDown += async (_, e) =>
         {
-            var key = e.Key == System.Windows.Input.Key.System ? e.SystemKey
-                : e.Key == System.Windows.Input.Key.ImeProcessed ? e.ImeProcessedKey
-                : e.Key;
-            if (key == System.Windows.Input.Key.S && System.Windows.Input.Keyboard.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Control))
+            var key = Shortcuts.Read(e);
+            var modifiers = System.Windows.Input.Keyboard.Modifiers;
+            if (key == System.Windows.Input.Key.S && Shortcuts.Control(modifiers))
             {
-                SaveFromShortcut();
                 e.Handled = true;
+                if (!e.IsRepeat) SaveFromShortcut();
+            }
+            else if (Shortcuts.Control(modifiers, shift: true) && key is System.Windows.Input.Key.C or System.Windows.Input.Key.V &&
+                _transfer is { } transfer && System.Windows.Input.Keyboard.FocusedElement is not System.Windows.Controls.Primitives.TextBoxBase)
+            {
+                e.Handled = true;
+                if (e.IsRepeat) return;
+                _findPopup.IsOpen = false;
+                ShowSection("Backups");
+                transfer.BringIntoView();
+                await transfer.RunShortcut(key == System.Windows.Input.Key.C);
             }
             else if (key == System.Windows.Input.Key.Escape && _findPopup.IsOpen)
             {
@@ -237,7 +247,7 @@ public sealed partial class SettingsWindow : Window
         shareColors.Click += (_, _) => { settings.UseSharedColors(); Change(); SyncFields(); _ = save(); _notice.Text = "Dock, Downloads, Library and menus follow shared colors"; };
         var resetColors = ResetButton.Create("shared colors", "Clear shared background and accent · keep the chosen theme and layout"); colorActions.Children.Add(resetColors);
         resetColors.Click += (_, _) => { settings.SharedBackgroundColor = settings.AccentColor = ""; settings.UseSharedColors(); Change(); SyncFields(); };
-        Hint("Shared colors apply to Dock, Downloads, Library and menus. Editing a shared color links all surfaces.");
+        Hint("Dock, Downloads, Library and menus use grayscale. RGB values stay in your settings for export. Editing a shared color links all surfaces.");
         var styleSection = _section;
         var overrides = new StackPanel();
         var advancedColors = new Expander { Header = "Per-surface colors", Content = overrides, Margin = new Thickness(4, 5, 4, 3) };
@@ -487,10 +497,10 @@ public sealed partial class SettingsWindow : Window
         {
             Section("Backups");
             Group("Settings only");
-            var settingsTransfer = new SettingsTransferSection(settings, dataRoot,
+            var settingsTransfer = _transfer = new SettingsTransferSection(settings, dataRoot,
                 () => { Change(false); SyncFields(); RebuildPresets(); }, save, copyPreferenceText, FlushColors);
             _section.Children.Add(settingsTransfer);
-            RegisterSearch("Copy settings", settingsTransfer, "backup full settings copy defaults бэкап скопировать настройки экспорт");
+            RegisterSearch("Copy settings", settingsTransfer, "backup full settings copy import snapshot defaults paste бэкап скопировать настройки экспорт импорт вставить снимок");
             Group("Full library backup");
             var backups = new BackupSection(dataRoot, captureBackup, backupSession); _section.Children.Add(backups);
             Closed += (_, _) => backups.Dispose();
@@ -597,11 +607,14 @@ public sealed partial class SettingsWindow : Window
             foreach (var number in _numbers) number.DisposeTimers();
             foreach (var color in _colors) color.DisposeBindings();
         };
-        SizeChanged += (_, _) => { DownloadPreview.Fit(ActualHeight); }; Loaded += (_, _) => {
-            var area = WindowPlacement.WorkArea(this);
-            Width = Math.Max(MinWidth, Math.Min(Width, area.Width)); Height = Math.Max(MinHeight, Math.Min(Height, area.Height));
-            WindowPlacement.Clamp(this); FitFields(); UpdatePreviewOpacity();
-        };
+        SizeChanged += (_, _) => { DownloadPreview.Fit(ActualHeight); UpdatePreviewVisibility(); };
+        void FitSettings()
+        {
+            WindowPlacement.FitToMonitor(this);
+            FitFields(); DownloadPreview.Fit(ActualHeight); UpdatePreviewOpacity();
+        }
+        Loaded += (_, _) => FitSettings();
+        WindowPlacement.OnScaleChanged(this, FitSettings);
     }
     private void FinishHelp(StackPanel section)
     {
@@ -773,10 +786,12 @@ public sealed partial class SettingsWindow : Window
     }
     private void UpdatePreviewVisibility()
     {
-        var show = _showPreview.IsChecked == true;
+        // Preserve the choice when only the monitor's work area is too short.
+        var enoughRoom = ActualHeight <= 0 || ActualHeight >= 430;
+        var show = enoughRoom && _showPreview.IsChecked == true;
         var appearance = SelectedSection is "Appearance" or "Dock";
         var downloads = SelectedSection == "Downloads";
-        _showPreview.Visibility = appearance || downloads ? Visibility.Visible : Visibility.Collapsed;
+        _showPreview.Visibility = enoughRoom && (appearance || downloads) ? Visibility.Visible : Visibility.Collapsed;
         DownloadPreview.Visibility = show && downloads ? Visibility.Visible : Visibility.Collapsed;
         _librarySample.Visibility = SelectedSection == "Appearance" ? Visibility.Visible : Visibility.Collapsed;
         _appearancePreview.Visibility = show && appearance ? Visibility.Visible : Visibility.Collapsed;

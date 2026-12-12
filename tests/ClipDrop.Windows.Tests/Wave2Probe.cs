@@ -76,7 +76,7 @@ internal static class Wave2Probe
             // Invalid extreme numeric draft flagged red without corrupting persisted 600
             duration.Input.Focus();
             duration.Input.Text = "99999";
-            check(!duration.Commit() && duration.Input.BorderBrush == Brushes.IndianRed && state.Settings.MotionDuration == 600,
+            check(!duration.Commit() && ClipDrop.Windows.Views.FieldFeedback.IsInvalid(duration.Input) && duration.Input.BorderThickness.Left == 2 && state.Settings.MotionDuration == 600,
                 "Extreme out-of-bounds numeric draft (99999) flags error state without overwriting valid setting");
             duration.CommitIfFocused();
             check(state.Settings.MotionDuration == 600, "CommitIfFocused preserves valid 600 when focused input holds invalid draft");

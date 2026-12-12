@@ -23,17 +23,24 @@ public static partial class Motion
         {
             if (_enabled == value) return;
             _enabled = value;
-            if (value) return;
-            StopDisclosures(); StopRowHovers();
-            DownloadRows.RemoveAll(reference => { if (!reference.TryGetTarget(out var content)) return true; content.BeginAnimation(UIElement.OpacityProperty, null); return false; });
-            Buttons.RemoveAll(reference => {
-                if (!reference.TryGetTarget(out var button)) return true;
-                if (button.RenderTransform is ScaleTransform scale) { scale.BeginAnimation(ScaleTransform.ScaleXProperty, null); scale.BeginAnimation(ScaleTransform.ScaleYProperty, null); scale.ScaleX = scale.ScaleY = 1; }
-                button.BeginAnimation(UIElement.OpacityProperty, null); return false;
-            });
-            Reveals.RemoveAll(reference => { if (!reference.TryGetTarget(out var surface)) return true; surface.BeginAnimation(UIElement.OpacityProperty, null); surface.Opacity = 1; return false; });
+            if (!value) StopAnimations();
         }
     }
+
+    internal static event Action? Settling;
+    internal static void StopAnimations()
+    {
+        StopDisclosures(); StopRowHovers();
+        DownloadRows.RemoveAll(reference => { if (!reference.TryGetTarget(out var content)) return true; content.BeginAnimation(UIElement.OpacityProperty, null); return false; });
+        Buttons.RemoveAll(reference => {
+            if (!reference.TryGetTarget(out var button)) return true;
+            if (button.RenderTransform is ScaleTransform scale) { scale.BeginAnimation(ScaleTransform.ScaleXProperty, null); scale.BeginAnimation(ScaleTransform.ScaleYProperty, null); scale.ScaleX = scale.ScaleY = 1; }
+            button.BeginAnimation(UIElement.OpacityProperty, null); return false;
+        });
+        Reveals.RemoveAll(reference => { if (!reference.TryGetTarget(out var surface)) return true; surface.BeginAnimation(UIElement.OpacityProperty, null); surface.Opacity = 1; return false; });
+        Settling?.Invoke();
+    }
+
     public static bool Allowed => Enabled && SystemParameters.ClientAreaAnimation;
     public static readonly DependencyProperty FeedbackProperty = DependencyProperty.RegisterAttached("Feedback", typeof(bool), typeof(Motion), new PropertyMetadata(false, Changed));
     public static void SetFeedback(DependencyObject target, bool value) => target.SetValue(FeedbackProperty, value);
@@ -47,13 +54,16 @@ public static partial class Motion
         button.RenderTransform = new ScaleTransform(1, 1);
         void Update()
         {
-            if (button.RenderTransform is not ScaleTransform scale) return;
+            if (!button.IsLoaded || button.RenderTransform is not ScaleTransform scale) return;
             // Never grow beyond the cell: zero-spacing virtualized rows clip it.
             var next = button.IsPressed ? .94 : 1;
             Animate(scale, ScaleTransform.ScaleXProperty, Allowed ? next : 1, 110);
             Animate(scale, ScaleTransform.ScaleYProperty, Allowed ? next : 1, 110);
         }
         button.MouseEnter += (_, _) => Update(); button.MouseLeave += (_, _) => Update();
+        button.PreviewKeyDown += (_, e) => { if (!e.IsRepeat && e.Key == Key.Space) button.Dispatcher.BeginInvoke(new Action(Update)); };
+        button.PreviewKeyUp += (_, e) => { if (e.Key == Key.Space) button.Dispatcher.BeginInvoke(new Action(Update)); };
+        button.LostKeyboardFocus += (_, _) => Update();
         button.PreviewMouseLeftButtonDown += (_, _) => button.Dispatcher.BeginInvoke(new Action(Update));
         button.PreviewMouseLeftButtonUp += (_, _) => button.Dispatcher.BeginInvoke(new Action(Update));
         button.LostMouseCapture += (_, _) => Update(); button.IsEnabledChanged += (_, _) => Update();
@@ -62,6 +72,7 @@ public static partial class Motion
     private static void Animate(Animatable target, DependencyProperty property, double value, int ms)
     {
         var from = (double)target.GetValue(property);
+        if (Math.Abs(from - value) < .001 && Math.Abs((double)target.GetAnimationBaseValue(property) - value) < .001) return;
         target.BeginAnimation(property, null); target.SetValue(property, value);
         if (Allowed && Math.Abs(from - value) > .001) target.BeginAnimation(property, new DoubleAnimation(from, value, TimeSpan.FromMilliseconds(ms)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop });
     }

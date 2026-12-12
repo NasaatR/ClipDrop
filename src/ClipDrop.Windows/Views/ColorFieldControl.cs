@@ -127,7 +127,7 @@ public sealed class ColorFieldControl : Grid
         _pending = null;
         DetachOwner();
     }
-    private static Brush MakeBrush(RgbColor color) { var brush = new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B)); brush.Freeze(); return brush; }
+    private static Brush MakeBrush(RgbColor color) { var brush = new SolidColorBrush(ColorPickerView.ColorFrom(color)); brush.Freeze(); return brush; }
     private RgbColor Resolved()
     {
         if (ColorValues.TryParse(_read(), out var color)) return color;
@@ -138,7 +138,7 @@ public sealed class ColorFieldControl : Grid
         var color = Resolved();
         var changed = _lastResolved != color || _lastValue != _read();
         _lastResolved = color; _lastValue = _read();
-        if (_sample.Background is not SolidColorBrush brush || brush.Color != Color.FromRgb(color.R, color.G, color.B)) _sample.Background = MakeBrush(color);
+        if (_sample.Background is not SolidColorBrush brush || brush.Color != ColorPickerView.ColorFrom(color)) _sample.Background = MakeBrush(color);
         if (changed)
         {
             if (!_hexInput.IsKeyboardFocusWithin || force) SyncInlineHex(color);
@@ -192,7 +192,7 @@ public sealed class ColorFieldControl : Grid
         {
             _hexDirty = false;
             _hexInput.Text = color.Hex;
-            _hexInput.SetResourceReference(Control.BorderBrushProperty, "ControlStroke");
+            FieldFeedback.Valid(_hexInput, "ControlStroke");
             _status.Visibility = Visibility.Collapsed;
         }
         finally { _syncingHex = false; }
@@ -205,7 +205,7 @@ public sealed class ColorFieldControl : Grid
         if (text.Length == 0) { Set(""); SyncInlineHex(Resolved()); return; }
         if (!ColorValues.TryParse(text, out var color))
         {
-            _hexInput.BorderBrush = Brushes.IndianRed;
+            FieldFeedback.Invalid(_hexInput);
             ShowStatus("Enter #RRGGBB, #RGB, rgb(r,g,b), or hsl(h,s%,l%)");
             return;
         }

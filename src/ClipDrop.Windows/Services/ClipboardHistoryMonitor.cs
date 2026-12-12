@@ -16,6 +16,7 @@ public sealed class ClipboardHistoryMonitor : IDisposable
     private readonly DispatcherTimer _delay = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(180) };
     private readonly Func<bool> _capture;
     private int _attempts;
+    private long _generation;
     private bool _disposed;
     public ClipboardHistoryMonitor(Func<bool> capture)
     {
@@ -28,14 +29,16 @@ public sealed class ClipboardHistoryMonitor : IDisposable
     }
     private IntPtr Message(IntPtr hwnd, int message, IntPtr w, IntPtr l, ref bool handled)
     {
-        if (!_disposed && message == 0x031D) { _attempts = 0; _delay.Stop(); _delay.Start(); }
+        if (!_disposed && message == 0x031D) { _generation++; _attempts = 0; _delay.Stop(); _delay.Start(); }
         return IntPtr.Zero;
     }
     private void Capture(object? sender, EventArgs e)
     {
         _delay.Stop();
         if (_disposed) return;
-        if (!_capture() && ++_attempts < 3) _delay.Start();
+        var generation = _generation;
+        // Foreign OLE calls may pump messages, including pause, shutdown or a newer copy.
+        if (!_capture() && !_disposed && generation == _generation && ++_attempts < 3) _delay.Start();
     }
     public void Dispose()
     {

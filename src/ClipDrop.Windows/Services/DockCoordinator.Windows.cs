@@ -50,6 +50,7 @@ public sealed partial class DockCoordinator
                 view.MoveCompleted += () => CompleteMove(created!);
                 view.IsVisibleChanged += (_, _) => SaveVisibility(created);
                 view.SizeChanged += (_, _) => QueuePlacement(created);
+                view.DpiChanged += (_, _) => ScheduleDisplayChange();
                 if (assignment.Layout.OffsetX is null && assignment.Layout.OffsetY is null)
                 {
                     assignment.Layout.OffsetX = 24 + ordinal * 32;

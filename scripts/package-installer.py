@@ -24,6 +24,36 @@ def sha(path):
             digest.update(chunk)
     return digest.hexdigest()
 
+def uninstall_manifest(publish, files):
+    """Emit only literal, bounded NSIS paths from a known staging tree."""
+    def redirected(item):
+        return item.is_symlink() or getattr(item, "is_junction", lambda: False)()
+
+    lines = []
+    directories = set()
+    seen = set()
+    for path in files:
+        relative = path.relative_to(publish)
+        if not relative.parts or any(
+            part.lower() in {".git", "obj", ".env", ".", ".."} or
+            re.search(r'[<>:"/\\|?*$\x00-\x1f]', part) or part.endswith((" ", ".")) or
+            re.match(r"^(?:con|prn|aux|nul|conin\$|conout\$|clock\$|(?:com|lpt)[0-9¹²³]) *(?:\.|$)", part, re.I)
+            for part in relative.parts
+        ):
+            raise ValueError(f"Unexpected package input: {relative}")
+        if redirected(path) or any(redirected(publish / d) for d in relative.parents):
+            raise ValueError(f"Redirected package input: {relative}")
+        key = relative.as_posix().casefold()
+        if key in seen:
+            raise ValueError(f"Case-insensitive package collision: {relative}")
+        seen.add(key)
+        name = str(relative).replace("/", "\\")
+        lines.append(f'Delete "$INSTDIR\\{name}"')
+        directories.update(str(d).replace("/", "\\") for d in relative.parents if d.parts)
+    for name in sorted(directories, key=lambda x: (x.count("\\"), x), reverse=True):
+        lines.append(f'RMDir "$INSTDIR\\{name}"')
+    return "\n".join(lines) + "\n"
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dotnet", default="dotnet")
@@ -58,16 +88,7 @@ def main():
         if native.encode("utf-16le") not in data: raise ValueError("Executable version mismatch: " + filename)
     staging = ROOT / "artifacts/packaging"; staging.mkdir(parents=True, exist_ok=True)
     uninstall = staging / "uninstall-files.nsh"
-    lines = []
-    for path in files:
-        relative = path.relative_to(publish)
-        if any(part in {".git", "obj", ".env"} for part in relative.parts): raise ValueError("Unexpected package input")
-        name = str(relative).replace("/", "\\")
-        if re.search('["$\r\n]', name): raise ValueError("Unsupported package filename")
-        lines.append(f'Delete "$INSTDIR\\{name}"')
-    directories = sorted({str(p.parent.relative_to(publish)).replace("/", "\\") for p in files if p.parent != publish}, key=lambda p: (p.count("\\"), len(p)), reverse=True)
-    lines += [f'RMDir "$INSTDIR\\{directory}"' for directory in directories]
-    uninstall.write_text("\n".join(lines)+"\n", encoding="utf-8")
+    uninstall.write_text(uninstall_manifest(publish, files), encoding="utf-8-sig")
     prefix = "/" if os.name == "nt" else "-"
     values = {"MyAppVersion": native, "MyAppRelease": label, "NativeVersionMS": str((major << 16) | minor),
               "InstalledSizeKB": str((sum(p.stat().st_size for p in files) + 1023) // 1024),
@@ -76,15 +97,17 @@ def main():
     environment = dict(os.environ)
     if args.nsis_dir: environment["NSISDIR"] = args.nsis_dir
     subprocess.run(command, check=True, cwd=ROOT / "packaging", env=environment)
-    data = target.read_bytes()
-    if not data.startswith(b"MZ") or len(data) < 10 * 1024 * 1024: raise ValueError("Invalid or empty installer")
+    size = target.stat().st_size
+    with target.open("rb") as binary:
+        if binary.read(2) != b"MZ" or size < 10 * 1024 * 1024:
+            raise ValueError("Invalid or empty installer")
     manifest = {"product": "ClipDrop " + label + " Preview", "native_version": native, "installer": target.name,
-                "engine": "NSIS", "target": "Windows x64", "sha256": sha(target), "bytes": len(data),
+                "engine": "NSIS", "target": "Windows x64", "sha256": sha(target), "bytes": size,
                 "app_id": app_id, "native_install_executed": False,
                 "files": [{"path": p.relative_to(publish).as_posix(), "sha256": sha(p), "bytes": p.stat().st_size} for p in files]}
     (release / f"ClipDrop_v{label}_installer-manifest.json").write_text(json.dumps(manifest, indent=2)+"\n")
     (release / f"ClipDrop_v{label}_SHA256SUMS.txt").write_text(manifest["sha256"] + "  " + target.name + "\n")
-    print(f"Created Windows installer {target.name}: {len(data)} bytes, SHA256 {manifest['sha256']}")
+    print(f"Created Windows installer {target.name}: {size} bytes, SHA256 {manifest['sha256']}")
 
 if __name__ == "__main__":
     main()

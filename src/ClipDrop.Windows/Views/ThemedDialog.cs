@@ -24,7 +24,15 @@ public static class ThemedDialog
         layout.Children.Add(new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) });
         var body = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, FontSize = 12.5, LineHeight = 18 };
         body.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
-        layout.Children.Add(body);
+        var review = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 300 };
+        layout.Children.Add(review);
+        void FitReview()
+        {
+            review.MaxHeight = Math.Clamp(WindowPlacement.WorkArea(dialog).Height - 225, 72, 420);
+            WindowPlacement.FitToMonitor(dialog);
+        }
+        dialog.Loaded += (_, _) => FitReview();
+        dialog.DpiChanged += (_, _) => dialog.Dispatcher.BeginInvoke(new Action(() => { if (dialog.IsLoaded) FitReview(); }));
 
         CheckBox? option = null;
         if (!string.IsNullOrWhiteSpace(optionLabel))
@@ -43,7 +51,6 @@ public static class ThemedDialog
         var cancel = new Button { Content = cancelLabel, MinWidth = 84, Margin = new Thickness(0, 0, 8, 0), IsCancel = true };
         var confirm = new Button { Content = confirmLabel, MinWidth = 96, Tag = "primary", IsDefault = true };
         confirm.SetResourceReference(Control.BackgroundProperty, "Accent");
-        confirm.SetResourceReference(Control.ForegroundProperty, "OnAccent");
         confirm.Click += (_, _) => { accepted = true; dialog.DialogResult = true; dialog.Close(); };
         cancel.Click += (_, _) => { dialog.DialogResult = false; dialog.Close(); };
         buttons.Children.Add(cancel);
@@ -115,7 +122,6 @@ public static class ThemedDialog
         var cancel = new Button { Content = "Cancel", MinWidth = 84, Margin = new Thickness(0, 0, 8, 0), IsCancel = true };
         var apply = new Button { Content = actionLabel, MinWidth = 104, Tag = "primary" };
         apply.SetResourceReference(Control.BackgroundProperty, "Accent");
-        apply.SetResourceReference(Control.ForegroundProperty, "OnAccent");
         apply.Click += (_, _) => { result = box.Text; dialog.DialogResult = true; dialog.Close(); };
         cancel.Click += (_, _) => { dialog.DialogResult = false; dialog.Close(); };
         footer.Children.Add(cancel);
@@ -152,7 +158,8 @@ public static class ThemedDialog
         window.SetResourceReference(Window.BackgroundProperty, "Surface");
         window.SetResourceReference(Control.ForegroundProperty, "Ink");
         DwmWindowChrome.Attach(window);
-        window.Loaded += (_, _) => WindowPlacement.Clamp(window);
+        window.Loaded += (_, _) => WindowPlacement.FitToMonitor(window);
+        WindowPlacement.OnScaleChanged(window, () => WindowPlacement.FitToMonitor(window));
         return window;
     }
 }

@@ -1,22 +1,26 @@
-# ClipDrop 4.3 Preview
+# ClipDrop 4.4 Preview
 
-Close ClipDrop and run ClipDrop_v4.3_windows-x64_setup.exe over the current
-installation. Clips, panels, settings and custom icon overrides carry forward.
+Close ClipDrop and run ClipDrop_v4.4_windows-x64_setup.exe (or extract
+ClipDrop_v4.4_windows-x64_portable.zip) over your installation. Clips, panels,
+settings and custom icon overrides carry forward.
 
-## Highlights in 4.3 Preview
+## Highlights in 4.4 Preview
 
-- **Diagnostics Privacy Hardening:** `Diagnostics.Sanitize` now strips
-  user-profile and `%USERPROFILE%` subpaths completely to `[path]`, preventing
-  relative filenames from leaking in `Copy diagnostics` / `Export diagnostics…`.
-- **20-Preset Cap Merge Safety:** `SettingsBundle.MergeSavedStyles` keeps
-  incoming `IsDefault` presets ahead of non-default candidates near the 20-preset
-  limit while preserving atomic rollback when 20 non-default local presets exist.
-- **Chrome Companion & Settings Navigation Polish:** `browser/chrome/popup.mjs`
-  handles `Shift+Enter` folder errors cleanly, preserves JSON fallback editor
-  focus back to `Copy settings` / `Paste settings` / `Paste & set default`, and
-  guards `storage.local.set` errors; `SettingsNavigation` `Ctrl+F` normalizes
-  `Key.System` and ignores AltGr chords.
-- **Includes all 4.2 & 4.1 Preview features:** Atomic snapshot rollback,
-  `Alt+1`–`Alt+4` tab switching from Search, `Ctrl+K`/`Ctrl+P`/`Ctrl+Shift+N`/
-  `Ctrl+Shift+F` (`To Figma`), `ClearSearchButton`, layout-independent Chrome
-  companion shortcuts, and sanitized TXT diagnostics export.
+- **Strict Achromatic Monochrome (`R=G=B`) & Line Icons:** Graphite, Paper, and
+  Midnight (`#080808`) render with equal RGB channels across WPF and Chrome
+  companion UI (`@media (prefers-color-scheme: dark)` for Chrome 120+). Legacy
+  colored accents, shell icons, and custom PNG icons display in grayscale while
+  preserving original RGB values for export. 28 crisp vector line icons (plus
+  alternate Save and Downloads variants) and a neutral monochrome `ClipDrop.ico`
+  replace colored glass artwork and emoji fallbacks.
+- **RU/EN Physical Shortcuts & Snapshot Review:** `Ctrl+Shift+C` /
+  `Ctrl+Shift+V` copy and review portable settings in both Settings and Chrome
+  popup (using layout-independent virtual keys and `KeyboardEvent.code`),
+  `Backups → Import settings…` previews file imports, candidate validation stays
+  atomic, and later edits cleanly invalidate stale undo state.
+- **DPI, Motion, Transfers & Native Host Hardening:** Coalesced per-monitor DPI
+  reflow (`WindowPlacement.OnScaleChanged` / `FitToMonitor`), reduced-motion
+  settling, 64 KiB streaming `VirtualFileReader` with partial rollback, strict
+  UTF-8/duplicate-key JSON (`SnapshotJson`), hardened `ClipDrop.BrowserHost.exe`
+  (512 KiB cap, 15s pipe timeout, named mutex, drive-qualified path checks), and
+  serialized MV3 worker scheduling/pause clearing. See [ASTRA_CHANGES.md](../ASTRA_CHANGES.md).

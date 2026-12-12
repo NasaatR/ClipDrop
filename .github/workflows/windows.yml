@@ -23,6 +23,8 @@ jobs:
           node-version: '22'
       - name: Chrome companion behavior and permissions
         run: node --test tests/browser/downloads.test.mjs
+      - name: Packaging and neutral UI source checks
+        run: python -B -m unittest discover -s tests -p test_packaging.py -v
       - name: Core data and recovery checks
         run: dotnet run --project tests/ClipDrop.Core.Tests -c Release
       - name: Windows transfer, clipboard and WPF rendering checks

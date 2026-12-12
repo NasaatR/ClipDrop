@@ -121,7 +121,7 @@ internal static class Wave4Probe
                 System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(inlineHex)!, 0, System.Windows.Input.Key.Enter)
                 { RoutedEvent = UIElement.PreviewKeyDownEvent });
             UiProbe.Pump();
-            check(inlineStatus.IsVisible && inlineHex.BorderBrush == Brushes.IndianRed,
+            check(inlineStatus.IsVisible && ClipDrop.Windows.Views.FieldFeedback.IsInvalid(inlineHex) && inlineHex.BorderThickness.Left == 2,
                 "Invalid inline color draft shows validation error before reset");
 
             bgField.Sync(force: true);

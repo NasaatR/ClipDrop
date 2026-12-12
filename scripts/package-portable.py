@@ -8,6 +8,7 @@ import argparse
 import hashlib
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import xml.etree.ElementTree as ET
@@ -17,6 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def publish(dotnet, output):
     # This output is owned by this command; source, state and prior releases stay intact.
+    if output.is_symlink() or output.parent.is_symlink() or output.resolve() != output or output not in {
+        ROOT / "artifacts" / "publish", ROOT / "artifacts" / "publish-portable"
+    }:
+        raise ValueError("Refusing to clean an unexpected publish directory.")
     if output.exists():
         shutil.rmtree(output)
     for project in ("ClipDrop.Windows", "ClipDrop.BrowserHost"):
@@ -27,6 +32,9 @@ def publish(dotnet, output):
     (output / "com.nasaat.clipdrop.downloads.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     for name in ("LICENSE", "README.md", "README.ru.md", "THIRD-PARTY-NOTICES.md"):
         shutil.copy2(ROOT / name, output / name)
+    patch_notes = ROOT / "ASTRA_CHANGES.md"
+    if patch_notes.exists():
+        shutil.copy2(patch_notes, output / patch_notes.name)
     (output / "docs").mkdir(exist_ok=True)
     for name in ("RELEASE.md", "VERSIONING.md", "SHAREX.md", "BACKUP_RESTORE.md"):
         shutil.copy2(ROOT / "docs" / name, output / "docs" / name)
@@ -43,7 +51,8 @@ def publish(dotnet, output):
     shutil.copy2(packages / "microsoft.windowsdesktop.app.runtime.win-x64" / desktop / "LICENSE", output / "WINDOWSDESKTOP-LICENSE.txt")
     (output / "libSkiaSharp.pdb").unlink(missing_ok=True)
     for name in ("ClipDrop.exe", "ClipDrop.BrowserHost.exe", "libSkiaSharp.dll", "coreclr.dll", "PresentationFramework.dll", "LICENSE"):
-        assert (output / name).is_file(), f"Missing runtime file: {name}"
+        if not (output / name).is_file():
+            raise FileNotFoundError(f"Missing runtime file: {name}")
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -51,19 +60,25 @@ def main():
     args = parser.parse_args()
     label = subprocess.check_output(["python3" if os.name != "nt" else "python", str(ROOT / "scripts/release-version.py")], text=True).strip()
     output = ROOT / "artifacts" / "publish-portable"
-    publish(args.dotnet, output)
     release = ROOT / "artifacts/release"; release.mkdir(parents=True, exist_ok=True)
     target = release / f"ClipDrop_v{label}_windows-x64_portable.zip"
     if target.exists():
         raise FileExistsError("Do not replace an issued package: " + str(target))
+    publish(args.dotnet, output)
+    files = sorted(path for path in output.rglob("*") if path.is_file())
+    # Share the NSIS path/collision checks, including Windows device names.
+    runpy.run_path(str(ROOT / "scripts/package-installer.py"))["uninstall_manifest"](output, files)
     with zipfile.ZipFile(target, "x", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-        for path in sorted(output.rglob("*")):
-            if path.is_file():
-                archive.write(path, f"ClipDrop_v{label}/" + path.relative_to(output).as_posix())
+        for path in files:
+            archive.write(path, f"ClipDrop_v{label}/" + path.relative_to(output).as_posix())
     with zipfile.ZipFile(target) as archive:
-        assert archive.testzip() is None
-        assert not any(any(part in {".git", "obj", ".env"} for part in Path(name).parts) for name in archive.namelist())
-    digest = hashlib.sha256(target.read_bytes()).hexdigest()
+        if archive.testzip() is not None or len(archive.namelist()) != len(files):
+            raise ValueError("Portable archive failed integrity checks.")
+    checksum = hashlib.sha256()
+    with target.open("rb") as package:
+        for chunk in iter(lambda: package.read(1024 * 1024), b""):
+            checksum.update(chunk)
+    digest = checksum.hexdigest()
     (release / f"ClipDrop_v{label}_portable_SHA256.txt").write_text(f"{digest}  {target.name}\n", encoding="utf-8")
     print(f"Created {target.name}: {target.stat().st_size} bytes; SHA256 {digest}")
 

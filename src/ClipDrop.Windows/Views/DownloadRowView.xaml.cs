@@ -116,9 +116,9 @@ public partial class DownloadRowView : UserControl
     private static ImageSource MakeSample()
     {
         var drawing = new DrawingGroup();
-        drawing.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(64, 85, 130)), null, new RectangleGeometry(new Rect(0, 0, 32, 32), 4, 4)));
-        drawing.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(169, 198, 216)), null, Geometry.Parse("M0,28 L12,10 L22,23 L27,16 L32,25 L32,32 L0,32Z")));
-        drawing.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(248, 210, 128)), null, new EllipseGeometry(new Point(24, 8), 3, 3)));
+        drawing.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(82, 82, 82)), null, new RectangleGeometry(new Rect(0, 0, 32, 32), 4, 4)));
+        drawing.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(194, 194, 194)), null, Geometry.Parse("M0,28 L12,10 L22,23 L27,16 L32,25 L32,32 L0,32Z")));
+        drawing.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(228, 228, 228)), null, new EllipseGeometry(new Point(24, 8), 3, 3)));
         var image = new DrawingImage(drawing); image.Freeze(); return image;
     }
 }

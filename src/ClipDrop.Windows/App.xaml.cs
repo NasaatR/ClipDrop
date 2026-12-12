@@ -36,6 +36,7 @@ public partial class App : Application
         try
         {
             var state = store.Load();
+            SystemParameters.StaticPropertyChanged += SystemPreferenceChanged;
             _paste = new DesktopPaste();
             _session = new ShelfSession(store, state) { Paster = _paste };
             var library = new MainWindow(_session);
@@ -79,8 +80,15 @@ public partial class App : Application
             IsQuitting = true; Shutdown(1);
         }
     }
+    private void SystemPreferenceChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(SystemParameters.ClientAreaAnimation) || Dispatcher.HasShutdownStarted) return;
+        Dispatcher.BeginInvoke(new Action(() => { if (!Motion.Allowed) Motion.StopAnimations(); }));
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
+        SystemParameters.StaticPropertyChanged -= SystemPreferenceChanged;
         _stop?.Cancel();
         try { _listener?.Wait(500); } catch { }
         _sharex?.Dispose(); _desktop?.Dispose(); _docks?.Dispose(); _paste?.Dispose(); _session?.Dispose();

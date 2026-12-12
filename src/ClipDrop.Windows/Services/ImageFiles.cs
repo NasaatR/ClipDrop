@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Buffers;
 using System.Windows.Media.Imaging;
 using System.Windows.Media;
 using SkiaSharp;
@@ -10,22 +11,32 @@ public static class ImageFiles
 {
     public const int MaximumBytes = 64 * 1024 * 1024;
 
-    public static BitmapSource Load(byte[] bytes, int decodeWidth = 0)
+    public static BitmapSource Load(byte[] bytes, int maxSide = 0)
     {
         if (bytes.Length > MaximumBytes) throw new InvalidDataException("Image exceeds the 64 MB import limit.");
-        if (bytes.Length >= 12 && System.Text.Encoding.ASCII.GetString(bytes, 0, 4) == "RIFF" && System.Text.Encoding.ASCII.GetString(bytes, 8, 4) == "WEBP")
-            return LoadSkia(bytes, decodeWidth);
-        try { return LoadWpf(bytes, decodeWidth); }
+        if (bytes.Length >= 12 && bytes.AsSpan(0, 4).SequenceEqual("RIFF"u8) && bytes.AsSpan(8, 4).SequenceEqual("WEBP"u8))
+            return LoadSkia(bytes, maxSide);
+        try { return LoadWpf(bytes, maxSide); }
         catch (Exception ex) when (ex is NotSupportedException or FileFormatException or ArgumentException)
-        { return LoadSkia(bytes, decodeWidth); }
+        { return LoadSkia(bytes, maxSide); }
     }
-    private static BitmapSource LoadWpf(byte[] bytes, int decodeWidth)
+    private static BitmapSource LoadWpf(byte[] bytes, int maxSide)
     {
         using var input = new MemoryStream(bytes, false);
+        // WIC OnLoad otherwise allocates the decoded pixels before our size check.
+        var metadata = BitmapDecoder.Create(input, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
+        var frame = metadata.Frames[0];
+        if (frame.PixelWidth < 1 || frame.PixelHeight < 1 || (long)frame.PixelWidth * frame.PixelHeight > 64_000_000)
+            throw new InvalidDataException("Image exceeds the 64 megapixel limit.");
+        input.Position = 0;
         var image = new BitmapImage();
         image.BeginInit();
         image.CacheOption = BitmapCacheOption.OnLoad;
-        if (decodeWidth > 0) image.DecodePixelWidth = decodeWidth;
+        if (maxSide > 0 && Math.Max(frame.PixelWidth, frame.PixelHeight) > maxSide)
+        {
+            if (frame.PixelWidth >= frame.PixelHeight) image.DecodePixelWidth = maxSide;
+            else image.DecodePixelHeight = maxSide;
+        }
         image.StreamSource = input;
         image.EndInit();
         if ((long)image.PixelWidth * image.PixelHeight > 64_000_000)
@@ -34,28 +45,31 @@ public static class ImageFiles
         return image;
     }
 
-    private static BitmapSource LoadSkia(byte[] bytes, int decodeWidth)
+    private static BitmapSource LoadSkia(byte[] bytes, int maxSide)
     {
         using var input = new MemoryStream(bytes, false);
         using var codec = SKCodec.Create(input) ?? throw new InvalidDataException("Image format is unavailable or invalid.");
         var info = codec.Info;
         if (info.Width <= 0 || info.Height <= 0 || (long)info.Width * info.Height > 64_000_000)
             throw new InvalidDataException("Image exceeds the 64 megapixel limit.");
-        if (decodeWidth > 0 && info.Width > decodeWidth)
+        var side = Math.Max(info.Width, info.Height);
+        if (maxSide > 0 && side > maxSide)
         {
-            var scaled = codec.GetScaledDimensions(decodeWidth / (float)info.Width);
+            var scaled = codec.GetScaledDimensions(maxSide / (float)side);
             info = info.WithSize(scaled.Width, scaled.Height);
         }
         info = info.WithColorType(SKColorType.Bgra8888).WithAlphaType(SKAlphaType.Premul);
         using var pixels = new SKBitmap(info);
         if (codec.GetPixels(info, pixels.GetPixels()) != SKCodecResult.Success)
             throw new InvalidDataException("Image decoding did not complete.");
-        if (decodeWidth > 0 && pixels.Width > decodeWidth)
+        side = Math.Max(pixels.Width, pixels.Height);
+        if (maxSide > 0 && side > maxSide)
         {
-            var height = Math.Max(1, (int)Math.Round(pixels.Height * decodeWidth / (double)pixels.Width));
-            using var small = new SKBitmap(new SKImageInfo(decodeWidth, height, SKColorType.Bgra8888, SKAlphaType.Premul));
+            var width = Math.Max(1, (int)Math.Round(pixels.Width * (double)maxSide / side));
+            var height = Math.Max(1, (int)Math.Round(pixels.Height * (double)maxSide / side));
+            using var small = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
             using (var canvas = new SKCanvas(small))
-                canvas.DrawBitmap(pixels, new SKRect(0, 0, decodeWidth, height), new SKSamplingOptions(SKFilterMode.Linear));
+                canvas.DrawBitmap(pixels, new SKRect(0, 0, width, height), new SKSamplingOptions(SKFilterMode.Linear));
             return Freeze(small);
         }
         return Freeze(pixels);
@@ -86,22 +100,37 @@ public static class ImageFiles
         return output.ToArray();
     }
 
-    public static byte[] ReadStream(Stream stream)
+    public static byte[] ReadStream(Stream stream, int maximum = MaximumBytes)
     {
-        var position = stream.CanSeek ? stream.Position : 0;
+        if (maximum < 0 || maximum > MaximumBytes) throw new ArgumentOutOfRangeException(nameof(maximum));
+        if (stream.CanSeek)
+        {
+            var position = stream.Position;
+            try
+            {
+                var length = stream.Length;
+                if (length < 0 || length > maximum) throw new InvalidDataException("Stream exceeds the import limit.");
+                stream.Position = 0;
+                var bytes = GC.AllocateUninitializedArray<byte>((int)length);
+                stream.ReadExactly(bytes);
+                if (stream.ReadByte() != -1) throw new InvalidDataException("Stream changed during import.");
+                return bytes;
+            }
+            finally { stream.Position = position; }
+        }
+
+        using var output = new MemoryStream();
+        var buffer = ArrayPool<byte>.Shared.Rent(32768);
         try
         {
-            if (stream.CanSeek) stream.Position = 0;
-            using var output = new MemoryStream();
-            var buffer = new byte[81920];
-            int count;
-            while ((count = stream.Read(buffer, 0, buffer.Length)) != 0)
+            int read;
+            while ((read = stream.Read(buffer, 0, Math.Min(buffer.Length, maximum - (int)output.Length + 1))) != 0)
             {
-                if (output.Length + count > MaximumBytes) throw new InvalidDataException("Image exceeds the 64 MB import limit.");
-                output.Write(buffer, 0, count);
+                if (output.Length + read > maximum) throw new InvalidDataException("Stream exceeds the import limit.");
+                output.Write(buffer, 0, read);
             }
             return output.ToArray();
         }
-        finally { if (stream.CanSeek) stream.Position = position; }
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
     }
 }

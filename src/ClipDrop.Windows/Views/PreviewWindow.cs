@@ -42,7 +42,7 @@ public sealed class PreviewWindow : Window
                     {
                         if (new FileInfo(imagePath).Length > ImageFiles.MaximumBytes)
                             throw new InvalidDataException("Image is too large for a preview; drag its original file instead.");
-                        return ImageFiles.Load(File.ReadAllBytes(imagePath));
+                        return ImageFiles.Load(ClipDrop.Core.SettingsBundle.ReadBounded(imagePath, ImageFiles.MaximumBytes));
                     });
                     if (!closed) Content = new Image { Source = bitmap, Margin = new Thickness(16), Stretch = System.Windows.Media.Stretch.Uniform };
                 }

@@ -104,42 +104,48 @@ public sealed class NativeClipboard : IDisposable
         }
         return false;
     }
-    public bool ExcludedFromHistory()
+    // Query the registered IDs directly. A private marker must still win when
+    // the owner advertises more formats than our bounded capture loop visits.
+    private static readonly uint Exclude = RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing");
+    private static readonly uint Ignore = RegisterClipboardFormat("Clipboard Viewer Ignore");
+    private static readonly uint History = RegisterClipboardFormat("CanIncludeInClipboardHistory");
+    private static bool ExcludedWhileOpen()
     {
-        if (!OpenWithRetry()) throw new ExternalException("Clipboard is busy.");
-        try
-        {
-            uint format = 0;
-            for (var count = 0; count < 128 && (format = EnumClipboardFormats(format)) != 0; count++)
-            {
-                if (format < 0xC000) continue;
-                var buffer = new StringBuilder(256); GetClipboardFormatName(format, buffer, buffer.Capacity);
-                var name = buffer.ToString();
-                if (name == "ExcludeClipboardContentFromMonitorProcessing" || name == "Clipboard Viewer Ignore") return true;
-                if (name != "CanIncludeInClipboardHistory") continue;
-                var handle = GetClipboardData(format);
-                if (handle == IntPtr.Zero || GlobalSize(handle).ToUInt64() < 4) return true;
-                var pointer = GlobalLock(handle); if (pointer == IntPtr.Zero) return true;
-                try { if (Marshal.ReadInt32(pointer) == 0) return true; } finally { GlobalUnlock(handle); }
-            }
-            return false;
-        }
+        if (Exclude == 0 || Ignore == 0 || History == 0 ||
+            IsClipboardFormatAvailable(Exclude) || IsClipboardFormatAvailable(Ignore)) return true;
+        if (!IsClipboardFormatAvailable(History)) return false;
+        var handle = GetClipboardData(History);
+        if (handle == IntPtr.Zero || GlobalSize(handle).ToUInt64() < sizeof(int)) return true;
+        var pointer = GlobalLock(handle);
+        if (pointer == IntPtr.Zero) return true;
+        try { return Marshal.ReadInt32(pointer) != 1; }
+        finally { GlobalUnlock(handle); }
+    }
+
+    public bool ExcludedFromHistory(uint? expected = null)
+    {
+        // Automatic collection already has a dispatcher retry timer.
+        if (!(expected.HasValue ? OpenClipboard(_owner.Handle) : OpenWithRetry()))
+            throw new ExternalException("Clipboard is busy.");
+        try { return (expected.HasValue && expected != GetClipboardSequenceNumber()) || ExcludedWhileOpen(); }
         finally { CloseClipboard(); }
     }
-    public ClipboardSnapshot? Capture()
+
+    public ClipboardSnapshot? Capture(uint? expected = null, bool automatic = false)
     {
         var snapshot = new ClipboardSnapshot();
         var captured = new List<(ClipboardFormatBlob Format, byte[] Bytes)>();
-        if (!OpenWithRetry()) throw new ExternalException("Clipboard is busy.");
+        if (!(automatic ? OpenClipboard(_owner.Handle) : OpenWithRetry())) throw new ExternalException("Clipboard is busy.");
         try
         {
+            if ((expected.HasValue && expected != GetClipboardSequenceNumber()) || (automatic && ExcludedWhileOpen())) return null;
             long total = 0; uint format = 0;
             for (var count = 0; count < 128 && (format = EnumClipboardFormats(format)) != 0; count++)
             {
                 var registered = format >= 0xC000;
                 var name = "";
                 if (registered) { var buffer = new StringBuilder(256); GetClipboardFormatName(format, buffer, buffer.Capacity); name = buffer.ToString(); }
-                if (Infrastructure.Contains(name) || name.StartsWith("NasaatR.ClipDrop.", StringComparison.Ordinal)) continue;
+                if (Infrastructure.Contains(name) || name.StartsWith("NasaatR.ClipDrop.", StringComparison.OrdinalIgnoreCase)) continue;
                 // Only documented memory formats and registered HGLOBAL payloads; never persist process handles.
                 if (!registered && format is not (1 or 4 or 5 or 6 or 7 or 8 or 13 or 15 or 16 or 17 or 129))
                 { if (format is not (2 or 9)) snapshot.Partial = true; continue; }
@@ -149,14 +155,20 @@ public sealed class NativeClipboard : IDisposable
                 if (length == 0 || length > (ulong)Limit || total + (long)length > Limit) { snapshot.Partial = true; continue; }
                 var pointer = GlobalLock(handle);
                 if (pointer == IntPtr.Zero) { snapshot.Partial = true; continue; }
-                var bytes = new byte[(int)length];
-                try { Marshal.Copy(pointer, bytes, 0, bytes.Length); } finally { GlobalUnlock(handle); }
+                byte[] bytes;
+                try
+                {
+                    bytes = GC.AllocateUninitializedArray<byte>((int)length);
+                    Marshal.Copy(pointer, bytes, 0, bytes.Length);
+                }
+                finally { GlobalUnlock(handle); }
                 captured.Add((new ClipboardFormatBlob { StandardId = registered ? 0 : format, Name = name, Length = bytes.Length }, bytes));
                 total += bytes.Length;
             }
             if (format != 0) snapshot.Partial = true;
         }
         finally { CloseClipboard(); }
+        if (expected.HasValue && expected != GetClipboardSequenceNumber()) return null;
         foreach (var part in captured) { part.Format.Hash = _assets.WriteBlob(part.Bytes); snapshot.Formats.Add(part.Format); }
         if (snapshot.Formats.Count == 0) return null;
         snapshot.Identity = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", snapshot.Formats.Select(f => $"{f.StandardId}:{f.Name}:{f.Hash}")))));
@@ -165,16 +177,21 @@ public sealed class NativeClipboard : IDisposable
     public void Restore(ClipboardSnapshot snapshot)
     {
         if (snapshot.Formats.Count is < 1 or > 128 || snapshot.Formats.Sum(f => (long)f.Length) > Limit) throw new InvalidDataException("Invalid clipboard snapshot.");
-        var prepared = new List<(uint Format, IntPtr Memory)>();
+        var prepared = new List<(uint Format, IntPtr Memory)>(snapshot.Formats.Count);
+        var formats = new HashSet<uint>();
         try
         {
             // Fully read and allocate before emptying the live clipboard.
             foreach (var blob in snapshot.Formats)
             {
-                var bytes = _assets.ReadBlob(blob);
+                if (blob.StandardId == 0 && (string.IsNullOrWhiteSpace(blob.Name) || blob.Name.Length > 255 ||
+                    blob.Name.Contains('\0') || blob.Name.StartsWith("NasaatR.ClipDrop.", StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidDataException("Invalid clipboard format name.");
                 var format = blob.StandardId != 0 ? blob.StandardId : RegisterClipboardFormat(blob.Name);
-                if (format == 0 || (blob.StandardId != 0 && format is not (1 or 4 or 5 or 6 or 7 or 8 or 13 or 15 or 16 or 17 or 129)) || Infrastructure.Contains(blob.Name)) throw new InvalidDataException("Invalid clipboard format.");
-                var memory = GlobalAlloc(2, (UIntPtr)bytes.Length);
+                if (format == 0 || !formats.Add(format) || (blob.StandardId != 0 && format is not (1 or 4 or 5 or 6 or 7 or 8 or 13 or 15 or 16 or 17 or 129)) || Infrastructure.Contains(blob.Name)) throw new InvalidDataException("Invalid clipboard format.");
+                var bytes = _assets.ReadBlob(blob);
+                // Zero any allocator padding exposed via GlobalSize to other readers.
+                var memory = GlobalAlloc(0x0042, (UIntPtr)bytes.Length);
                 if (memory == IntPtr.Zero) throw new OutOfMemoryException();
                 prepared.Add((format, memory));
                 var pointer = GlobalLock(memory);

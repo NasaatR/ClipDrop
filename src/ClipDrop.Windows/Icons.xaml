@@ -19,6 +19,17 @@
  <Geometry x:Key="PauseIcon">M8,4 V20 M16,4 V20</Geometry>
  <Geometry x:Key="EditIcon">M4,17 L3,22 L8,21 L21,8 L17,4 Z M14,7 L18,11</Geometry>
  <Geometry x:Key="RevealIcon">M3,8 V21 H20 V14 M3,8 H10 L12,10 H17 M14,3 H22 V11 M22,3 L12,13</Geometry>
+ <Geometry x:Key="SaveBookmarkIcon">M5,3 H19 V22 L12,17 L5,22 Z</Geometry>
+ <Geometry x:Key="DownloadsIcon">M12,2 V15 M7,10 L12,15 L17,10 M3,15 V21 H21 V15</Geometry>
+ <Geometry x:Key="DownloadsFolderIcon">M2,18 V5 H10 L12,8 H22 V20 H2 Z M12,10 V17 M9,14 L12,17 L15,14</Geometry>
+ <Geometry x:Key="ShowFolderIcon">M2,19 V5 H10 L12,8 H21 V11 M2,19 L6,11 H22 L18,19 Z</Geometry>
+ <Geometry x:Key="ClipboardIcon">M5,4 H8 V6 H16 V4 H19 V22 H5 Z M8,4 V2 H16 V4 M8,14 L11,17 L16,11</Geometry>
+ <Geometry x:Key="RestoreIcon">M3,5 V11 H9 M3,11 A9,9 0 1 1 6,19 M12,7 V12 L16,14</Geometry>
+ <Geometry x:Key="GripIcon">M8,5 H9 M15,5 H16 M8,12 H9 M15,12 H16 M8,19 H9 M15,19 H16</Geometry>
+ <Geometry x:Key="HideIcon">M3,3 L21,21 M2,12 Q5,6 8,6 M12,5 Q18,5 22,12 L19,16 M16,18 Q7,22 2,12</Geometry>
+ <Geometry x:Key="KeepIcon">M12,2 L20,5 V12 Q20,18 12,22 Q4,18 4,12 V5 Z M8,12 L11,15 L16,9</Geometry>
+ <Geometry x:Key="SelectIcon">M19,12 V21 H3 V4 H16 M8,11 L12,15 L22,4</Geometry>
+ <Geometry x:Key="PanelsIcon">M3,3 H21 V21 H3 Z M3,9 H21 M10,9 V21</Geometry>
  <Style x:Key="LineIcon" TargetType="Path"><Setter Property="Width" Value="18"/><Setter Property="Height" Value="18"/><Setter Property="Stretch" Value="Uniform"/><Setter Property="Stroke" Value="{DynamicResource Ink}"/><Setter Property="StrokeThickness" Value="1.7"/><Setter Property="StrokeStartLineCap" Value="Round"/><Setter Property="StrokeEndLineCap" Value="Round"/><Setter Property="StrokeLineJoin" Value="Round"/><Setter Property="HorizontalAlignment" Value="Center"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="IsHitTestVisible" Value="False"/></Style>
  <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Width" Value="32"/><Setter Property="Height" Value="32"/><Setter Property="Padding" Value="5"/></Style>
 </ResourceDictionary>
