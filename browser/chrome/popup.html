@@ -79,6 +79,14 @@
     </summary>
     <div class="panel-body">
       <div class="setting-block">
+        <label class="site-setting">
+          <input type="checkbox" id="siteOptIn" aria-describedby="siteHint" disabled>
+          Share site names for routing
+        </label>
+        <p id="siteHint" class="hint-tag">Send the referring or download domain to ClipDrop on this PC for new downloads only. Full URLs stay in Chrome. This choice stays out of snapshots.</p>
+        <p id="siteStatus" class="hint-tag" role="status"></p>
+      </div>
+      <div class="setting-block">
         <div class="setting-head">
           <label id="cadenceLabel">Auto-sync interval</label>
           <button id="resetCadence" class="icon-btn" type="button" title="Reset interval to 5 min" aria-label="Reset auto-sync interval">

@@ -114,11 +114,31 @@ export function localPath(name) {
   return name.replaceAll("/", "\\");
 }
 
-function collect(items, profileId, revision, now, maxItems) {
+// Site consent is device-local and deliberately absent from portable settings.
+// Chrome supplies URLs in DownloadItem; retain only a validated DNS hostname.
+export function siteForDownload(item) {
+  for (const raw of [item.referrer, item.finalUrl, item.url]) {
+    if (typeof raw !== "string" || raw.length > 8192 || !/^https?:\/\//i.test(raw)) continue;
+    try {
+      const url = new URL(raw);
+      if (url.username || url.password) continue;
+      const name = url.hostname.toLowerCase().replace(/\.$/, "");
+      const labels = name.split(".");
+      if (name.length <= 253 && labels.length >= 2 && !/^\d+$/.test(labels.at(-1)) &&
+          labels.every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) return name;
+    } catch { /* Missing or non-public source metadata must not block a file. */ }
+  }
+}
+
+export function siteConsent(state) {
+  return Number.isSafeInteger(state.siteSince) && state.siteSince > 0 ? state.siteSince : 0;
+}
+
+function collect(items, profileId, revision, now, maxItems, siteSince = 0) {
   const limit = normalizePrefs({maxItems}).maxItems;
   const encoder = new TextEncoder();
   const message = {version: 1, type: "downloads", profileId, revision, capturedUtc: now.toISOString(), files: []};
-  let size = encoder.encode(JSON.stringify(message)).length;
+  let size = encoder.encode(JSON.stringify(message)).length, oversized = 0;
   const newest = new Map(), preview = [];
   for (const item of items) {
     if (item?.state !== "complete" || item.exists !== true || item.incognito ||
@@ -128,20 +148,30 @@ function collect(items, profileId, revision, now, maxItems) {
     const path = localPath(item.filename);
     if (!path) continue;
     const key = path.toLowerCase(), previous = newest.get(key);
-    if (!previous || previous.time < time) newest.set(key, {path, time, id: item.id});
+    if (!previous || previous.time < time) {
+      const site = siteSince && time >= siteSince && time <= now.getTime() ? siteForDownload(item) : undefined;
+      newest.set(key, {path, time, id: item.id, site});
+    }
   }
-  for (const {path, time, id} of [...newest.values()].sort((a, b) => b.time - a.time)) {
+  for (const {path, time, id, site} of [...newest.values()].sort((a, b) => b.time - a.time)) {
     const entry = {path, completedUtc: new Date(time).toISOString()};
+    if (site) entry.site = site;
     const added = encoder.encode(JSON.stringify(entry)).length + (message.files.length ? 1 : 0);
-    if (size + added > 400 * 1024) continue;
+    if (size + added > 400 * 1024) {
+      oversized++;
+      continue;
+    }
     size += added;
     message.files.push(entry);
     // Retain the winning download ID for Show in folder, never a blocked duplicate.
-    if (preview.length < 25) preview.push({...entry, name: middleTruncateFileName(path, 48),
+    if (preview.length < 25) preview.push({path, completedUtc: entry.completedUtc, name: middleTruncateFileName(path, 48),
       ...(Number.isInteger(id) && id >= 0 ? {id} : {})});
     if (message.files.length === limit) break;
   }
-  return {message, preview};
+  const limited = message.files.length === limit || items.length >= QUERY.limit;
+  const notice = oversized ? "Frame limit · " + oversized + " skipped. Shorten long paths."
+    : limited ? "Latest " + message.files.length + " files · recent list limit" : "";
+  return {message, preview, notice};
 }
 
 export function snapshot(items, profileId, revision, now = new Date(), maxItems = DEFAULT_PREFS.maxItems) {
@@ -153,51 +183,164 @@ export async function saveLocal(storage, values) {
 }
 
 const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
-export function createSync(api, randomId = () => crypto.randomUUID(), clock = () => new Date()) {
+export const RETRY_ALARM = "retryDownloads";
+const keys = ["enabled", "maxItems", "siteSince", "profileId", "revision", "syncFailures"];
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const fault = (code, retryable = true) => Object.assign(new Error(code), {code, retryable});
+
+// One sendNativeMessage starts a fresh, one-frame host. A late reply cannot
+// complete a different request. The host also rejects older revisions on disk.
+async function send(api, message, timeoutMs) {
+  let timer;
+  try {
+    return await Promise.race([
+      api.runtime.sendNativeMessage(HOST, message),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(fault("timeout")), timeoutMs);
+      })
+    ]);
+  } catch (error) {
+    throw fault(error?.code === "timeout" ? "timeout" : "offline");
+  } finally { clearTimeout(timer); }
+}
+
+function checkReply(reply, revision) {
+  if (reply?.ok !== true) {
+    const code = ["busy", "io", "timeout", "invalid", "profiles"].includes(reply?.code)
+      ? reply.code : "offline";
+    throw fault(code, reply?.retryable !== false && code !== "invalid" && code !== "profiles");
+  }
+  if (reply.changed === false) {
+    if (reply.duplicate === true && reply.revision === revision) return;
+    if (Number.isSafeInteger(reply.revision) && reply.revision >= revision &&
+        reply.revision < Number.MAX_SAFE_INTEGER) {
+      throw Object.assign(fault("stale"), {head: reply.revision});
+    }
+    throw fault("mismatch", false);
+  }
+  // 4.5 only replied {ok:true, changed:true}. Never accept a mismatched
+  // revision or an unverified duplicate as an acknowledgement.
+  if ((reply.changed !== undefined && reply.changed !== true) ||
+      (reply.revision !== undefined && (reply.revision !== revision || reply.changed !== true)) ||
+      reply.duplicate === true) throw fault("mismatch", false);
+}
+
+const failureMessages = {
+  offline: "Not connected · choose Connect Chrome in ClipDrop Settings",
+  timeout: "ClipDrop took too long to reply",
+  busy: "ClipDrop is busy",
+  io: "ClipDrop could not write the list",
+  invalid: "Could not apply this list · update ClipDrop and its companion together",
+  profiles: "Could not add another Chrome profile · check connected profiles",
+  stale: "Newer desktop list detected",
+  mismatch: "Could not verify the desktop reply",
+  storage: "Could not save this profile · check local storage",
+  search: "Could not read recent downloads"
+};
+
+// Downloads are a bounded, replace-all catalog, not an append log. Persist
+// intent before searching, never a queue of paths, URLs or domain names.
+// Chrome is the source of truth after an erasure, pause or worker restart.
+export function createSync(api, randomId = () => crypto.randomUUID(), clock = () => new Date(),
+  {sleep = wait, timeoutMs = 18000} = {}) {
   let active, pending = false;
   const local = api.storage.local;
-  async function current(prefs) {
-    const latest = normalizePrefs(await local.get(["enabled", "maxItems"]));
-    if (latest.enabled === prefs.enabled && latest.maxItems === prefs.maxItems) return true;
+  async function current(prefs, consent) {
+    const state = await local.get(["enabled", "maxItems", "siteSince"]);
+    const latest = normalizePrefs(state);
+    if (latest.enabled === prefs.enabled && latest.maxItems === prefs.maxItems &&
+        siteConsent(state) === consent) return true;
     pending = true;
     return false;
   }
+  async function badge(text, color) {
+    try {
+      if (text) await api.action.setBadgeBackgroundColor({color});
+      await api.action.setBadgeText({text});
+    } catch { /* Badge failures do not change the result of a native write. */ }
+  }
+  async function schedule(delayInMinutes) {
+    try {
+      await api.alarms.create(RETRY_ALARM, {delayInMinutes});
+      return true;
+    } catch { return false; }
+  }
   async function once() {
-    const state = await local.get(["enabled", "profileId", "revision", "maxItems", "syncIntervalMinutes"]);
+    const state = await local.get(keys);
     const prefs = normalizePrefs(state);
+    const consent = siteConsent(state);
     const profileId = uuid.test(state.profileId) ? state.profileId : randomId();
     const previous = Number.isSafeInteger(state.revision) ? state.revision : 0;
-    const revision = Math.max(clock().getTime(), previous + 1);
-    if (!Number.isSafeInteger(revision) || revision <= 0) throw new Error("Invalid revision.");
-    await saveLocal(local, {profileId, revision, ...(!prefs.enabled ? {recentPreview: [], syncedCount: 0,
-      status: "Paused · waiting for local list to clear"} : {})});
-    const items = prefs.enabled ? await api.downloads.search(QUERY) : [];
-    if (!await current(prefs)) return;
-    const {message, preview} = collect(items, profileId, revision, clock(), prefs.maxItems);
-    const response = await api.runtime.sendNativeMessage(HOST, message);
-    if (response?.ok !== true || response.changed === false) throw new Error("Snapshot not applied.");
-    // A pause during the host call must not republish a stale preview.
-    if (!await current(prefs)) return;
+    let revision = Math.max(clock().getTime(), previous + 1);
+    if (!Number.isSafeInteger(revision) || revision <= 0) throw fault("mismatch", false);
+    await saveLocal(local, {profileId, revision, syncPending: true,
+      ...(!prefs.enabled ? {recentPreview: [], syncedCount: 0, syncNotice: "",
+        status: "Paused · waiting for local list to clear"} : {})});
+    // Arm a one-shot watchdog even in manual mode. On a normal acknowledgement
+    // it is disarmed. If MV3 terminates this worker the next wake re-queries.
+    if (api.alarms?.get) await schedule(0.5);
+    async function readCatalog() {
+      let items;
+      try { items = prefs.enabled ? await api.downloads.search(QUERY) : []; }
+      catch { throw fault("search"); }
+      return collect(items, profileId, revision, clock(), prefs.maxItems, consent);
+    }
+    let {message, preview, notice} = await readCatalog();
+    for (let attempt = 0; ; attempt++) {
+      if (!await current(prefs, consent)) return;
+      try {
+        checkReply(await send(api, message, timeoutMs), revision);
+        break;
+      } catch (error) {
+        if (error.head) {
+          await saveLocal(local, {revision: error.head});
+          revision = error.head + 1;
+        }
+        // Never replay cached files following a download/erase or privacy edit.
+        if (!await current(prefs, consent)) return;
+        if (pending) {
+          // A sustained download burst must not turn a busy host into a spin loop.
+          if (error.retryable) await sleep(125);
+          return;
+        }
+        if (!error.retryable || attempt >= 2 || error.code === "timeout") throw error;
+        await sleep(attempt === 0 ? 125 : 500);
+        if (pending) return;
+        if (error.head) {
+          await saveLocal(local, {revision});
+          // Only a freshly queried catalog may supersede a newer desktop list.
+          ({message, preview, notice} = await readCatalog());
+        }
+      }
+    }
+    if (!await current(prefs, consent)) return;
     const count = message.files.length;
     await saveLocal(local, {
       status: prefs.enabled ? "Connected · " + count + (count === 1 ? " file" : " files") + " synced"
                             : "Paused · local list cleared",
-      lastSync: clock().toISOString(), syncedCount: count, recentPreview: preview
+      lastSync: clock().toISOString(), syncedCount: count, recentPreview: preview,
+      syncPending: pending, syncFailures: 0, syncNotice: notice
     });
-  }
-  async function report(ok) {
-    if (!ok) {
-      try {
-        const {enabled} = await local.get(["enabled"]);
-        await saveLocal(local, enabled === false
-          ? {recentPreview: [], syncedCount: 0, status: "Paused · local list may remain. Reconnect and Sync now to clear."}
-          : {status: "Not connected · in ClipDrop Settings → Downloads, choose Connect Chrome"});
-      } catch { /* The popup can still use the returned acknowledgement. */ }
+    if (!pending && api.alarms?.get) {
+      try { await api.alarms.clear(RETRY_ALARM); } catch { /* A late alarm checks syncPending. */ }
     }
+    await badge(notice && prefs.enabled && notice.startsWith("Frame") ? "!" : "", "#a35b05");
+  }
+  async function report(error) {
+    const retry = error.retryable !== false;
+    let state = {};
+    try { state = await local.get(["enabled", "syncFailures"]); } catch { /* Badge remains available. */ }
+    const failures = 1 + (Number.isSafeInteger(state.syncFailures) ? Math.min(5, Math.max(0, state.syncFailures)) : 0);
+    const scheduled = retry && await schedule(Math.min(15, 0.5 * 2 ** (failures - 1)));
+    const paused = state.enabled === false;
+    const reason = failureMessages[error.code] ?? failureMessages.storage;
+    const status = (paused ? "Paused · local list may remain. " : "") + reason +
+      (scheduled ? " · retry queued" : " · use Sync now to retry");
     try {
-      if (!ok) await api.action.setBadgeBackgroundColor({color: "#424242"});
-      await api.action.setBadgeText({text: ok ? "" : "!"});
-    } catch { /* Badge failures do not change the result of a native write. */ }
+      await saveLocal(local, {status, syncNotice: "", syncPending: retry, syncFailures: failures,
+        ...(paused ? {recentPreview: [], syncedCount: 0} : {})});
+    } catch { /* The popup can still use the returned acknowledgement. */ }
+    await badge(scheduled ? "…" : "!", scheduled ? "#a35b05" : "#b32638");
   }
   async function drain() {
     let ok = false;
@@ -205,8 +348,7 @@ export function createSync(api, randomId = () => crypto.randomUUID(), clock = ()
       while (pending) {
         pending = false;
         try { await once(); ok = true; }
-        catch { ok = false; }
-        await report(ok);
+        catch (error) { ok = false; await report(error); }
       }
       return {ok};
     } finally { active = undefined; }

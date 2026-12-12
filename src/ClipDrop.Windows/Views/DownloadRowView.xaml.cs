@@ -72,8 +72,17 @@ public partial class DownloadRowView : UserControl
         Motion.RowHover(PreviewGraphic, active, lift: 0);
         Motion.DownloadText(FileName, active);
         var dim = !active && _hoverParent?.IsSelected != true && (_hoverOwner?.IsMouseOver == true || _hoverOwner?.IsKeyboardFocusWithin == true);
-        Motion.DownloadEmphasis(PreviewGraphic, dim); Motion.DownloadEmphasis(NameArea, dim);
-        Timestamp.Opacity = active && FolderButton.Tag is not true ? 0 : 1;
+        // Feedback applies to labels and fallback glyphs. Actual image and
+        // video pixels keep their original opacity and color on every row.
+        if (DataContext is DownloadsWindow.Row { RowItem.ImageVisible: Visibility.Visible })
+        {
+            PreviewGraphic.BeginAnimation(OpacityProperty, null);
+            PreviewGraphic.Opacity = 1;
+        }
+        else Motion.DownloadEmphasis(PreviewGraphic, dim);
+        Motion.DownloadEmphasis(NameArea, dim);
+        var showingAction = _hoverParent is { IsMouseOver: true } or { IsKeyboardFocusWithin: true };
+        Timestamp.Opacity = showingAction && FolderButton.Tag is not true ? 0 : 1;
     }
     private void OnRowSizeChanged(object sender, SizeChangedEventArgs e) => FitName();
     private void FitName()
@@ -84,8 +93,14 @@ public partial class DownloadRowView : UserControl
         var time = Timestamp.Visibility == Visibility.Visible ? Measure(row.Time, Timestamp) + 5 : 0;
         var action = FolderButton.Width + 3;
         var reserve = FolderButton.Tag is true ? time + action : Math.Max(time, action);
+        // Measure the total, never the already shortened filename slot. A
+        // narrow stack prioritizes the extension and the folder button.
+        var total = RowContent.ColumnDefinitions[1].ActualWidth;
+        var withBadge = row.RowItem.Badge.Length > 0 && total - reserve - BadgeSlot.Width >= 74;
+        BadgeSlot.Visibility = withBadge ? Visibility.Visible : Visibility.Collapsed;
+        var available = total - reserve - (withBadge ? BadgeSlot.Width : 0);
         var scale = 1 + Motion.TextScale; _measuredTextScale = Motion.TextScale;
-        var width = Math.Max(0, Math.Min(Measure(row.File.Name, FileName) * scale + 1, NameArea.ActualWidth - reserve - 2));
+        var width = Math.Max(0, Math.Min(Measure(row.File.Name, FileName) * scale + 1, available - 2));
         if (double.IsNaN(NameSlot.Width) || Math.Abs(NameSlot.Width - width) > .1) NameSlot.Width = width;
         if (double.IsNaN(FileName.Width) || Math.Abs(FileName.Width - width / scale) > .1) FileName.Width = width / scale;
     }
@@ -116,9 +131,9 @@ public partial class DownloadRowView : UserControl
     private static ImageSource MakeSample()
     {
         var drawing = new DrawingGroup();
-        drawing.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(82, 82, 82)), null, new RectangleGeometry(new Rect(0, 0, 32, 32), 4, 4)));
-        drawing.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(194, 194, 194)), null, Geometry.Parse("M0,28 L12,10 L22,23 L27,16 L32,25 L32,32 L0,32Z")));
-        drawing.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(228, 228, 228)), null, new EllipseGeometry(new Point(24, 8), 3, 3)));
+        drawing.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(58, 105, 154)), null, new RectangleGeometry(new Rect(0, 0, 32, 32), 4, 4)));
+        drawing.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(116, 196, 171)), null, Geometry.Parse("M0,28 L12,10 L22,23 L27,16 L32,25 L32,32 L0,32Z")));
+        drawing.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(255, 201, 111)), null, new EllipseGeometry(new Point(24, 8), 3, 3)));
         var image = new DrawingImage(drawing); image.Freeze(); return image;
     }
 }

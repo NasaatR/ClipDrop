@@ -1,4 +1,9 @@
-# ClipDrop 4.5 Preview
+# ClipDrop 4.6 Preview
+
+Current base and delivery scope are in [ASTRA_CHANGES.md](ASTRA_CHANGES.md). See [VERIFICATION.md](VERIFICATION.md) for executable checks and remaining Windows validation. Keep the 4.6.0 native version, the installed identity and settings when reproducing this package. The browser remains optional. No public release or repository write was made. Development areas covered include Windows delivery, version identity, settings persistence, keyboard access, motion and error reporting.
+
+## Historical 4.5 handoff
+
 
 This source revision follows the delivered 4.4 Preview. It keeps data schema 15,
 the per-user install identity, the Chrome extension key and the native host contract.

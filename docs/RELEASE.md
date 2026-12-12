@@ -1,19 +1,12 @@
-# ClipDrop 4.5 Preview
+# ClipDrop 4.6 Preview
 
-## Library and controls
+- The native host checks UTF-8 frames and confirms the saved revision. The companion retries busy hosts and shows pending or incomplete syncs. Site sharing is off until you enable it.
+- In **Settings → Naming & Routing** choose an image folder and a rule such as `{domain}_{date}_{name}`. Enable copying and share site names in Chrome. New matching images are copied with their original extension. Existing files are kept.
+- **Capture**, **Hotkeys** and **Export & Import** group the main workflows. Review a snapshot, then merge or replace. A portable snapshot keeps this PC’s folder, monitor and routing settings. A full export can contain paths and domain names.
+- In the Library press **Ctrl+,** for Settings, **Ctrl+Shift+P** for a preview, or **Alt+Right** for row actions. Status, format and destination badges use color. The interface stays neutral and thumbnails keep the original colors.
 
-- Search by title, text, group or full file path. Results reuse the current tab's ordering while you type. Clear a filter immediately with Escape. The count shows matches within that tab.
-- Quick paste and keyboard navigation apply pending search text before choosing a result.
-- Buttons, switches and tab changes use short transitions without moving adjacent controls. Turning motion off settles current transitions. Graphite, Paper and Midnight keep neutral fills and outlines.
+## Update
 
-## Chrome Downloads
+Quit the running desktop app. Run the per-user Windows x64 installer over the same location. Keep the existing profile and extension ID. Extract the companion archive to its permanent location, choose **Reload** in Chrome and select **Sync now**. Reconnect the host from **Settings → Downloads** if the desktop app moved. Enable site sharing only after updating both components.
 
-- Press `Ctrl+F` or `/` to filter the latest 25 files. Use the arrow keys, Home and End to move. Enter copies the full path and Shift+Enter shows the file in its folder.
-- The popup reports the latest successful sync, preserves focus during refresh and checks settings before applying them. Turning Share off clears the preview while the host acknowledges the pause.
-- To update just the companion, extract `ClipDrop_v4.5_chrome-companion.zip`. Copy the files inside `chrome` into the folder already loaded by Chrome. Select **Reload** in `chrome://extensions` and choose **Sync now** in the popup. Keep the extension installed to retain settings.
-
-## Desktop updates
-
-Quit ClipDrop from the tray before upgrading the desktop app. The per-user installation identity, saved library and panels, schema 15, custom artwork, extension ID and native host protocol are unchanged. If you move a portable copy, use **Settings → Downloads → Connect Chrome** to register its new location.
-
-[Round 2 source and verification notes](../ASTRA_CHANGES_R2.md)
+The installer identity, local data root, extension key, Chrome permissions and host name are preserved. [Installation, limits and recovery](../ASTRA_CHANGES.md).

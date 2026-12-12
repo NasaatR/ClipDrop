@@ -16,7 +16,7 @@ public sealed partial class DockCoordinator
     private string DownloadsSignature()
     {
         var s = _session.State.Settings; var l = s.DownloadsLayout;
-        return $"|downloads:{s.DownloadsEnabled}:{s.MirrorDownloads}:{s.EffectiveDownloadsSource}:{s.DownloadsFolder}:{s.DownloadsWidth}:{s.DownloadsRows}:{s.DownloadsRowHeight}:{s.DownloadsRowSpacing}:{SurfaceSizing.DownloadsButton(s)}:{s.DownloadsDirection}:{l.AnchorX}:{l.AnchorY}:{l.DisplayId}:{l.Visible}:{l.OffsetX}:{l.OffsetY}|" +
+        return $"|downloads:{s.RoutingSinceUtc?.UtcTicks}:{s.DownloadsEnabled}:{s.MirrorDownloads}:{s.EffectiveDownloadsSource}:{s.DownloadsFolder}:{s.DownloadsWidth}:{s.DownloadsRows}:{s.DownloadsRowHeight}:{s.DownloadsRowSpacing}:{SurfaceSizing.DownloadsButton(s)}:{s.DownloadsDirection}:{l.AnchorX}:{l.AnchorY}:{l.DisplayId}:{l.Visible}:{l.OffsetX}:{l.OffsetY}|" +
             string.Join(";", s.DownloadsLayouts.Select(d => $"{d.DisplayId}:{d.Visible}:{d.OffsetX}:{d.OffsetY}:{d.AnchorX}:{d.AnchorY}"));
     }
     public void OpenDownloads()
@@ -57,7 +57,7 @@ public sealed partial class DockCoordinator
         var settings = _session.State.Settings;
         if (!settings.DownloadsEnabled || Displays.Count == 0)
         {
-            DisposeDownloadsViews(); _downloadsFeed?.Dispose(); _downloadsFeed = null; return;
+            DisposeDownloadsViews(); _downloadsFeed?.Dispose(); _downloadsFeed = null; ConfigureRouting(null); return;
         }
         var chrome = settings.EffectiveDownloadsSource == "Chrome";
         var folder = chrome ? ChromeConnection.CatalogFolder : settings.DownloadsFolder.Length > 0 ? settings.DownloadsFolder : DownloadsFeed.DefaultFolder();
@@ -66,6 +66,7 @@ public sealed partial class DockCoordinator
             DisposeDownloadsViews(); _downloadsFeed?.Dispose();
             _downloadsFeed = new DownloadsFeed(folder, _library.Dispatcher, chrome);
         }
+        ConfigureRouting(chrome ? _downloadsFeed : null);
         var home = settings.DownloadsLayout;
         var changed = false;
         if (home.DisplayId.Length == 0)

@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
@@ -10,7 +11,23 @@ using System.Threading.Tasks;
 
 namespace ClipDrop.Core;
 
-public sealed record BrowserDownload(string Path, DateTimeOffset CompletedUtc);
+public sealed record BrowserDownload(string Path, DateTimeOffset CompletedUtc,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Site = null);
+
+public enum BrowserCommitStatus { Applied, Duplicate, Superseded, ProfileLimit }
+public readonly record struct BrowserReceipt(long Revision, BrowserCommitStatus Status)
+{
+    public bool Changed => Status == BrowserCommitStatus.Applied;
+    public bool Duplicate => Status == BrowserCommitStatus.Duplicate;
+    internal bool AsChange() => Status == BrowserCommitStatus.ProfileLimit
+        ? throw new InvalidDataException("Too many connected browser profiles.") : Changed;
+}
+
+public sealed class BrowserCatalogBusyException : IOException
+{
+    internal BrowserCatalogBusyException() : base("Browser catalog busy.") { }
+}
+
 public sealed class BrowserDownloadMessage
 {
     public int Version { get; set; }
@@ -84,14 +101,38 @@ public static class BrowserDownloads
         return true;
     }
 
+    // Only the optional opt-in site field crosses the routing boundary. It is
+    // already normalized by Chrome. No URLs, IPs, ports, credentials or paths.
+    public static bool IsValidSite(string? site)
+    {
+        if (site is not { Length: >= 3 and <= 253 }) return false;
+        var labels = site.Split('.');
+        return labels.Length > 1 && !labels[^1].All(char.IsAsciiDigit) &&
+            labels.All(label => label.Length is > 0 and <= 63 && label[0] != '-' && label[^1] != '-' &&
+                label.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-'));
+    }
+
     public static void Validate(BrowserDownloadMessage message)
     {
         if (message.Version != 1 || message.Type != "downloads" || message.ProfileId is not { Length: 36 } || !Guid.TryParseExact(message.ProfileId, "D", out _) ||
             message.Revision is <= 0 or > MaxRevision || message.CapturedUtc < DateTimeOffset.UnixEpoch || message.CapturedUtc > DateTimeOffset.UtcNow.AddMinutes(5) ||
             message.Files is null || message.Files.Length > MaximumEntries || message.Files.Any(f => f is null ||
+                f.Site is not null && !IsValidSite(f.Site) ||
                 string.IsNullOrWhiteSpace(f.Path) || f.Path.Length > 4096 || f.Path.Any(char.IsControl) ||
                 f.CompletedUtc < DateTimeOffset.UnixEpoch || f.CompletedUtc > message.CapturedUtc.AddMinutes(5)))
             throw new InvalidDataException("Invalid browser downloads message.");
+    }
+
+    private static readonly UTF8Encoding WireEncoding = new(false, true);
+
+    // Check the whole payload, including JSON fields that might not be decoded
+    // by a reader. Transport framing never inherits the console code page.
+    private static void CheckWireBytes(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length is 0 or > MaximumBytes) throw new InvalidDataException("Browser message exceeds its limit.");
+        if (bytes.StartsWith(Encoding.UTF8.Preamble)) throw new InvalidDataException("Unexpected byte order mark.");
+        try { _ = WireEncoding.GetCharCount(bytes); }
+        catch (DecoderFallbackException e) { throw new InvalidDataException("Malformed UTF-8.", e); }
     }
 
     public static async Task<byte[]> ReadFrame(Stream input, CancellationToken cancellation)
@@ -99,23 +140,29 @@ public static class BrowserDownloads
         var header = new byte[4]; await input.ReadExactlyAsync(header, cancellation);
         var length = BinaryPrimitives.ReadUInt32LittleEndian(header);
         if (length is 0 or > MaximumBytes) throw new InvalidDataException("Browser message exceeds its limit.");
-        var bytes = new byte[length]; await input.ReadExactlyAsync(bytes, cancellation); return bytes;
+        var bytes = new byte[length]; await input.ReadExactlyAsync(bytes, cancellation);
+        CheckWireBytes(bytes);
+        return bytes;
     }
     public static async Task WriteFrame(Stream output, ReadOnlyMemory<byte> bytes, CancellationToken cancellation)
     {
-        if (bytes.Length is 0 or > MaximumBytes) throw new InvalidDataException("Browser message exceeds its limit.");
+        CheckWireBytes(bytes.Span); // reject before emitting even the header
         var header = new byte[4]; BinaryPrimitives.WriteUInt32LittleEndian(header, (uint)bytes.Length);
         await output.WriteAsync(header, cancellation); await output.WriteAsync(bytes, cancellation); await output.FlushAsync(cancellation);
     }
     public static BrowserDownloadMessage Decode(byte[] bytes)
     {
-        if (bytes.Length is 0 or > MaximumBytes) throw new InvalidDataException("Browser message exceeds its limit.");
+        CheckWireBytes(bytes);
         var message = JsonSerializer.Deserialize<BrowserDownloadMessage>(bytes, Json) ?? throw new InvalidDataException("Missing browser message.");
         Validate(message); return message;
     }
     // The host accepts only the same drive-qualified, completed paths as Chrome.
     // Scan still filters individual invalid rows from pre-upgrade catalogs.
-    public static bool SaveFromChrome(string folder, byte[] bytes)
+    public static bool SaveFromChrome(string folder, byte[] bytes) => CommitFromChrome(folder, bytes).AsChange();
+
+    // A replay of the exact committed frame is a positive acknowledgement.
+    // A different message at the same revision is never acknowledged as saved.
+    public static BrowserReceipt CommitFromChrome(string folder, byte[] bytes)
     {
         var message = Decode(bytes);
         foreach (var file in message.Files)
@@ -126,9 +173,9 @@ public static class BrowserDownloads
         }
         return SaveValidated(folder, message, bytes);
     }
-    public static bool Save(string folder, byte[] bytes) => SaveValidated(folder, Decode(bytes), bytes);
+    public static bool Save(string folder, byte[] bytes) => SaveValidated(folder, Decode(bytes), bytes).AsChange();
 
-    private static bool SaveValidated(string folder, BrowserDownloadMessage message, byte[] bytes)
+    private static BrowserReceipt SaveValidated(string folder, BrowserDownloadMessage message, byte[] bytes)
     {
         // Keep the entire check/admit/replace critical section on one thread.
         // Direct callers, independent Chrome profiles and short-lived hosts share it.
@@ -136,12 +183,12 @@ public static class BrowserDownloads
         bool owned;
         try { owned = mutex.WaitOne(3000); }
         catch (AbandonedMutexException) { owned = true; }
-        if (!owned) throw new IOException("Browser catalog busy.");
+        if (!owned) throw new BrowserCatalogBusyException();
         try { return SaveLocked(folder, message, bytes); }
         finally { mutex.ReleaseMutex(); }
     }
 
-    private static bool SaveLocked(string folder, BrowserDownloadMessage message, byte[] bytes)
+    private static BrowserReceipt SaveLocked(string folder, BrowserDownloadMessage message, byte[] bytes)
     {
         Directory.CreateDirectory(folder);
         RestorePaths.Check(folder);
@@ -152,23 +199,30 @@ public static class BrowserDownloads
             // Never replace a newer snapshot after a delayed native process.
             try
             {
-                var previous = Decode(ReadBounded(path));
+                var current = ReadBounded(path);
+                var previous = Decode(current);
                 if (previous.ProfileId.Equals(message.ProfileId, StringComparison.OrdinalIgnoreCase) &&
-                    previous.Revision >= message.Revision) return false;
+                    previous.Revision >= message.Revision)
+                    return new(previous.Revision, current.AsSpan().SequenceEqual(bytes)
+                        ? BrowserCommitStatus.Duplicate : BrowserCommitStatus.Superseded);
             }
             catch (Exception ex) when (ex is InvalidDataException or JsonException) { /* disposable catalog: a valid fresh sync repairs it */ }
         }
         else if (Directory.EnumerateFiles(folder, "*.json").Take(MaximumProfiles).Count() >= MaximumProfiles)
-            throw new InvalidDataException("Too many connected browser profiles.");
+            return new(0, BrowserCommitStatus.ProfileLimit);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                output.Write(bytes);
+            RestorePaths.WriteNew(temporary, bytes); // flush the staged contents before atomic publication
             File.Move(temporary, path, true);
         }
-        finally { if (File.Exists(temporary)) File.Delete(temporary); }
-        return true;
+        catch
+        {
+            try { File.Delete(temporary); }
+            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
+        return new(message.Revision, BrowserCommitStatus.Applied);
     }
     private static byte[] ReadBounded(string path)
     {
@@ -181,38 +235,62 @@ public static class BrowserDownloads
         if (stream.ReadByte() != -1) throw new InvalidDataException("Browser catalog changed.");
         return bytes;
     }
+    // Routing needs all profile entries, not only the first screen of ready
+    // files. Callers must still validate availability and safety before use.
+    public static BrowserDownload[] ReadCandidates(string folder, CancellationToken cancellation = default) =>
+        ReadCatalog(folder, cancellation, true, out _, out _);
+
+    // A caller that can surface partial availability may process healthy
+    // profiles while retrying the damaged or temporarily unreadable ones.
+    public static BrowserDownload[] ReadCandidates(string folder, out bool damaged, CancellationToken cancellation = default) =>
+        ReadCatalog(folder, cancellation, false, out _, out damaged);
+
+    private static BrowserDownload[] ReadCatalog(string folder, CancellationToken cancellation, bool strict,
+        out int profiles, out bool damaged)
+    {
+        profiles = 0; damaged = false;
+        cancellation.ThrowIfCancellationRequested();
+        if (!RestorePaths.Exists(folder)) return [];
+        var candidates = new Dictionary<string, BrowserDownload>(StringComparer.OrdinalIgnoreCase);
+        RestorePaths.Check(folder);
+        foreach (var path in Directory.EnumerateFiles(folder, "*.json").Take(MaximumProfiles))
+        {
+            cancellation.ThrowIfCancellationRequested();
+            try
+            {
+                var message = Decode(ReadBounded(path));
+                if (!string.Equals(System.IO.Path.GetFileNameWithoutExtension(path), message.ProfileId, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Browser profile mismatch.");
+                profiles++;
+                foreach (var entry in message.Files)
+                {
+                    if (OperatingSystem.IsWindows() && !IsLocalWindowsPath(entry.Path)) continue;
+                    var key = OperatingSystem.IsWindows() ? entry.Path.Replace('/', '\\') : entry.Path;
+                    if (!candidates.TryGetValue(key, out var previous) || previous.CompletedUtc < entry.CompletedUtc)
+                        candidates[key] = entry with { Path = key };
+                }
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
+            {
+                if (strict) throw;
+                damaged = true;
+            }
+        }
+        return candidates.Values.OrderByDescending(f => f.CompletedUtc).ThenBy(f => f.Path, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
     public static DownloadSnapshot Scan(string folder, CancellationToken cancellation = default)
     {
-        if (!Directory.Exists(folder)) return new(Array.Empty<DownloadFile>(), "Connect Chrome to show downloads from every folder");
-        var profiles = 0; var damaged = false;
-        var candidates = new Dictionary<string, BrowserDownload>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            RestorePaths.Check(folder);
-            foreach (var path in Directory.EnumerateFiles(folder, "*.json").Take(MaximumProfiles))
-            {
-                cancellation.ThrowIfCancellationRequested();
-                try
-                {
-                    var message = Decode(ReadBounded(path));
-                    if (!string.Equals(System.IO.Path.GetFileNameWithoutExtension(path), message.ProfileId, StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidDataException("Browser profile mismatch.");
-                    profiles++;
-                    foreach (var entry in message.Files)
-                    {
-                        if (OperatingSystem.IsWindows() && !IsLocalWindowsPath(entry.Path)) continue;
-                        var key = OperatingSystem.IsWindows() ? entry.Path.Replace('/', '\\') : entry.Path;
-                        if (!candidates.TryGetValue(key, out var previous) || previous.CompletedUtc < entry.CompletedUtc)
-                            candidates[key] = entry with { Path = key };
-                    }
-                }
-                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException) { damaged = true; }
-            }
+            var candidates = ReadCatalog(folder, cancellation, false, out var profiles, out var damaged);
             var ready = new List<DownloadFile>();
-            foreach (var file in candidates.Values.OrderByDescending(f => f.CompletedUtc).ThenBy(f => f.Path, StringComparer.OrdinalIgnoreCase))
+            var remaining = candidates.Length; var settling = false;
+            foreach (var file in candidates)
             {
                 cancellation.ThrowIfCancellationRequested();
                 if (ready.Count == RecentDownloads.Maximum) break;
+                remaining--;
                 if (!System.IO.Path.IsPathFullyQualified(file.Path) || file.Path.StartsWith(@"\\", StringComparison.Ordinal) ||
                     file.Path.StartsWith("//", StringComparison.Ordinal) || HasReservedDeviceSegment(file.Path) ||
                     RecentDownloads.IsTemporary(System.IO.Path.GetFileName(file.Path))) continue;
@@ -223,14 +301,16 @@ public static class BrowserDownloads
                     // Chrome says completed; verify availability now, including a
                     // zero-byte completed file, without reading its contents.
                     using var stream = new FileStream(file.Path, FileMode.Open, FileAccess.Read, FileShare.Read);
-                    ready.Add(new(file.Path, info.Name, stream.Length, file.CompletedUtc));
+                    ready.Add(new(file.Path, info.Name, stream.Length, file.CompletedUtc) { Site = file.Site });
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
+                catch (IOException) { settling = true; } // another process may still be closing the finished download
+                catch (Exception ex) when (ex is UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
             }
             return new(ready.ToArray(), damaged ? "Some Chrome data is unavailable · open the companion and Sync now" :
-                profiles == 0 ? "Connect Chrome to show downloads from every folder" : null);
+                profiles == 0 ? "Connect Chrome to show downloads from every folder" : null, settling || damaged)
+                { AdditionalEntries = remaining };
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
-        { return new(Array.Empty<DownloadFile>(), "Chrome data unavailable · open the companion and Sync now"); }
+        { return new(Array.Empty<DownloadFile>(), "Chrome data unavailable · open the companion and Sync now", true); }
     }
 }

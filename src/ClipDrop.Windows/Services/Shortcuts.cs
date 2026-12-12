@@ -10,6 +10,7 @@ internal static class Shortcuts
     {
         Key.System => e.SystemKey,
         Key.ImeProcessed => e.ImeProcessedKey,
+        Key.DeadCharProcessed => e.DeadCharProcessedKey,
         _ => e.Key
     };
 

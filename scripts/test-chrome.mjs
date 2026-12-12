@@ -79,7 +79,29 @@ try {
   assert.equal(await popup("document.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyF',key:'а',ctrlKey:true}));document.activeElement.id"), "recentFilter");
   assert.equal(await popup("document.querySelector('#sync').focus();document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyV',key:'М',ctrlKey:true,shiftKey:true,bubbles:true}));document.activeElement.id"), "jsonBox");
   assert.equal(await popup("document.querySelector('#jsonBox').value='invalid';document.querySelector('#jsonBox').dispatchEvent(new Event('input'));document.querySelector('#jsonReview').textContent.includes('complete')"), true);
-  await popup("document.querySelector('#closeJson').click();document.querySelector('#enabled').click()");
+  await popup("document.querySelector('#closeJson').click()");
+  const burst = Array.from({length: 12}, (_, i) => "Кадр-" + String(i).padStart(2, "0") + ".webp");
+  const ids = await evaluate(`Promise.all(${JSON.stringify(burst)}.map(filename => chrome.downloads.download({
+    filename, url:${JSON.stringify(url)} + "?n=" + encodeURIComponent(filename), saveAs:false
+  })))`);
+  assert.equal(new Set(ids).size, burst.length);
+  const completed = await until(async () => {
+    const items = await evaluate("chrome.downloads.search({state:'complete',limit:50})");
+    const matches = items.filter(item => ids.includes(item.id));
+    return matches.length === ids.length ? matches : null;
+  }, "Chrome completes every burst download");
+  const settled = await until(async () => {
+    const latest = JSON.parse(await readFile(catalog, "utf8"));
+    return completed.every(d => latest.files.some(f => f.path === d.filename)) ? latest : null;
+  }, "the full burst reaches the native catalog");
+  assert.ok(settled.revision > saved.revision);
+  assert.equal(new Set(settled.files.map(f => f.path)).size, burst.length + 1);
+  assert.equal(JSON.stringify(settled).includes("127.0.0.1"), false);
+  await until(() => popup(`document.querySelectorAll('.recent-item').length === ${burst.length + 1}`),
+    "all burst files appear in popup");
+  for (const item of completed) assert.deepEqual(await readFile(item.filename), webp);
+  console.log("PASS All twelve concurrent Chrome downloads and the previous file are in the native catalog and popup.");
+  await popup("document.querySelector('#enabled').click()");
   await until(() => popup("document.querySelector('.recent-item') === null && document.querySelector('#status').textContent.includes('cleared')"), "acknowledged pause from the actual switch");
   await until(async () => JSON.parse(await readFile(catalog, "utf8")).files.length === 0, "paused profile clears local list");
   await cdp.call("Page.captureScreenshot", {format: "png"}, popupSession).then(async ({data}) => {

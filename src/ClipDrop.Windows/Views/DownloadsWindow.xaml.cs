@@ -149,7 +149,13 @@ public partial class DownloadsWindow : Window
         UpdateCount(); FitDetails(); RestoreScroll(stick, anchor);
     }
     private ShelfItem[] Selected() => _rows.Where(r => _selection.Ids.Contains(r.File.Path)).Select(r => r.RowItem.Item).ToArray();
-    private void UpdateCount() => Count.Text = _selection.Ids.Count > 1 ? $"{_selection.Ids.Count} selected" : $"{_rows.Count} {(_rows.Count == 1 ? "file" : "files")}";
+    private void UpdateCount()
+    {
+        var extra = _feed.Snapshot.AdditionalEntries;
+        Count.Text = _selection.Ids.Count > 1 ? $"{_selection.Ids.Count} selected" :
+            extra > 0 ? $"{_rows.Count} (+{extra})" : $"{_rows.Count} {(_rows.Count == 1 ? "file" : "files")}";
+        Count.ToolTip = extra > 0 ? $"Showing {_rows.Count} ready files. {extra} older Chrome entries are outside this list." : null;
+    }
     private void SyncSelection()
     {
         var refreshing = _refreshing; _refreshing = true;

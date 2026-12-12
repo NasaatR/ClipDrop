@@ -1,7 +1,7 @@
 # ClipDrop
 
 [![Windows CI](https://github.com/NasaatR/ClipDrop/actions/workflows/windows.yml/badge.svg)](https://github.com/NasaatR/ClipDrop/actions/workflows/windows.yml)
-[![Release](https://img.shields.io/badge/source-v4.5%20Preview-111111)](https://github.com/NasaatR/ClipDrop/releases)
+[![Release](https://img.shields.io/badge/source-v4.6%20Preview-111111)](https://github.com/NasaatR/ClipDrop/releases)
 ![Platform](https://img.shields.io/badge/.NET%2010-Windows%20x64-242424)
 ![Companion](https://img.shields.io/badge/Chrome-MV3-333333)
 [![License: MIT](https://img.shields.io/badge/license-MIT-444444)](LICENSE)
@@ -12,7 +12,7 @@
 
 ## Установка и быстрый старт
 
-- **Версия исходников 4.5 Preview.** [Опубликованные сборки для Windows x64](https://github.com/NasaatR/ClipDrop/releases) доступны в виде установщика NSIS или portable ZIP.
+- **4.6 Preview для Windows x64** · Запусти `ClipDrop_v4.6_windows-x64_setup.exe` из архива. [Опубликованные версии](https://github.com/NasaatR/ClipDrop/releases) доступны отдельно.
 - **Обновление:** закрой ClipDrop через трей и запусти установщик поверх текущей папки — клипы, панели, настройки и иконки сохранятся.
 - **Как работать:** нажми **Save** (или перетащи объект на док), чтобы сохранить из буфера. Клик по карточке вставляет в предыдущее окно, перетаскивание копирует файл/текст. Одноразовые клипы после переноса уходят в **Trash** (`Ctrl+Z` возвращает); нажми **пин** в углу (`Ctrl+K`), чтобы оставить клип навсегда.
 
@@ -29,15 +29,15 @@
 - **Удобные элементы управления:** сегментные переключатели с навигацией стрелками (`Tab` останавливается один раз на группе), ползунки с точным числовым вводом (принимает значения шире шкалы ползунка), **двойной клик по ползунку** сбрасывает параметр к умолчанию, а цвет можно задавать в **HEX**, **RGB** и **HSL** как в строке, так и в палитре.
 - **Поиск (`Ctrl+F`) и сохранение (`Ctrl+S`):** быстрый переход к любому параметру (RU/EN слова, фильтр `modified` / `изменено` и кликабельный индикатор **`N modified`** прямо в строке поиска); `Ctrl+S` фиксирует введённые значения и сохраняет настройки.
 
-В окне Settings вне текстовых полей нажми `Ctrl+Shift+C`, чтобы скопировать переносимые настройки, или `Ctrl+Shift+V`, чтобы проверить снимок из буфера. В `Backups` кнопка `Import settings…` открывает файл JSON. После применения доступна отмена до следующего изменения настроек или закрытия окна. Клавиши работают в русской и английской раскладках.
+В окне Settings вне текстовых полей нажми `Ctrl+Shift+C`, чтобы скопировать переносимые настройки, или `Ctrl+Shift+V`, чтобы проверить снимок из буфера. В `Export & Import` кнопка `Import settings…` открывает файл JSON. После применения доступна отмена до следующего изменения настроек или закрытия окна. Клавиши работают в русской и английской раскладках.
 
 У расширения Chrome свой формат снимка. `Ctrl+Shift+C` копирует настройки профиля, а `Ctrl+Shift+V` открывает форму проверки JSON. Внутри строки загрузки `Ctrl+Shift+C` копирует путь. При выборе `Off` отключается таймер, события загрузки продолжают обновлять список. Выключи `Share`, чтобы остановить передачу. Если хост недоступен, подключи его и нажми `Sync now`, чтобы очистить список на компьютере.
 
 | Снимок настроек | Где | Копирование / экспорт | Вставка и установка по умолчанию |
 | --- | --- | --- | --- |
 | **Оформление (паки)** | `Settings → Appearance` | `Copy appearance` / `Export file…` (`ClipDrop.Appearance` + PNG иконки) | `Paste appearance`, `Import file…`, `Use as my default` или **`Paste & set default`** в один клик с `Undo appearance change` |
-| **Портативные настройки** | `Settings → Backups` | `Copy settings` (`ClipDrop.SettingsDefaults`) | `Paste settings` показывает изменения и предлагает объединить или заменить стили. До 20 пресетов. `Paste & set default` также сохраняет личный стиль по умолчанию. |
-| **Полный бэкап** | `Settings → Backups` | `Copy full backup` / `Export settings…` / `Create backup` (`.clipdrop.zip`) | `Import settings…` (diff, выбор объединения стилей и `Undo import`), `Reset all settings…` или выборочное восстановление из `.clipdrop.zip` |
+| **Портативные настройки** | `Settings → Export & Import` | `Copy settings` (`ClipDrop.SettingsDefaults`) | `Paste settings` показывает изменения и предлагает объединить или заменить стили. До 20 пресетов. `Paste & set default` также сохраняет личный стиль по умолчанию. |
+| **Полный бэкап** | `Settings → Export & Import` | `Copy full backup` / `Export settings…` / `Create backup` (`.clipdrop.zip`) | `Import settings…` (diff, выбор объединения стилей и `Undo import`), `Reset all settings…` или выборочное восстановление из `.clipdrop.zip` |
 | **Расширение Chrome** | `Preferences & snapshots` | `Copy settings` (`ClipDrop.ChromeCompanion`) | `Import settings` показывает изменения перед применением. `Paste settings` применяет проверенный снимок из буфера сразу. `Paste & set default` также обновляет настройки профиля по умолчанию. |
 
 ## Горячие клавиши
@@ -55,15 +55,18 @@
 | `Delete` / `Ctrl+Z` / `Escape` | В корзину · отменить удаление · очистить поиск / сбросить ввод / скрыть |
 | Downloads (`Shift+Enter` / `Ctrl+Shift+C`) | Открыть папку · копировать пути. `Ctrl+A` выделяет всё в окне Downloads приложения. |
 
-## Изменения в 4.5 Preview
+## Изменения в 4.6 Preview
 
-Поиск в Library учитывает путь к файлу. Сортировка и список групп сохраняются при вводе, а быстрая вставка учитывает последний запрос. Анимации кнопок и переключателей учитывают настройки Windows. В расширении `Ctrl+F` переводит фокус в поиск по последним 25 файлам. Стрелками выбери строку, `Enter` скопирует путь, `Shift+Enter` откроет папку.
+- Хост проверяет кодировку UTF-8 и подтверждает сохранённую ревизию. При занятом хосте расширение повторяет отправку и показывает статус. Передача доменов по умолчанию выключена.
+- В **Settings → Naming & Routing** задай папку и шаблон `{domain}_{date}_{name}`. Включи копирование и разреши передачу доменов в расширении Chrome. Новые изображения с выбранного сайта попадут в папку с исходным расширением. Оригиналы останутся на месте.
+- Настройки захвата, горячих клавиш и снимков сгруппированы в **Capture**, **Hotkeys** и **Export & Import**. Перед импортом можно сравнить изменения и выбрать **Merge** или **Replace**. Переносимый снимок сохраняет локальные папки, мониторы и правила. Полный экспорт может содержать пути и домены.
+- В Library **Ctrl+,** открывает настройки, **Ctrl+Shift+P** — предпросмотр, **Alt+Right** — действия строки. Цвет выделяет форматы, назначения и статусы. Превью сохраняют исходные цвета.
 
 ### Обновление расширения Chrome
 
 Собери ZIP одной командой `python -B scripts/package-chrome.py` или `.\scripts\package.ps1 -ChromeOnly`. Для этой сборки достаточно Python 3. Архив и контрольная сумма SHA-256 появятся в `artifacts/release`. Для повторной локальной сборки укажи новый каталог через `--output`.
 
-При первом подключении выбери в ClipDrop **Settings → Downloads → Connect Chrome**. Распакуй ZIP и загрузи вложенную папку `chrome` через **Load unpacked** на `chrome://extensions`. Для обновления скопируй содержимое папки `chrome` в ранее подключённую папку, нажми **Reload**, затем **Sync now**. Удалять расширение не нужно. [Инструкция и результаты проверок](ASTRA_CHANGES_R2.md).
+При первом подключении выбери в ClipDrop **Settings → Downloads → Connect Chrome**. Распакуй ZIP и загрузи вложенную папку `chrome` через **Load unpacked** на `chrome://extensions`. Для обновления скопируй содержимое папки `chrome` в ранее подключённую папку, нажми **Reload**, затем **Sync now**. Удалять расширение не нужно. [Инструкция и результаты проверок](ASTRA_CHANGES.md).
 
 ## Сборка и проверки
 
@@ -85,7 +88,7 @@ dotnet run --project src/ClipDrop.Windows
 
 ## Документация и лицензия
 
-- [Заметки о релизе (4.5 Preview)](docs/RELEASE.md) · [Подробная история релизов](docs/HISTORY.ru.md) · [Changelog](CHANGELOG.md) · [План развития](docs/ROADMAP.md)
+- [Заметки о релизе (4.6 Preview)](docs/RELEASE.md) · [Подробная история релизов](docs/HISTORY.ru.md) · [Changelog](CHANGELOG.md) · [План развития](docs/ROADMAP.md)
 - [Настройка ShareX](docs/SHAREX.md) · [Бэкап и восстановление](docs/BACKUP_RESTORE.md) · [Политика версий](docs/VERSIONING.md)
 - Папка данных: `%LOCALAPPDATA%\NasaatR\ClipDrop` (схема 15, автоматические резервные копии при миграции)
 - Лицензия: **MIT** · Репозиторий: <https://github.com/NasaatR/ClipDrop>

@@ -658,3 +658,206 @@ test("clearing a filter restores order, including case-folded folder and extensi
   assert.equal(recentView(state, "/a/").count, "2 / 3");
   assert.deepEqual(recentView(state, "  ").filtered, recentPreview);
 });
+
+function queuedMock() {
+  const m = mock();
+  const alarms = new Map(), delays = [];
+  m.api.alarms = {
+    create: async (name, value) => alarms.set(name, value),
+    clear: async name => alarms.delete(name),
+    get: async name => alarms.get(name)
+  };
+  const makeSync = (overrides = {}) => createSync(m.api, () => id, () => now,
+    {sleep: async ms => { delays.push(ms); }, ...overrides});
+  return {...m, alarms, delays, makeSync};
+}
+
+test("busy native host and 199 concurrent image completions deliver all 200 files exactly once in the final catalog", async () => {
+  const m = queuedMock(), sync = m.makeSync();
+  const items = [file("D:/Кадры/0.webp")];
+  const attempts = [], delivered = [];
+  m.api.downloads.search = async () => items.slice();
+  let active = 0, peak = 0;
+  m.api.runtime.sendNativeMessage = async (host, message) => {
+    attempts.push(structuredClone(message));
+    peak = Math.max(peak, ++active);
+    try {
+      assert.equal(m.state.syncPending, true);
+      assert.ok(m.alarms.has("retryDownloads"));
+      if (attempts.length === 1) {
+        for (let i = 1; i < 200; i++) {
+          items.push(file("D:/Кадры/" + i + ".webp", -i));
+          void sync();
+        }
+      }
+      if (attempts.length < 4) return {ok:false, code:"busy", retryable:true};
+      delivered.push(message);
+      return {ok:true, changed:true, revision:message.revision};
+    } finally { active--; }
+  };
+  assert.deepEqual(await sync(), {ok:true});
+  assert.equal(peak, 1);
+  assert.equal(delivered.length, 1);
+  assert.deepEqual(delivered[0].files.map(item => item.path), items.map(item => localPath(item.filename)));
+  assert.equal(m.state.syncedCount, 200);
+  assert.match(m.state.syncNotice, /list limit/);
+  assert.equal(m.state.syncPending, false);
+  assert.equal(m.alarms.size, 0);
+  assert.ok(attempts[0].revision < attempts[1].revision);
+  assert.deepEqual(attempts[1], attempts[3]);
+  assert.deepEqual(m.delays, [125, 125, 500]);
+});
+
+test("lost ACK retries identical bytes and accepts a verified duplicate only", async () => {
+  const m = queuedMock(), sent = [];
+  m.api.runtime.sendNativeMessage = async (host, message) => {
+    sent.push(JSON.stringify(message));
+    if (sent.length === 1) throw new Error("pipe closed");
+    return {ok:true, changed:false, duplicate:true, revision:message.revision};
+  };
+  assert.equal((await m.makeSync()()).ok, true);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0], sent[1]);
+  for (const invalid of [{changed:false, duplicate:true}, {changed:true, revision:1},
+                         {changed:false, duplicate:true, revision:1}, {changed:"yes"}]) {
+    const bad = queuedMock();
+    bad.api.runtime.sendNativeMessage = async () => ({ok:true, ...invalid});
+    assert.equal((await bad.makeSync()()).ok, false);
+    assert.equal(bad.state.lastSync, undefined);
+    assert.match(bad.state.status, /verify/);
+  }
+});
+
+test("a stale host head rebases the next revision, never reporting a stale success", async () => {
+  const m = queuedMock(), revisions = [];
+  const head = +now + 9999;
+  m.api.runtime.sendNativeMessage = async (host, message) => {
+    revisions.push(message.revision);
+    if (revisions.length === 1) return {ok:true, changed:false, duplicate:false, revision:head};
+    return {ok:true, changed:true, revision:message.revision};
+  };
+  assert.equal((await m.makeSync()()).ok, true);
+  assert.deepEqual(revisions, [+now, head + 1]);
+  assert.equal(m.searchCalls(), 2);
+  assert.equal(m.state.revision, head + 1);
+});
+
+test("worker replacement retries a durable intent in manual mode using fresh files and current permissions", async () => {
+  const m = queuedMock(), send = m.api.runtime.sendNativeMessage;
+  Object.assign(m.state, {syncIntervalMinutes:0, siteSince:+now - 1000});
+  m.api.runtime.sendNativeMessage = async () => ({ok:false, code:"busy", retryable:true});
+  assert.equal((await m.makeSync()()).ok, false);
+  assert.equal(m.state.syncPending, true);
+  assert.match(m.state.status, /busy.*queued/);
+  assert.deepEqual(m.alarms.get("retryDownloads"), {delayInMinutes:0.5});
+  assert.doesNotMatch(JSON.stringify(m.state), /private\.example|тест\.png/);
+  m.state.siteSince = 0;
+  m.api.downloads.search = async () => [file("D:/fresh.png")];
+  m.api.runtime.sendNativeMessage = send;
+  assert.equal((await m.makeSync()()).ok, true);
+  assert.equal(m.state.syncPending, false);
+  assert.deepEqual(m.sent[0].message.files, [{path:"D:\\fresh.png", completedUtc:now.toISOString()}]);
+  assert.equal(m.alarms.size, 0);
+});
+
+test("retry alarm wakes a replacement worker after an offline pause without exposing the old profile", async () => {
+  const old = globalThis.chrome;
+  const m = queuedMock(), events = {};
+  const on = key => ({addListener: handler => { events[key] = handler; }});
+  Object.assign(m.state, {enabled:false, syncIntervalMinutes:0, profileId:id, revision:+now,
+    recentPreview:[{path:"D:/old.png"}], syncPending:true, syncFailures:2});
+  m.alarms.set("retryDownloads", {delayInMinutes:1});
+  Object.assign(m.api.runtime, {onStartup:on("startup"), onInstalled:on("install"), onMessage:on("message")});
+  m.api.storage.onChanged = on("storage");
+  Object.assign(m.api.downloads, {onChanged:on("download"), onErased:on("erase")});
+  m.api.alarms.onAlarm = on("alarm");
+  globalThis.chrome = m.api;
+  try {
+    await import("../../browser/chrome/worker.mjs?alarm-test");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(m.sent.length, 0);
+    events.alarm({name:"retryDownloads"});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(m.sent.length, 1);
+    assert.deepEqual(m.sent[0].message.files, []);
+    assert.deepEqual(m.state.recentPreview, []);
+    assert.equal(m.searchCalls(), 0);
+    assert.equal(m.state.syncPending, false);
+    events.alarm({name:"retryDownloads"});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(m.sent.length, 1);
+  } finally { globalThis.chrome = old; }
+});
+
+test("in-flight retry rechecks consent, sharing and capacity before native delivery", async () => {
+  for (const patch of [{enabled:false}, {siteSince:0}, {maxItems:1}]) {
+    const m = queuedMock(), attempts = [];
+    m.state.siteSince = +now - 10;
+    m.api.downloads.search = async () => [file("D:/one.jpg"), file("D:/two.png", -1)];
+    m.api.runtime.sendNativeMessage = async (host, message) => {
+      attempts.push(structuredClone(message));
+      if (attempts.length === 1) return {ok:false, code:"busy", retryable:true};
+      return {ok:true, changed:true, revision:message.revision};
+    };
+    assert.equal((await m.makeSync({sleep:async () => Object.assign(m.state, patch)})()).ok, true);
+    assert.equal(attempts.length, 2);
+    assert.equal(attempts[0].files[0].site, "private.example");
+    if (patch.enabled === false) assert.deepEqual(attempts[1].files, []);
+    if (patch.maxItems) assert.equal(attempts[1].files.length, 1);
+    if (patch.siteSince === 0) assert.ok(attempts[1].files.every(item => !Object.hasOwn(item, "site")));
+  }
+});
+
+test("consent exports only a DNS hostname on eligible new downloads and stays outside settings and preview", async () => {
+  const m = queuedMock();
+  m.state.siteSince = +now - 100;
+  const ref = "https://Art.пример.РФ.:8443/a/secret?token=abcdef#hash";
+  const download = (i, referrer, finalUrl, url) => ({...file("D:/" + i + ".png", -i), referrer, finalUrl, url});
+  m.api.downloads.search = async () => [
+    download(0, ref, "https://cdn.example", "https://origin.test"),
+    download(1, "file:///secrets", "https://cdn.example/", "https://origin.test"),
+    download(2, "chrome://downloads", "blob:opaque", "https://origin.test"),
+    ...["https://127.0.0.1/x", "https://[::1]/", "https://localhost/", "https://bad_.dns/",
+        "https://user:password@foo.org/", "https://-bad.com", "https://a..test",
+        "https://" + "a".repeat(64) + ".test", "data:image/png;base64,abc"].map((raw, i) => download(i+3, raw)),
+    download(200, ref)
+  ];
+  assert.equal((await m.makeSync()()).ok, true);
+  const files = m.sent[0].message.files;
+  assert.deepEqual(files.slice(0,3).map(item => item.site), ["art.xn--e1afmkfd.xn--p1ai","cdn.example","origin.test"]);
+  assert.ok(files.slice(3).every(item => !Object.hasOwn(item, "site")));
+  assert.doesNotMatch(JSON.stringify(m.sent), /https?:|abcdef|secret|password|token|blob:|file:/);
+  assert.doesNotMatch(JSON.stringify(m.state.recentPreview), /site|xn--|cdn\.example/);
+  assert.doesNotMatch(JSON.stringify(exportSettingsSnapshot(m.state)), /siteSince|xn--|cdn\.example/);
+  const snap = exportSettingsSnapshot(m.state);
+  assert.throws(() => parseSettingsSnapshot({...snap, settings:{...snap.settings, siteSince:1}}));
+});
+
+test("a hung host times out, hands off to an alarm and ignores late replies", async () => {
+  const m = queuedMock();
+  let finish;
+  m.api.runtime.sendNativeMessage = () => new Promise(resolve => { finish = resolve; });
+  assert.equal((await m.makeSync({timeoutMs:10})()).ok, false);
+  assert.equal(m.state.syncPending, true);
+  assert.match(m.state.status, /too long/);
+  finish({ok:true});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(m.state.lastSync, undefined);
+  assert.equal(m.alarms.has("retryDownloads"), true);
+});
+
+test("payload and catalog boundaries are visible and invalid requests never spin", async () => {
+  const m = queuedMock();
+  m.api.downloads.search = async () => Array.from({length:200}, (_,i) =>
+    file("D:/" + "😅".repeat(900) + i + ".webp", -i));
+  assert.equal((await m.makeSync()()).ok, true);
+  assert.match(m.state.syncNotice, /skipped/);
+  assert.equal(m.badges.at(-1).text, "!");
+  assert.ok(Buffer.byteLength(JSON.stringify(m.sent[0].message)) < 512 * 1024);
+  const bad = queuedMock();
+  bad.api.runtime.sendNativeMessage = async () => ({ok:false, code:"invalid", retryable:false});
+  assert.equal((await bad.makeSync()()).ok, false);
+  assert.equal(bad.state.syncPending, false);
+  assert.equal(bad.delays.length, 0);
+  assert.match(bad.state.status, /update ClipDrop/);
+});

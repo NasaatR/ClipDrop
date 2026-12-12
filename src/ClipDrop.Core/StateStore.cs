@@ -124,6 +124,10 @@ public sealed partial class StateStore
                 state.Settings.MatchDownloadsDockSize = false;
         }
         InteractionSettings.Validate(state.Settings);
+        SiteRouting.Validate(state.Settings.SiteRoutes);
+        if (state.Settings.RoutingSinceUtc is { } armed &&
+            (armed < DateTimeOffset.UnixEpoch || state.Settings.SiteRoutes.Count == 0))
+            throw new InvalidDataException("Invalid site routing activation.");
         if (state.Trash.Any(t => t is null || t.Item is null || !Guid.TryParse(t.Batch, out _))) throw new InvalidDataException("Invalid trash entry.");
         JsonElement[] rawTrashItems = Array.Empty<JsonElement>();
         if (originalVersion >= 2)

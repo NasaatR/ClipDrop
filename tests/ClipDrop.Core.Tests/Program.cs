@@ -4,6 +4,24 @@ using System.Linq;
 using System.Text.Json;
 using ClipDrop.Core;
 
+// On Unix the named-mutex implementation varies between .NET releases.
+// Let older PowerShell editions contend with the host through .NET 10.
+if (args is ["--hold-browser-mutex"] && OperatingSystem.IsLinux())
+{
+    using var lease = new System.Threading.Mutex(false, @"Local\NasaatR.ClipDrop.BrowserDownloads");
+    try { if (!lease.WaitOne(5000)) throw new TimeoutException("Browser host lease unavailable."); }
+    catch (System.Threading.AbandonedMutexException) { }
+    try
+    {
+        Console.WriteLine("locked");
+        Console.Out.Flush();
+        if (!System.Threading.Tasks.Task.Run(() => Console.ReadLine()).Wait(30000))
+            throw new TimeoutException("Browser probe did not release its lease.");
+    }
+    finally { lease.ReleaseMutex(); }
+    return 0;
+}
+
 var root = Path.Combine(Path.GetTempPath(), "clipdrop-tests-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(root);
 var passed = 0;
@@ -17,12 +35,16 @@ try
     HoverTransitionChecks.Run(Check);
     UsageChecks.Run(root, Check);
     HistoryChecks.Run(root, Check);
+    ClipboardBurstChecks.Run(Check);
     LibraryIndexChecks.Run(Check);
     PanelSetChecks.Run(root, Check);
     IndependentChecks.Run(root, Check);
     DownloadsChecks.Run(root, Check);
     StackChecks.Run(root, Check);
     BrowserDownloadChecks.Run(root, Check);
+    BrowserBurstChecks.Run(root, Check);
+    SiteRoutingChecks.Run(root, Check);
+    Snapshot46Checks.Run(root, Check);
     BackupChecks.Run(root, Check);
     BackupRestoreChecks.Run(root, Check);
     PreferencesIntakeChecks.Run(root, Check);

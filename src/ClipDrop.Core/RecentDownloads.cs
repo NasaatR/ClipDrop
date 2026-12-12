@@ -6,8 +6,15 @@ using System.Threading;
 
 namespace ClipDrop.Core;
 
-public sealed record DownloadFile(string Path, string Name, long Length, DateTimeOffset AddedUtc);
-public sealed record DownloadSnapshot(DownloadFile[] Files, string? Notice = null, bool Settling = false);
+public sealed record DownloadFile(string Path, string Name, long Length, DateTimeOffset AddedUtc)
+{
+    public string? Site { get; init; }
+}
+public sealed record DownloadSnapshot(DownloadFile[] Files, string? Notice = null, bool Settling = false)
+{
+    // Bounded menu only. Uninspected entries may no longer be on disk.
+    public int AdditionalEntries { get; init; }
+}
 
 // A view of one folder, never an import, browser-history reader or file mutator.
 public static class RecentDownloads

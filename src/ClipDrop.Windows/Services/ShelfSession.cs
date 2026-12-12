@@ -228,7 +228,7 @@ public sealed partial class ShelfSession : IDisposable
             var target = append ? Pins(panelId).LastOrDefault()?.Id : null;
             var data = Clipboard.GetDataObject();
             if (Expired()) return true;
-            if (data is null) { if (!automatic) Notify("Clipboard is empty"); return true; }
+            if (data is null) { if (!automatic) Notify("Clipboard is empty"); return !automatic; }
             if (NativeClipboard.GetClipboardSequenceNumber() != sequence)
             { if (!automatic) Notify("Clipboard changed · save again"); return false; }
             List<ShelfItem> items;
@@ -272,7 +272,8 @@ public sealed partial class ShelfSession : IDisposable
             if (mergeTarget is not null) Stack(accepted, mergeTarget, panelId);
             else if (insertion is int index) Reorder(accepted, index, panelId);
         }
-        if (TrySave()) Notify(count > 0 ? $"Saved {count} {(count == 1 ? "item" : "items")} · " + (pin ? "pinned to dock" : "in Library") : "Already in your library");
+        if (TrySave()) Notify(State.Items.Count >= 5000 && items.Any(source => !accepted.Any(i => i.SameContent(source)))
+            ? $"Library full · {accepted.Length} of {items.Count} accepted. Free space and retry." : count > 0 ? $"Saved {count} {(count == 1 ? "item" : "items")} · " + (pin ? "pinned to dock" : "in Library") : "Already in your library");
         if (State.Settings.FetchDroppedImages)
             foreach (var pending in accepted.Where(i => i.SourceUrl is not null && i.Kind == ItemKind.Link)) FetchImage(pending);
         return accepted.Length > 0;

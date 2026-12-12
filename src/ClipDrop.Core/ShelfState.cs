@@ -81,6 +81,8 @@ public sealed partial class ShelfSettings : AppearanceStyle
     public bool CollapseWhenIdle { get; set; } = true;
     public bool FetchDroppedImages { get; set; } = true;
     public bool DownloadsEnabled { get; set; }
+    public List<SiteRoute> SiteRoutes { get; set; } = new();
+    public DateTimeOffset? RoutingSinceUtc { get; set; }
     public double DownloadsWidth { get; set; } = 272;
     public double DownloadsRows { get; set; } = SurfaceSizing.DefaultRows;
     public double DownloadsRowHeight { get; set; } = SurfaceSizing.DefaultRowHeight;

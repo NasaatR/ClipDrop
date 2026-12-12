@@ -192,6 +192,26 @@ internal static class DownloadsProbe
             BrowserDownloads.Save(catalog, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(message, BrowserDownloads.Json));
             check(UiProbe.Until(() => stack.DownloadList.Items.Count == 0, 5000) && File.ReadAllText(b) == "figma bytes",
                 "Pausing Chrome sharing clears its visible catalog without removing downloaded originals");
+            var burst = Enumerable.Range(1, RecentDownloads.Maximum + 7).Select(i =>
+            {
+                var path = Path.Combine(root, $"Chrome frame {i}.webp");
+                File.Copy(a, path);
+                return new BrowserDownload(path, now.AddMilliseconds(-i), "art.example");
+            }).ToArray();
+            foreach (var size in new[] { 5, 23, burst.Length })
+            {
+                message.Revision++;
+                message.Files = burst.Take(size).ToArray();
+                BrowserDownloads.Save(catalog, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(message, BrowserDownloads.Json));
+            }
+            check(UiProbe.Until(() => feed.Snapshot.AdditionalEntries == 7 &&
+                stack.DownloadList.Items.Count == RecentDownloads.Maximum, 6000) &&
+                BrowserDownloads.ReadCandidates(catalog).SequenceEqual(burst),
+                "Rapid Chrome revisions converge to the full batch and disclose the bounded tray count");
+            message.Revision++; message.Files = Array.Empty<BrowserDownload>();
+            BrowserDownloads.Save(catalog, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(message, BrowserDownloads.Json));
+            check(UiProbe.Until(() => stack.DownloadList.Items.Count == 0 && feed.Snapshot.AdditionalEntries == 0, 5000),
+                "A pause after a burst clears both the tray and its overflow indicator");
         }
         finally { stack.DisposeView(); target.Close(); IconAssets.Initialize(root); oldDock.ShowDock(); oldLibrary.ShowShelf(); }
     }

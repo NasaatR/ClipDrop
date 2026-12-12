@@ -37,7 +37,8 @@ public sealed partial class SettingsWindow : Window
     public string SelectedSection { get; private set; } = "";
     private readonly List<ColorFieldControl> _colors = new();
     private readonly List<NumberField> _numbers = new();
-    private readonly Dictionary<string, string> _aliases = new(StringComparer.OrdinalIgnoreCase) { ["Style"] = "Appearance", ["Library"] = "Appearance", ["Screens"] = "Dock", ["ShareX"] = "Capture" };
+    private readonly Dictionary<string, string> _aliases = new(StringComparer.OrdinalIgnoreCase) { ["Style"] = "Appearance", ["Library"] = "Appearance", ["Screens"] = "Dock", ["ShareX"] = "Capture",
+        ["Backups"] = "Export & Import", ["Snapshot"] = "Export & Import", ["Routing"] = "Naming & Routing" };
     private readonly Dictionary<StackPanel, StackPanel> _help = new();
     private readonly Border _appearancePreview = new();
     private SettingsTransferSection? _transfer;
@@ -140,12 +141,12 @@ public sealed partial class SettingsWindow : Window
         var nav = new StackPanel();
         var sidebar = new Border
         {
-            Width = 151, Visibility = Visibility.Collapsed, Padding = new Thickness(9, 14, 9, 8),
+            Width = 187, Visibility = Visibility.Collapsed, Padding = new Thickness(9, 14, 9, 8),
             BorderThickness = new Thickness(0, 0, 1, 0)
         };
         sidebar.SetResourceReference(Border.BackgroundProperty, "Raised");
         sidebar.SetResourceReference(Border.BorderBrushProperty, "Stroke");
-        var title = new TextBlock { Text = "Settings", FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(9, 1, 0, 12) };
+        var title = new TextBlock { Text = "Settings", FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(9, 1, 0, 4) };
         nav.Children.Add(title);
         sidebar.Child = new ScrollViewer { Content = nav, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         DockPanel.SetDock(sidebar, Dock.Left); layout.Children.Add(sidebar);
@@ -176,23 +177,24 @@ public sealed partial class SettingsWindow : Window
             block.SetResourceReference(Border.BackgroundProperty, "Surface");
             _panel.Children.Add(block);
             var jump = new Button { Padding = new Thickness(8, 6, 8, 6), MinHeight = 36, Margin = new Thickness(0, 0, 0, 3) };
-            var navLabel = new DockPanel { Width = 110 };
+            var navLabel = new DockPanel { Width = 136 };
             var icon = new AppIcon
             {
                 Kind = name switch
                 {
                     "Appearance" => "Image", "Icons" => "Panels", "Dock" => "Save", "Downloads" => "Downloads",
-                    "Backups" => "Copy", "Capture" => "Clipboard", _ => "Settings"
+                    "Export & Import" => "Copy", "Capture" => "Clipboard", "Naming & Routing" => "Folder",
+                    "Hotkeys" => "Text", _ => "Settings"
                 },
                 Width = 18, Height = 18, Margin = new Thickness(0, 0, 7, 0)
             };
             DockPanel.SetDock(icon, Dock.Left); navLabel.Children.Add(icon);
-            navLabel.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+            navLabel.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap });
             jump.Content = navLabel;
             jump.Background = Brushes.Transparent;
             jump.BorderThickness = new Thickness(1); jump.BorderBrush = Brushes.Transparent;
             System.Windows.Automation.AutomationProperties.SetName(jump, "Settings: " + name);
-            jump.Click += (_, _) => ShowSection(name); nav.Children.Add(jump);
+            jump.Click += (_, _) => ShowSection(name);
             _sections.Add(name, (block, jump));
         }
         Section("Appearance");
@@ -493,27 +495,46 @@ public sealed partial class SettingsWindow : Window
         Range("Text size", () => settings.FontSize, 10, 24, value => settings.FontSize = value);
         Range("Row spacing", () => settings.RowSpacing, 0, 24, value => settings.RowSpacing = value);
         Range("Row corners", () => settings.CornerRadius, 0, 24, value => settings.CornerRadius = value);
+        Section("Export & Import");
+        Group("Settings snapshot");
+        var settingsTransfer = _transfer = new SettingsTransferSection(settings, dataRoot,
+            () => { Change(false); SyncFields(); RebuildPresets(); }, save, copyPreferenceText, FlushColors);
+        _section.Children.Add(settingsTransfer);
+        RegisterSearch("Copy settings", settingsTransfer, "backup full settings copy import snapshot defaults paste бэкап скопировать настройки экспорт импорт вставить снимок");
+        RegisterSearch("Import mode", settingsTransfer.ImportModeSelector, "merge replace presets объединить заменить слияние режим");
         if (captureBackup is not null)
         {
-            Section("Backups");
-            Group("Settings only");
-            var settingsTransfer = _transfer = new SettingsTransferSection(settings, dataRoot,
-                () => { Change(false); SyncFields(); RebuildPresets(); }, save, copyPreferenceText, FlushColors);
-            _section.Children.Add(settingsTransfer);
-            RegisterSearch("Copy settings", settingsTransfer, "backup full settings copy import snapshot defaults paste бэкап скопировать настройки экспорт импорт вставить снимок");
             Group("Full library backup");
             var backups = new BackupSection(dataRoot, captureBackup, backupSession); _section.Children.Add(backups);
             Closed += (_, _) => backups.Dispose();
         }
+        Section("Naming & Routing");
+        Group("Site rules");
+        var routing = new RoutingSection(settings, _changed, save, docks);
+        _section.Children.Add(routing);
+        _syncControls.Add(routing.Sync);
+        RegisterSearch("Filename and folder rules", routing, "filename naming routing rules domain site template имя файла шаблон домен папка правила",
+            () => settings.SiteRoutes.Count > 0);
+
+        Section("Hotkeys");
+        BuildShortcutGuide(desktop);
+
         Section("Capture");
+        Group("Clipboard and drops");
+        Check("Auto-save clipboard", () => settings.AutoSaveClipboard, value => settings.AutoSaveClipboard = value, false);
+        Check("Fetch image URLs on drop", () => settings.FetchDroppedImages, value => settings.FetchDroppedImages = value, false);
+        Group("Chrome downloads");
+        var captureLinks = new WrapPanel();
+        var sourceLink = JumpButton("Downloads source", "Downloads", "Source");
+        captureLinks.Children.Add(sourceLink);
+        captureLinks.Children.Add(JumpButton("Naming & Routing", "Naming & Routing", "Site rules"));
+        _section.Children.Add(captureLinks);
+        RegisterSearch("Chrome capture", sourceLink, "browser companion connect chrome подключить хром браузер загрузки");
         Group("ShareX");
         Check("Receive ShareX screenshots", () => settings.ShareXEnabled, value => settings.ShareXEnabled = value, false);
         Choice("Save screenshots to", () => settings.ShareXHistoryOnly ? "History" : "Dock", new[] { "Dock", "History" }, new[] { "Dock + History", "History only" }, value => settings.ShareXHistoryOnly = value == "History", false);
         var sharex = new ShareXSection(settings, dataRoot, () => { Change(false); SyncFields(); }, save, copyPreferenceText); _section.Children.Add(sharex); Closed += (_, _) => sharex.Dispose();
         Hint("Images are copied locally in their original encoding. Originals stay untouched. Pause rejects new handoffs, even when ClipDrop is closed; already accepted receipts stay recoverable. Clipboard auto-save is independent and may also capture a copy of a ShareX screenshot. Native clipboard formats are preserved.");
-        Group("Clipboard and drops");
-        Check("Auto-save clipboard", () => settings.AutoSaveClipboard, value => settings.AutoSaveClipboard = value, false);
-        Check("Fetch image URLs on drop", () => settings.FetchDroppedImages, value => settings.FetchDroppedImages = value, false);
         Group("Send to Figma");
         Hint("Install Send to Figma 1.3.1 or later and run its receiver in your Figma Desktop file. Choose a collection, then right-click images in ClipDrop and select Send to Figma.");
         var figmaSetup = new Button { Content = "Open Send to Figma setup", HorizontalAlignment = HorizontalAlignment.Left };
@@ -575,8 +596,9 @@ public sealed partial class SettingsWindow : Window
         var folder = new Button { Content = "Data folder" };
         folder.Click += (_, _) => { try { Process.Start(new ProcessStartInfo(dataRoot) { UseShellExecute = true }); } catch (Exception ex) { MessageBox.Show(ex.Message, "ClipDrop"); } }; actions.Children.Add(folder);
         FinishHelp(_section);
+        PopulateNavigation(nav);
         RebuildPresets();
-        var lastSection = "Appearance";
+        var lastSection = "Capture";
         try
         {
             if (new System.IO.FileInfo(_navigationPath) is { Exists: true, Length: <= 4096 })

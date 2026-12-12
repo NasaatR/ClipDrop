@@ -5,6 +5,7 @@ real HTML, CSS and JS with a disposable in-memory profile, never a user's files.
 """
 import argparse
 from io import BytesIO
+from math import floor, ceil
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -61,10 +62,26 @@ def exercise(browser, source, output, theme, width):
             document.body.scrollWidth <= document.body.clientWidth && !document.getAnimations().length"""), name
         page.screenshot(path=str(target))
         with Image.open(BytesIO(target.read_bytes())) as image:
-            colors = image.convert("RGB").getcolors(width * 590)
+            # Verify chroma on the required, text-labelled roles independently.
+            # Every pixel of the surrounding chrome must still be achromatic.
+            pixels = image.convert("RGB")
+            bounds = page.eval_on_selector_all(".badge-dot,.format-pill", """els =>
+                els.map(el => {
+                    const r = el.getBoundingClientRect();
+                    return [r.left, r.top, r.right, r.bottom];
+                })""")
+            role_pixels = 0
+            for x1, y1, x2, y2 in bounds:
+                box = (floor(x1), floor(y1), ceil(x2), ceil(y2))
+                palette = pixels.crop(box).getcolors(width * 590)
+                role_pixels += sum(n for n, (r, g, b) in palette if r != g or g != b)
+                pixels.paste((0, 0, 0), box)
+            colors = pixels.getcolors(width * 590)
             count = sum(n for n, (r, g, b) in colors if r != g or g != b)
             assert len(colors) > 10 and count == 0, (target.name, count)
-            print("PASS", target.name, "non-gray pixels", count)
+            if name in {"connected", "filtered"}:
+                assert role_pixels > 100, (name, role_pixels)
+            print("PASS", target.name, "non-gray chrome pixels", count, "semantic color pixels", role_pixels)
 
     try:
         page.route("**/*", serve)
@@ -74,6 +91,18 @@ def exercise(browser, source, output, theme, width):
         assert page.locator('.recent-item[tabindex="0"]').count() == 1
         assert page.locator('.recent-item button[tabindex="0"]').count() == 2
         capture("connected")
+        assert page.inner_text(".recent-item:first-child .format-pill") == "WebP"
+        assert not page.is_checked("#siteOptIn")
+        page.click("#prefsDetails summary")
+        page.check("#siteOptIn")
+        page.wait_for_function("profile.siteSince > 0 && !document.querySelector('#siteOptIn').disabled")
+        page.click("#copyPrefs")
+        page.wait_for_function("window.copied?.includes('ClipDrop.ChromeCompanion')")
+        assert "siteSince" not in page.evaluate("window.copied")
+        page.uncheck("#siteOptIn")
+        page.wait_for_function("profile.siteSince === 0")
+        page.click("#prefsDetails summary")
+        page.evaluate("document.body.scrollTop=0")
         page.focus("#sync")
         page.keyboard.press("Control+f")
         assert page.evaluate("document.activeElement.id") == "recentFilter"

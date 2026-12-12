@@ -2,6 +2,15 @@
  xmlns:primitives="clr-namespace:System.Windows.Controls.Primitives;assembly=PresentationFramework" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:views="clr-namespace:ClipDrop.Windows.Views"
  Title="ClipDrop Library" Width="376" Height="500" MinWidth="320" MinHeight="300" WindowStyle="None" ResizeMode="CanResizeWithGrip"
  ShowInTaskbar="False" AllowDrop="True" UseLayoutRounding="True" PreviewKeyDown="OnKey" DragOver="OnDragOver" Drop="OnDrop">
+ <Window.Resources>
+  <Style x:Key="QuickButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Width" Value="26"/><Setter Property="Height" Value="28"/>
+   <Setter Property="MinHeight" Value="0"/><Setter Property="Margin" Value="1,0"/>
+   <Setter Property="Padding" Value="0"/><Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Background" Value="{DynamicResource Control}"/>
+   <Setter Property="ToolTipService.InitialShowDelay" Value="350"/>
+  </Style>
+ </Window.Resources>
  <Window.ContextMenu><ContextMenu FontSize="11.5">
   <MenuItem Header="Save clipboard to Library" Click="OnPaste" Padding="6,3"/>
   <MenuItem Header="Add files…" Click="OnAddFiles" Padding="6,3"/>
@@ -56,7 +65,7 @@
    <CheckBox x:Name="HistoryCapture" Content="Auto-save clipboard" Click="OnHistoryCapture" FontSize="11" VerticalAlignment="Center" ToolTip="Capture new copies locally while ClipDrop is running. Off by default; private copies are skipped. Independent of ShareX intake." AutomationProperties.Name="Auto-save clipboard"/>
   </StackPanel>
   <Grid Grid.Row="4" Margin="12,0,12,4">
-   <ListBox x:Name="ItemList" PreviewMouseDown="OnItemAuxDown" SelectionMode="Extended" PreviewMouseLeftButtonDown="OnItemDown" PreviewMouseLeftButtonUp="OnItemUp" PreviewMouseMove="OnItemMove" SelectionChanged="OnSelection" MouseDoubleClick="OnOpen" PreviewMouseRightButtonDown="OnItemRightDown" ContextMenuOpening="OnClipMenu"
+   <ListBox x:Name="ItemList" AutomationProperties.HelpText="Alt+Right for focused clip actions. Use Left and Right to move, Enter to invoke, Escape to return." PreviewMouseDown="OnItemAuxDown" SelectionMode="Extended" PreviewMouseLeftButtonDown="OnItemDown" PreviewMouseLeftButtonUp="OnItemUp" PreviewMouseMove="OnItemMove" SelectionChanged="OnSelection" MouseDoubleClick="OnOpen" PreviewMouseRightButtonDown="OnItemRightDown" ContextMenuOpening="OnClipMenu"
     VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" AutomationProperties.Name="Shelf items">
     <ListBox.ContextMenu><ContextMenu/></ListBox.ContextMenu>
     <ListBox.ItemTemplate><DataTemplate><Grid ToolTip="{Binding Help}">
@@ -65,8 +74,41 @@
      <Image Grid.Column="1" x:Name="Thumbnail" Width="32" Height="32" Stretch="Uniform" Visibility="{Binding ImageVisible}" Tag="{Binding PreviewPath, NotifyOnTargetUpdated=True}" TargetUpdated="OnThumbnailLoaded" Loaded="OnThumbnailLoaded" DataContextChanged="OnThumbnailContext"/>
      <views:AppIcon Grid.Column="1" Kind="{Binding IconKey}" Width="24" Height="24"><views:AppIcon.Style><Style TargetType="views:AppIcon"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Source, ElementName=Thumbnail}" Value="{x:Null}"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></views:AppIcon.Style></views:AppIcon>
      <StackPanel Grid.Column="2" Margin="7,0,4,0"><views:FileNameText FullText="{Binding Title}" PreserveEnd="{Binding HasFileName}"/><TextBlock Text="{Binding Details}" Foreground="{DynamicResource Muted}" FontSize="11" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/></StackPanel>
-     <views:AppIcon Kind="Pin" Grid.Column="3" Width="14" Height="16" Visibility="{Binding Pinned}"/>
-    </Grid></DataTemplate></ListBox.ItemTemplate>
+     <!-- The same 84 DIPs hold the badge and actions. Hover never moves the
+          filename, selector or pointer target, even on a narrow Library. -->
+     <Grid Grid.Column="3" Width="84" VerticalAlignment="Center">
+      <StackPanel x:Name="Summary" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+       <views:ClipBadge Label="{Binding Badge}"/>
+       <views:AppIcon Kind="Keep" Width="14" Height="16" Margin="3,0,0,0" Visibility="{Binding Pinned}"/>
+      </StackPanel>
+      <StackPanel x:Name="QuickActions" Orientation="Horizontal" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Continue" DataContextChanged="OnQuickContextChanged">
+       <Button x:Name="QuickCopy" Style="{StaticResource QuickButton}" Click="OnQuickAction" ToolTip="Copy this clip" AutomationProperties.Name="{Binding QuickCopyName}">
+        <views:AppIcon Kind="Copy" Width="16" Height="16"/>
+       </Button>
+       <Button x:Name="QuickScope" Click="OnQuickAction" ToolTip="{Binding QuickActionHelp}" AutomationProperties.Name="{Binding QuickActionName}">
+        <Button.Style><Style TargetType="Button" BasedOn="{StaticResource QuickButton}">
+         <Style.Triggers><DataTrigger Binding="{Binding QuickActionActive}" Value="True">
+          <Setter Property="BorderBrush" Value="{DynamicResource Ink}"/><Setter Property="BorderThickness" Value="1"/>
+          <Setter Property="Background" Value="{DynamicResource Selected}"/>
+         </DataTrigger></Style.Triggers>
+        </Style></Button.Style>
+        <views:AppIcon Kind="{Binding QuickActionIcon}" Width="16" Height="16"/>
+       </Button>
+       <Button x:Name="QuickMore" Style="{StaticResource QuickButton}" Click="OnQuickAction" ToolTip="More actions for this clip" AutomationProperties.Name="{Binding QuickMoreName}">
+        <views:AppIcon Kind="Library" Width="16" Height="16"/>
+       </Button>
+      </StackPanel>
+     </Grid>
+    </Grid>
+    <DataTemplate.Triggers>
+     <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+      <Setter TargetName="QuickActions" Property="Visibility" Value="Visible"/><Setter TargetName="Summary" Property="Visibility" Value="Collapsed"/>
+     </DataTrigger>
+     <DataTrigger Binding="{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+      <Setter TargetName="QuickActions" Property="Visibility" Value="Visible"/><Setter TargetName="Summary" Property="Visibility" Value="Collapsed"/>
+     </DataTrigger>
+    </DataTemplate.Triggers>
+    </DataTemplate></ListBox.ItemTemplate>
    </ListBox>
    <StackPanel x:Name="EmptyState" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False" Margin="12">
     <views:AppIcon Kind="Save" Width="38" Height="38" Margin="0,0,0,14"/>
@@ -86,14 +128,16 @@
    <WrapPanel x:Name="ActiveActions" Visibility="Collapsed">
     <Button x:Name="DragSelectedButton" Content="Drag selected" PreviewMouseLeftButtonDown="OnBatchDown" PreviewMouseMove="OnBatchMove" PreviewMouseLeftButtonUp="OnBatchUp" Click="OnDragHint" ToolTip="Drag this button or any selected row to transfer the whole selection" AutomationProperties.Name="Drag selected clips" Cursor="Hand" Background="{DynamicResource Selected}"/>
     <Button x:Name="PasteButton" Content="Paste" Click="OnPasteSelected" ToolTip="Paste selected into previous app · Enter" AutomationProperties.Name="Paste selection"/>
-    <Button x:Name="SendFigmaButton" Content="To Figma" Click="OnSendFigma" Visibility="Collapsed" ToolTip="Send selected images to Send to Figma · Ctrl+Shift+F" AutomationProperties.Name="Send selected images to Figma"/>
+    <Button x:Name="SendFigmaButton" Click="OnSendFigma" Visibility="Collapsed" ToolTip="Send selected images to Send to Figma · Ctrl+Shift+F" AutomationProperties.Name="Send selected images to Figma" Padding="7,4">
+     <StackPanel Orientation="Horizontal"><TextBlock Text="To" VerticalAlignment="Center" Margin="0,0,4,0"/><views:ClipBadge Label="Figma"/></StackPanel>
+    </Button>
     <Button x:Name="AddHistoryButton" Content="To panel" Click="OnAddHistory" Visibility="Collapsed" ToolTip="Add selection back to this panel"/>
     <Button x:Name="SelectionMoreButton" Content="More" Click="OnSelectionMenu" ToolTip="Copy, keep, delete and other selection actions" AutomationProperties.Name="Selection actions"/>
    </WrapPanel>
   </DockPanel>
   <Grid Grid.Row="7" Margin="14,0,14,12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <TextBlock x:Name="StatusLabel" Text="Ready" Foreground="{DynamicResource Muted}" FontSize="11" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" AutomationProperties.LiveSetting="Polite"/>
-   <TextBlock Grid.Column="1" Text="Ctrl+1–9 · Ctrl+K/P · Ctrl+Alt+L" ToolTip="Ctrl+1–9 quick-paste · Ctrl+K keep · Ctrl+P pin · Alt+1–4 tabs · Ctrl+Alt+L open Library" Foreground="{DynamicResource Muted}" FontSize="11" Margin="8,0,0,0"/>
+   <TextBlock Grid.Column="1" Text="Ctrl+1–9 · Ctrl+K/P · Ctrl+Alt+L" ToolTip="Alt+Right for row actions · Ctrl+1–9 quick-paste · Ctrl+K keep · Ctrl+P pin · Alt+1–4 tabs · Ctrl+Alt+L open Library" Foreground="{DynamicResource Muted}" FontSize="11" Margin="8,0,0,0"/>
   </Grid>
  </Grid></Border>
 </Window>

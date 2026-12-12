@@ -1,7 +1,7 @@
 # ClipDrop
 
 [![Windows CI](https://github.com/NasaatR/ClipDrop/actions/workflows/windows.yml/badge.svg)](https://github.com/NasaatR/ClipDrop/actions/workflows/windows.yml)
-[![Release](https://img.shields.io/badge/source-v4.5%20Preview-111111)](https://github.com/NasaatR/ClipDrop/releases)
+[![Release](https://img.shields.io/badge/source-v4.6%20Preview-111111)](https://github.com/NasaatR/ClipDrop/releases)
 ![Platform](https://img.shields.io/badge/.NET%2010-Windows%20x64-242424)
 ![Companion](https://img.shields.io/badge/Chrome-MV3-333333)
 [![License: MIT](https://img.shields.io/badge/license-MIT-444444)](LICENSE)
@@ -12,7 +12,7 @@ A fast, local Windows floating shelf for files, images, text, links, and Chrome 
 
 ## Download & Quick Start
 
-- **Source version 4.5 Preview.** Find the per-user NSIS installer and portable ZIP on the [published Windows x64 releases](https://github.com/NasaatR/ClipDrop/releases) page.
+- **4.6 Preview for Windows x64** · Run `ClipDrop_v4.6_windows-x64_setup.exe` from the delivery archive. [Published versions](https://github.com/NasaatR/ClipDrop/releases) are separate.
 - **Upgrading:** Quit ClipDrop from the tray and run the installer over your existing directory — clips, saved panels, settings, and custom icons stay intact.
 - **Core flow:** Click **Save** (or drop items) to collect onto the compact dock. Click a clip to paste into your previous window, or drag out to copy. Unprotected clips move to recoverable **Trash** (`Ctrl+Z` restores); toggle the corner **Keep pin** (`Ctrl+K`) to keep items permanently.
 
@@ -29,15 +29,15 @@ A fast, local Windows floating shelf for files, images, text, links, and Chrome 
 - **Fast, precise controls:** Segmented radio pills with single-stop `Tab` and `Arrow`/`Home`/`End` navigation for 2–4 exclusive choices, sliders paired with exact numeric inputs (accepting extended values beyond slider rails), **double-click any slider** to reset its parameter, and inline color fields + themed HSV picker supporting **HEX**, **RGB**, and **HSL** format cycling.
 - **Search (`Ctrl+F`) & Commit (`Ctrl+S`):** Jump to any setting using EN/RU keywords, `modified` / `custom`, or the inline **`N modified`** chip inside `Find settings`; `Ctrl+S` commits focused valid numeric/color edits and saves immediately.
 
-In Settings, outside a text editor, use `Ctrl+Shift+C` to copy portable preferences and `Ctrl+Shift+V` to review clipboard JSON. Choose `Backups → Import settings…` to review a file. Undo remains available until the next edit or until Settings closes. The same key positions work with English and Russian layouts.
+In Settings, outside a text editor, use `Ctrl+Shift+C` to copy portable preferences and `Ctrl+Shift+V` to review clipboard JSON. Choose `Export & Import → Import settings…` to review a file. Undo remains available until the next edit or until Settings closes. The same key positions work with English and Russian layouts.
 
 The Chrome popup uses a separate profile format. `Ctrl+Shift+C` copies preferences and `Ctrl+Shift+V` opens the JSON review form outside text fields and download rows. On a download row `Ctrl+Shift+C` copies its path. `Off` disables the timer while download events still trigger updates. Turn off `Share` to pause. If the host is offline, reconnect and choose `Sync now` to clear the desktop list.
 
 | Snapshot Scope | Where | Copy / Export | Paste / Promote Workflow |
 | --- | --- | --- | --- |
 | **Appearance pack** | `Settings → Appearance` | `Copy appearance` / `Export file…` (`ClipDrop.Appearance` + PNG icons) | `Paste appearance`, `Import file…`, `Use as my default`, or 1-click **`Paste & set default`** with `Undo appearance change` |
-| **Portable defaults** | `Settings → Backups` | `Copy settings` (`ClipDrop.SettingsDefaults`) | `Paste settings` previews changes and offers to merge or replace styles, up to 20 presets. `Paste & set default` also sets the personal default style. |
-| **Full workstation backup** | `Settings → Backups` | `Copy full backup` / `Export settings…` / `Create backup` (`.clipdrop.zip`) | `Import settings…` (with pre-flight diff, optional style merge & `Undo import`), `Reset all settings…`, or selective `.clipdrop.zip` clip restore |
+| **Portable defaults** | `Settings → Export & Import` | `Copy settings` (`ClipDrop.SettingsDefaults`) | `Paste settings` previews changes and offers to merge or replace styles, up to 20 presets. `Paste & set default` also sets the personal default style. |
+| **Full workstation backup** | `Settings → Export & Import` | `Copy full backup` / `Export settings…` / `Create backup` (`.clipdrop.zip`) | `Import settings…` (with pre-flight diff, optional style merge & `Undo import`), `Reset all settings…`, or selective `.clipdrop.zip` clip restore |
 | **Chrome companion** | `Preferences & snapshots` | `Copy settings` (`ClipDrop.ChromeCompanion`) | `Import settings` previews changes before applying. `Paste settings` immediately applies a valid clipboard snapshot. `Paste & set default` also updates profile defaults. |
 
 ## Keyboard Shortcuts
@@ -55,15 +55,18 @@ The Chrome popup uses a separate profile format. `Ctrl+Shift+C` copies preferenc
 | `Delete` / `Ctrl+Z` / `Escape` | Move to Trash · undo removal · clear search / revert draft / hide |
 | Downloads (`Shift+Enter` / `Ctrl+Shift+C`) | Show in folder · copy path(s). `Ctrl+A` selects all in the Windows Downloads stack. |
 
-## What's new in 4.5 Preview
+## What's new in 4.6 Preview
 
-Library search now includes file paths. Typing reuses sorted rows and group choices, and quick paste uses the latest query. Press and switch feedback respect Windows reduced motion. In the popup, use `Ctrl+F` to filter the latest 25 files. Move with the arrow keys, copy a path with `Enter` or show its folder with `Shift+Enter`.
+- The native host checks UTF-8 frames and confirms the saved revision. The companion retries busy hosts and shows pending or incomplete syncs. Site sharing is off until you enable it.
+- In **Settings → Naming & Routing** choose an image folder and a rule such as `{domain}_{date}_{name}`. Enable copying and share site names in Chrome. New matching images are copied with their original extension. Existing files are kept.
+- **Capture**, **Hotkeys** and **Export & Import** group the main workflows. Review a snapshot, then merge or replace. A portable snapshot keeps this PC’s folder, monitor and routing settings. A full export can contain paths and domain names.
+- In the Library press **Ctrl+,** for Settings, **Ctrl+Shift+P** for a preview, or **Alt+Right** for row actions. Status, format and destination badges use color. The interface stays neutral and thumbnails keep the original colors.
 
 ### Refresh the Chrome companion
 
 Run either `python -B scripts/package-chrome.py` or `.\scripts\package.ps1 -ChromeOnly`. The standalone build needs only Python 3. It writes the ZIP and SHA-256 checksum under `artifacts/release`. Use a fresh `--output` directory with the Python command for repeat local builds.
 
-For first use, choose **Settings → Downloads → Connect Chrome** in ClipDrop. Extract the ZIP and select its `chrome` folder with **Load unpacked** at `chrome://extensions`. For an update, copy the contents of `chrome` into the previously loaded folder. Choose **Reload**, then **Sync now**. Keep the extension installed to preserve profile settings. See [Round 2 installation and checks](ASTRA_CHANGES_R2.md).
+For first use, choose **Settings → Downloads → Connect Chrome** in ClipDrop. Extract the ZIP and select its `chrome` folder with **Load unpacked** at `chrome://extensions`. For an update, copy the contents of `chrome` into the previously loaded folder. Choose **Reload**, then **Sync now**. Keep the extension installed to preserve profile settings. See [4.6 installation and checks](ASTRA_CHANGES.md).
 
 ## Build & Verification
 
@@ -85,7 +88,7 @@ On Windows, `--round2-only` tests Library, motion and neutral rendering without 
 
 ## Documentation & License
 
-- [Release Notes (4.5 Preview)](docs/RELEASE.md) · [Detailed Release History](docs/HISTORY.md) · [Changelog](CHANGELOG.md) · [Roadmap](docs/ROADMAP.md)
+- [Release Notes (4.6 Preview)](docs/RELEASE.md) · [Detailed Release History](docs/HISTORY.md) · [Changelog](CHANGELOG.md) · [Roadmap](docs/ROADMAP.md)
 - [ShareX Setup](docs/SHAREX.md) · [Backup & Restore](docs/BACKUP_RESTORE.md) · [Versioning Policy](docs/VERSIONING.md)
 - Data directory: `%LOCALAPPDATA%\NasaatR\ClipDrop` (Schema 15, automatic migration backups)
 - License: **MIT** · Maintained at <https://github.com/NasaatR/ClipDrop>

@@ -283,6 +283,7 @@ public sealed partial class DockCoordinator : IDisposable
         if (_disposed) return; _disposed = true;
         _displayChange.Stop(); SystemEvents.DisplaySettingsChanged -= OnDisplayChange; SystemEvents.PowerModeChanged -= OnPowerChange;
         _session.Changed -= OnSessionChange;
+        _routing?.Dispose(); _routing = null;
         DisposeDownloadsViews(); _downloadsFeed?.Dispose(); _downloadsFeed = null;
         foreach (var view in Views) { _library.DetachDock(view); view.DisposeView(); }
         _views.Clear(); _panelViews.Clear();

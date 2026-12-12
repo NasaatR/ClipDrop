@@ -25,23 +25,27 @@ public sealed class DownloadsFeed : IDisposable
     }
     private static readonly SemaphoreSlim Workers = new(1);
     private readonly Dispatcher _dispatcher;
-    private readonly DispatcherTimer _debounce;
+    private readonly DispatcherTimer _debounce, _recovery;
     private readonly CancellationTokenSource _stop = new();
     private FileSystemWatcher? _watcher;
     private volatile bool _disposed;
     private bool _running, _again;
     private int _watchGeneration;
-    private int _settleRetries;
+    private int _settleRetries, _backoff;
     private int _queued, _reconnect;
     public string Folder { get; }
     public bool IsChrome { get; }
     public DownloadSnapshot Snapshot { get; private set; } = new(Array.Empty<DownloadFile>(), "Loading recent files…");
     public event Action? Changed;
+    // A lower-ranked entry may have changed without affecting the visible 40.
+    internal event Action? Refreshed;
     public DownloadsFeed(string folder, Dispatcher dispatcher, bool chrome = false)
     {
         Folder = folder; IsChrome = chrome; _dispatcher = dispatcher;
-        _debounce = new DispatcherTimer(DispatcherPriority.Background, dispatcher) { Interval = TimeSpan.FromMilliseconds(1000) };
+        _debounce = new DispatcherTimer(DispatcherPriority.Background, dispatcher) { Interval = TimeSpan.FromMilliseconds(chrome ? 250 : 1000) };
         _debounce.Tick += (_, _) => { _debounce.Stop(); _ = Refresh(); };
+        _recovery = new DispatcherTimer(DispatcherPriority.Background, dispatcher);
+        _recovery.Tick += (_, _) => { _recovery.Stop(); RequestRefresh(); };
         RequestRefresh();
     }
     private FileSystemWatcher? CreateWatcher()
@@ -87,6 +91,7 @@ public sealed class DownloadsFeed : IDisposable
     public void RequestRefresh()
     {
         if (_disposed) return;
+        _recovery.Stop();
         if (_running) { _again = true; return; }
         if (!_debounce.IsEnabled) _debounce.Start();
     }
@@ -112,24 +117,36 @@ public sealed class DownloadsFeed : IDisposable
             if (_disposed || generation != _watchGeneration) { result.Watcher?.Dispose(); return; }
             if (_watcher is null) _watcher = result.Watcher; else result.Watcher?.Dispose();
             var snapshot = result.Snapshot;
-            if (Snapshot.Notice != snapshot.Notice || Snapshot.Settling != snapshot.Settling || !System.Linq.Enumerable.SequenceEqual(Snapshot.Files, snapshot.Files))
+            if (Snapshot.Notice != snapshot.Notice || Snapshot.Settling != snapshot.Settling ||
+                Snapshot.AdditionalEntries != snapshot.AdditionalEntries || !System.Linq.Enumerable.SequenceEqual(Snapshot.Files, snapshot.Files))
             { Snapshot = snapshot; Changed?.Invoke(); }
+            if (!_disposed) Refreshed?.Invoke();
             if (snapshot.Settling && _settleRetries++ < 3) _again = true;
+            if (!snapshot.Settling) _settleRetries = 0;
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) when (ex is not OutOfMemoryException)
-        { if (_disposed) return; Snapshot = new(Array.Empty<DownloadFile>(), "Downloads unavailable · reconnect in Settings"); Changed?.Invoke(); }
+        { if (_disposed) return; Snapshot = new(Array.Empty<DownloadFile>(), "Downloads unavailable · reconnect in Settings", true); Changed?.Invoke(); }
         finally
         {
             _running = false;
             if (_disposed) _stop.Dispose();
             else if (_again) { _again = false; RequestRefresh(); }
+            // A missing watcher cannot report its own recovery. Back off until
+            // folder access returns or a locked Chrome file can be inspected.
+            else if (_watcher is null || IsChrome && Snapshot.Settling)
+            {
+                _recovery.Interval = TimeSpan.FromSeconds(Math.Min(30, 1 << _backoff));
+                _backoff = Math.Min(5, _backoff + 1);
+                _recovery.Start();
+            }
+            else _backoff = 0;
         }
     }
     public void Dispose()
     {
         if (_disposed) return; _disposed = true;
-        _debounce.Stop(); _watcher?.Dispose(); _stop.Cancel();
+        _debounce.Stop(); _recovery.Stop(); _watcher?.Dispose(); _stop.Cancel();
         if (!_running) _stop.Dispose();
         // A blocked filesystem call keeps its one worker; cancellation never
         // creates replacement threads or publishes into a disposed view.

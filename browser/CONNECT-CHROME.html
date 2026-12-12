@@ -33,6 +33,9 @@
   <h2>Refresh an existing companion</h2>
   <p>Extract the ZIP to a temporary directory. Copy the contents of its <strong>chrome</strong> folder into the same folder Chrome already loads, replacing the companion files. For the bundled copy this is <code>browser\chrome</code> under ClipDrop. Keep <code>manifest.json</code> directly inside that folder.</p>
   <p>Choose <strong>Reload</strong> for ClipDrop Downloads at <code>chrome://extensions</code>, then <strong>Sync now</strong>. Keep the extension installed to retain profile preferences. Repeat Reload in other connected profiles. If you moved the desktop app, run <strong>Connect Chrome</strong> again.</p>
+  <h2>Optional image routing</h2>
+  <p>Update both parts to 4.6 first. Enable site sharing in the popup for new downloads only. In <strong>Settings → Naming &amp; Routing</strong>, add the domain, select an existing local folder, preview the name and enable copying. ClipDrop keeps originals.</p>
+  <p>The extra field contains only a site hostname. It uses the referring site when available, otherwise the download host. Leave site sharing off to send paths and times only.</p>
   <h2>What stays on this PC</h2>
   <p>The local host receives paths and completion times for up to 200 finished downloads per profile. The popup previews the latest 25 and the dock shows the newest 40 available files. Website content, cookies, source URLs, Incognito, unfinished and blocked downloads are excluded.</p>
   <p>Turn <strong>Share</strong> off to pause. Wait for confirmation that the desktop list was cleared. If the host is unavailable, reconnect and choose <strong>Sync now</strong> with Share still off. Removing the extension alone can leave received paths on the PC.</p>

@@ -9,6 +9,8 @@ using System.Text.Json.Serialization;
 
 namespace ClipDrop.Core;
 
+public enum SnapshotImportMode { Merge, Replace }
+
 public sealed record SettingChange(string Label, string CurrentValue, string IncomingValue);
 
 // Portable preferences, never clips, clipboard formats or library membership.
@@ -18,6 +20,10 @@ public sealed class SettingsPackage
     public int Version { get; set; } = 1;
     public ShelfSettings Settings { get; set; } = new();
     public Dictionary<string, byte[]> Icons { get; set; } = new();
+
+    // A legacy v1 file may predate some fields. Omission differs from explicit zero/false.
+    internal HashSet<string>? Fields { get; set; }
+    internal bool Contains(string name) => Fields?.Contains(name) ?? true;
 }
 
 public static class SettingsBundle
@@ -54,6 +60,8 @@ public static class SettingsBundle
         var downloadsFolder = target.DownloadsFolder;
         var shareXFolder = target.ShareXWatchFolder;
         var shareXSince = target.ShareXWatchSinceUtc;
+        var siteRoutes = target.SiteRoutes.ToList();
+        var since = target.RoutingSinceUtc;
         Apply(source, target);
         target.Left = left; target.Top = top;
         target.DockLeft = dockLeft; target.DockTop = dockTop;
@@ -64,18 +72,58 @@ public static class SettingsBundle
         target.DownloadsFolder = downloadsFolder;
         target.ShareXWatchFolder = shareXFolder;
         target.ShareXWatchSinceUtc = shareXSince;
+        target.SiteRoutes = siteRoutes;
+        target.RoutingSinceUtc = since;
     }
 
     public static void ApplyPackage(SettingsPackage package, ShelfSettings target) =>
-        ApplyPackage(package, target, mergeSavedStyles: false);
+        ApplyPackage(package, target, SnapshotImportMode.Replace);
 
-    public static void ApplyPackage(SettingsPackage package, ShelfSettings target, bool mergeSavedStyles, bool reserveDefaultSlot = false)
+    public static void ApplyPackage(SettingsPackage package, ShelfSettings target, bool mergeSavedStyles, bool reserveDefaultSlot = false) =>
+        Apply(PlanImport(package, target, mergeSavedStyles ? SnapshotImportMode.Merge : SnapshotImportMode.Replace,
+            reserveDefaultSlot), target);
+
+    public static void ApplyPackage(SettingsPackage package, ShelfSettings target, SnapshotImportMode mode) =>
+        Apply(PlanImport(package, target, mode), target);
+
+    // Plan the exact candidate first. No folders are opened, icons installed or preferences
+    // written until the caller has reviewed this object and rechecked the live revision.
+    public static ShelfSettings PlanImport(SettingsPackage package, ShelfSettings current, SnapshotImportMode mode,
+        bool reserveDefaultSlot = false)
     {
-        var preserved = mergeSavedStyles ? CloneStyles(target.SavedStyles) : null;
-        if (IsDefaultsFormat(package.Format)) ApplyDefaults(package.Settings, target);
-        else Apply(package.Settings, target);
-        if (preserved is not null)
-            target.SavedStyles = MergeSavedStyles(preserved, package.Settings.SavedStyles, reserveDefaultSlot);
+        if (mode is not (SnapshotImportMode.Merge or SnapshotImportMode.Replace))
+            throw new ArgumentOutOfRangeException(nameof(mode));
+        ValidatePackage(package);
+        var portable = IsDefaultsFormat(package.Format);
+        var merge = mode == SnapshotImportMode.Merge;
+        var next = Clone(current);
+        if (portable || merge) ApplyDefaults(package.Settings, next);
+        else Apply(package.Settings, next);
+
+        if (merge)
+        {
+            // New scalars win, but old snapshots cannot reset controls unknown to their writer.
+            foreach (var property in typeof(ShelfSettings).GetProperties().Where(p => p.CanWrite &&
+                (InteractionSettings.AdditiveFields.Contains(p.Name) ||
+                 p.Name is nameof(ShelfSettings.DockDirection) or nameof(ShelfSettings.MatchDownloadsDockSize))))
+                if (!package.Contains(property.Name)) property.SetValue(next, property.GetValue(current));
+
+            next.SavedStyles = MergeSavedStyles(current.SavedStyles, next.SavedStyles, reserveDefaultSlot);
+            foreach (var (role, hash) in current.PngIcons) next.PngIcons[role] = hash;
+        }
+
+        // Portable copies and older snapshots cannot replace machine-only rules.
+        // Never arm a rule from imported JSON, even if its exported cursor was active.
+        if (portable || !package.Contains(nameof(ShelfSettings.SiteRoutes)))
+            next.SiteRoutes = current.SiteRoutes.ToList();
+        else if (merge)
+        {
+            var domains = current.SiteRoutes.Select(r => SiteRouting.NormalizeDomain(r.Domain)).ToHashSet(StringComparer.Ordinal);
+            next.SiteRoutes.AddRange(package.Settings.SiteRoutes.Where(r => domains.Add(SiteRouting.NormalizeDomain(r.Domain))));
+        }
+        next.RoutingSinceUtc = next.SiteRoutes.SequenceEqual(current.SiteRoutes) ? current.RoutingSinceUtc : null;
+        ValidateSettings(next);
+        return next;
     }
 
     public static List<SavedStyle> MergeSavedStyles(IReadOnlyList<SavedStyle> existing, IReadOnlyList<SavedStyle> incoming, bool reserveDefaultSlot = false)
@@ -90,7 +138,7 @@ public static class SettingsBundle
         {
             var effectiveLimit = reserveDefaultSlot && !hasDefault && !candidate.IsDefault ? 19 : 20;
             if (merged.Count >= effectiveLimit) continue;
-            if (merged.Any(style => style.Id == candidate.Id ||
+            if (merged.Any(style => style.Id.Equals(candidate.Id, StringComparison.OrdinalIgnoreCase) ||
                 style.Name.Equals(candidate.Name, StringComparison.OrdinalIgnoreCase)))
                 continue;
             if (candidate.IsDefault && hasDefault) candidate.IsDefault = false;
@@ -193,13 +241,39 @@ public static class SettingsBundle
         Compare("Mirror docks", nameof(ShelfSettings.MirrorDocks), current.MirrorDocks, incoming.MirrorDocks);
         Compare("All dock displays", nameof(ShelfSettings.AllDockDisplays), current.AllDockDisplays, incoming.AllDockDisplays);
         Compare("Mirror Downloads", nameof(ShelfSettings.MirrorDownloads), current.MirrorDownloads, incoming.MirrorDownloads);
+        Compare("Window width", nameof(ShelfSettings.Width), current.Width, incoming.Width);
+        Compare("Window height", nameof(ShelfSettings.Height), current.Height, incoming.Height);
+        Compare("Downloads folder icon", nameof(ShelfSettings.UseDownloadsFolderIcon), current.UseDownloadsFolderIcon, incoming.UseDownloadsFolderIcon);
+        Compare("Save bookmark icon", nameof(ShelfSettings.UseSaveBookmarkIcon), current.UseSaveBookmarkIcon, incoming.UseSaveBookmarkIcon);
         Compare("Custom icons", "Count", current.PngIcons.Count, incoming.PngIcons.Count);
         Compare("Saved styles", "Count", current.SavedStyles.Count, incoming.SavedStyles.Count);
+
+        // Counts alone miss a replaced icon, rule, preset or monitor assignment.
+        void CompareList(string label, object before, object after)
+        {
+            if (JsonSerializer.Serialize(before) != JsonSerializer.Serialize(after))
+                changes.Add(new SettingChange(label, "current", "updated"));
+        }
+        CompareList("Icon assignments", current.PngIcons.OrderBy(p => p.Key), incoming.PngIcons.OrderBy(p => p.Key));
+        CompareList("Preset contents", current.SavedStyles, incoming.SavedStyles);
         if (!portableDefaultsOnly)
         {
             Compare("Downloads folder", nameof(ShelfSettings.DownloadsFolder), current.DownloadsFolder, incoming.DownloadsFolder);
             Compare("ShareX watch folder", nameof(ShelfSettings.ShareXWatchFolder), current.ShareXWatchFolder, incoming.ShareXWatchFolder);
             Compare("Main display", nameof(ShelfSettings.HomeDisplayId), current.HomeDisplayId, incoming.HomeDisplayId);
+            CompareList("Display layout", new { current.Docks, current.DownloadsLayout, current.DownloadsLayouts },
+                new { incoming.Docks, incoming.DownloadsLayout, incoming.DownloadsLayouts });
+            CompareList("Window positions", new { current.Left, current.Top, current.DockLeft, current.DockTop },
+                new { incoming.Left, incoming.Top, incoming.DockLeft, incoming.DockTop });
+            CompareList("ShareX watch start", current.ShareXWatchSinceUtc?.ToString("O") ?? "", incoming.ShareXWatchSinceUtc?.ToString("O") ?? "");
+            Compare("Routing", nameof(ShelfSettings.RoutingSinceUtc), current.RoutingSinceUtc.HasValue, incoming.RoutingSinceUtc.HasValue);
+            static Dictionary<string, string> RuleDetails(ShelfSettings settings) =>
+                settings.SiteRoutes.ToDictionary(r => SiteRouting.NormalizeDomain(r.Domain),
+                    r => $"{r.Folder} · {r.Template}" + (r.IncludeSubdomains ? " · includes subdomains" : ""));
+            var before = RuleDetails(current);
+            var after = RuleDetails(incoming);
+            foreach (var domain in before.Keys.Union(after.Keys))
+                Compare("Rule · " + domain, nameof(ShelfSettings.SiteRoutes), before.GetValueOrDefault(domain), after.GetValueOrDefault(domain));
         }
         return changes;
     }
@@ -224,6 +298,8 @@ public static class SettingsBundle
         portable.DownloadsSource = snapshot.EffectiveDownloadsSource;
         portable.ShareXWatchFolder = "";
         portable.ShareXWatchSinceUtc = null;
+        portable.SiteRoutes.Clear();
+        portable.RoutingSinceUtc = null;
         return Export(portable, dataRoot, shareDefaults: true);
     }
     public static byte[] Export(ShelfSettings snapshot, string dataRoot) => Export(snapshot, dataRoot, false);
@@ -254,16 +330,14 @@ public static class SettingsBundle
         if (formatName is not ("ClipDrop.Settings" or "ClipDrop.SettingsDefaults") || versionNumber != 1)
             throw new NotSupportedException("Unsupported settings file. Use a matching ClipDrop version.");
         if (preferences.ValueKind != JsonValueKind.Object || typeof(ShelfSettings).GetProperties()
-            .Where(p => p.CanWrite && !InteractionSettings.AdditiveFields.Contains(p.Name) && p.Name is not (nameof(ShelfSettings.ShareXWatchFolder) or nameof(ShelfSettings.ShareXWatchSinceUtc) or nameof(ShelfSettings.DockDirection) or nameof(ShelfSettings.MatchDownloadsDockSize) or nameof(ShelfSettings.UseDownloadsFolderIcon) or nameof(ShelfSettings.UseSaveBookmarkIcon)))
+            .Where(p => p.CanWrite && !InteractionSettings.AdditiveFields.Contains(p.Name) && p.Name is not (nameof(ShelfSettings.SiteRoutes) or nameof(ShelfSettings.RoutingSinceUtc) or nameof(ShelfSettings.ShareXWatchFolder) or nameof(ShelfSettings.ShareXWatchSinceUtc) or nameof(ShelfSettings.DockDirection) or nameof(ShelfSettings.MatchDownloadsDockSize) or nameof(ShelfSettings.UseDownloadsFolderIcon) or nameof(ShelfSettings.UseSaveBookmarkIcon)))
             .Any(p => !preferences.TryGetProperty(p.Name, out _)))
             throw new InvalidDataException("The settings snapshot is incomplete. Export it again from ClipDrop.");
         var package = document.RootElement.Deserialize<SettingsPackage>(Json)
             ?? throw new InvalidDataException("Settings file is empty.");
-        if (package.Settings is null || package.Icons is null || package.Icons.Count > 1344)
-            throw new InvalidDataException("Settings file is incomplete.");
-        if (!preferences.TryGetProperty(nameof(ShelfSettings.MatchDownloadsDockSize), out _)) package.Settings.MatchDownloadsDockSize = false;
-        ValidateSettings(package.Settings);
-        ValidateIconPayloads(IconHashes(package.Settings), package.Icons);
+        package.Fields = preferences.EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        if (!package.Contains(nameof(ShelfSettings.MatchDownloadsDockSize))) package.Settings.MatchDownloadsDockSize = false;
+        ValidatePackage(package);
         return package;
     }
     internal static Dictionary<string, byte[]> CollectIconPayloads(IEnumerable<string> hashes, string dataRoot)
@@ -295,12 +369,18 @@ public static class SettingsBundle
             if (total > MaximumBytes / 2) throw new InvalidDataException("Settings icons exceed the portable file limit.");
         }
     }
-    public static void InstallIcons(SettingsPackage package, string dataRoot)
+    private static void ValidatePackage(SettingsPackage package)
     {
         if (package.Format is not ("ClipDrop.Settings" or "ClipDrop.SettingsDefaults") || package.Version != 1)
             throw new NotSupportedException("Unsupported settings file. Use a matching ClipDrop version.");
+        if (package.Settings is null || package.Icons is null || package.Icons.Count > 1344)
+            throw new InvalidDataException("Settings file is incomplete.");
         ValidateSettings(package.Settings);
         ValidateIconPayloads(IconHashes(package.Settings), package.Icons);
+    }
+    public static void InstallIcons(SettingsPackage package, string dataRoot)
+    {
+        ValidatePackage(package);
         InstallIconPayloads(package.Icons, dataRoot);
     }
     internal static void InstallIconPayloads(Dictionary<string, byte[]> icons, string dataRoot)

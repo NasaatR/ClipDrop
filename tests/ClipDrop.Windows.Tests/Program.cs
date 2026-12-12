@@ -59,6 +59,9 @@ internal static class Program
                     Wave2Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
                     Wave3Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
                     Wave4Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
+                    Capture46Probe.Run(root, Check);
+                    Settings46Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
+                    QuickActionProbe.Run(root, output, Check, (element, path) => RenderElement(element, path));
                     Round2Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
                 }
                 finally { app.Shutdown(); }
@@ -121,6 +124,9 @@ internal static class Program
             Wave2Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
             Wave3Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
             Wave4Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
+            Capture46Probe.Run(root, Check);
+            Settings46Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
+            QuickActionProbe.Run(root, output, Check, (element, path) => RenderElement(element, path));
             Round2Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
             Interaction24Probe.Run(root, output, Check);
             StabilityProbe.Run(root, output, Check, (element, path) => RenderElement(element, path));

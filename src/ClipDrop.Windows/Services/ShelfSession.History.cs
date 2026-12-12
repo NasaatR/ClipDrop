@@ -11,7 +11,14 @@ public sealed partial class ShelfSession
         if (_disposed) return;
         if (!State.Settings.AutoSaveClipboard) { _historyMonitor?.Dispose(); _historyMonitor = null; return; }
         if (_historyMonitor is not null) return;
-        try { _historyMonitor = new ClipboardHistoryMonitor(() => CaptureClipboard(false, null, false, true)); }
+        try
+        {
+            _historyMonitor = new ClipboardHistoryMonitor(() => CaptureClipboard(false, null, false, true), missed =>
+            {
+                Diagnostics.Note("Clipboard history", $"Busy or replaced before read · {missed} missed since enabling");
+                Notify($"History missed {missed} clipboard update(s) · copy again to save");
+            });
+        }
         catch (System.ComponentModel.Win32Exception ex)
         { State.Settings.AutoSaveClipboard = false; Error("Start clipboard history", ex); }
     }

@@ -79,9 +79,41 @@ public sealed partial class SettingsWindow
         }
         _findPrompt.Visibility = hasQuery ? Visibility.Collapsed : Visibility.Visible;
     }
+    private static readonly string[] Destinations =
+    {
+        "Capture", "Naming & Routing", "Hotkeys",
+        "Appearance", "Icons", "Dock", "Downloads",
+        "Export & Import", "App"
+    };
+
+    private void PopulateNavigation(StackPanel nav)
+    {
+        foreach (var destination in Destinations)
+        {
+            var category = destination switch
+            {
+                "Capture" => "Workflow", "Appearance" => "Workspace",
+                "Export & Import" => "Data & support", _ => null
+            };
+            if (category is not null)
+            {
+                var heading = new TextBlock
+                {
+                    Text = category, Margin = new Thickness(9, 10, 0, 5),
+                    FontSize = 11, FontWeight = FontWeights.SemiBold
+                };
+                heading.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+                nav.Children.Add(heading);
+            }
+            nav.Children.Add(_sections[destination].Button);
+        }
+    }
+
     private FrameworkElement BuildNavigation(Border sidebar)
     {
         var heading = new Grid { Margin = new Thickness(16, 10, 16, 8) };
+        heading.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        heading.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         heading.ColumnDefinitions.Add(new ColumnDefinition());
         heading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         heading.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(184) });
@@ -167,17 +199,33 @@ public sealed partial class SettingsWindow
         PreviewKeyDown += (_, e) =>
         {
             var key = Shortcuts.Read(e);
-            if (key == Key.F && Shortcuts.Control(Keyboard.Modifiers))
-            { _find.Focus(); _find.SelectAll(); e.Handled = true; }
+            if (!Shortcuts.Control(Keyboard.Modifiers)) return;
+            if (key == Key.F) { _find.Focus(); _find.SelectAll(); e.Handled = true; }
+            if (key is Key.PageUp or Key.PageDown && !_findPopup.IsOpen &&
+                Keyboard.FocusedElement is not TextBoxBase && !_destination.IsDropDownOpen && !_groupPicker.IsDropDownOpen)
+            {
+                e.Handled = true;
+                if (e.IsRepeat) return;
+                int index = Array.IndexOf(Destinations, SelectedSection);
+                int step = key == Key.PageDown ? 1 : -1;
+                ShowSection(Destinations[(index + step + Destinations.Length) % Destinations.Length]);
+                if (_wideNavigation) _sections[SelectedSection].Button.Focus();
+                else _destination.Focus();
+            }
         };
         void FitNavigation()
         {
-            _wideNavigation = ActualWidth >= 740;
+            _wideNavigation = ActualWidth >= 756;
+            var stacked = ActualWidth < 590;
+            Grid.SetRow(_groupPicker, stacked ? 1 : 0);
+            Grid.SetColumn(_groupPicker, stacked ? 0 : 1);
+            _groupPicker.Width = stacked ? double.NaN : 150;
+            _groupPicker.Margin = stacked ? new Thickness(0, 4, 10, 0) : new Thickness(0, 0, 8, 0);
             sidebar.Visibility = _wideNavigation ? Visibility.Visible : Visibility.Collapsed;
             _sectionTitle.Visibility = _wideNavigation ? Visibility.Visible : Visibility.Collapsed;
             _destination.Visibility = _wideNavigation ? Visibility.Collapsed : Visibility.Visible;
             _choosingDestination = true;
-            _destination.ItemsSource ??= _sections.Keys.ToArray();
+            _destination.ItemsSource ??= Destinations;
             _destination.SelectedItem = SelectedSection;
             _choosingDestination = false;
             ShowGroupNavigation();
@@ -217,7 +265,9 @@ public sealed partial class SettingsWindow
         "Paste image" => "paste image icon clipboard скопировать вставить картинку из буфера",
         "Icon packs" => "copy paste import export appearance settings defaults pack иконки оформление пак набор копировать вставить",
         "Library" => "history text font библиотека история шрифт",
-        "Settings only" or "Full library backup" => "backup restore settings export import бэкап резерв копия импорт экспорт",
+        "Settings snapshot" or "Full library backup" => "backup restore snapshot settings export import бэкап резерв копия снимок импорт экспорт",
+        "Site rules" => "routing site folder domain template destination имя шаблон домен папка правила",
+        "Global hotkeys" or "Library shortcuts" or "Settings shortcuts" => "hotkey shortcut keyboard горячие клавиши сочетания раскладка",
         _ => ""
     };
 
@@ -267,7 +317,7 @@ public sealed partial class SettingsWindow
                 Padding = new Thickness(8, 4, 6, 4), MinHeight = 30
             };
             // The normal button template centers its content. TextBlock fills the available width here.
-            button.Content = new TextBlock { Text = target.Name, Width = 115, TextTrimming = TextTrimming.CharacterEllipsis };
+            button.Content = new TextBlock { Text = target.Name, Width = 108, TextWrapping = TextWrapping.Wrap };
             AutomationProperties.SetName(button, target.Name);
             button.Click += (_, _) => NavigateTo(target, false);
             _groupLinks.Children.Add(button);

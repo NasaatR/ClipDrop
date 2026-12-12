@@ -24,13 +24,33 @@
    <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0"/><Setter Property="Focusable" Value="False"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter/></ControlTemplate></Setter.Value></Setter></Style></ListBox.ItemContainerStyle><ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListBox.ItemsPanel>
     <ListBox.ItemTemplate><DataTemplate>
      <Grid x:Name="Card" PreviewMouseDown="OnPinAuxDown" Width="{DynamicResource DockSlot}" Height="{DynamicResource DockSlot}">
-     <Button x:Name="ClipButton" Style="{StaticResource DockButton}" ToolTip="{Binding DockHelp}" AutomationProperties.Name="{Binding Title}" Click="OnPin" PreviewMouseLeftButtonDown="OnPinDown" PreviewMouseLeftButtonUp="OnPinUp" PreviewMouseMove="OnPinMove" Loaded="OnPinLoaded" PreviewMouseRightButtonUp="OnPinMenu">
+     <Button x:Name="ClipButton" Style="{StaticResource DockButton}" AutomationProperties.HelpText="{Binding DockHelp}" AutomationProperties.Name="{Binding Title}" Click="OnPin" PreviewMouseLeftButtonDown="OnPinDown" PreviewMouseLeftButtonUp="OnPinUp" PreviewMouseMove="OnPinMove" Loaded="OnPinLoaded" PreviewMouseRightButtonUp="OnPinMenu">
+      <Button.ToolTip>
+       <ToolTip MaxWidth="340">
+        <StackPanel>
+         <views:ClipBadge Label="{Binding Badge}" HorizontalAlignment="Left"/>
+         <TextBlock Text="{Binding DockHelp}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+        </StackPanel>
+       </ToolTip>
+      </Button.ToolTip>
       <Grid views:ArtworkClip.Radius="{DynamicResource ArtworkCorners}" Width="{DynamicResource DockThumbnailSize}" Height="{DynamicResource DockThumbnailSize}">
        <views:AppIcon Kind="{Binding IconKey}" Width="{DynamicResource DockThumbnailSize}" Height="{DynamicResource DockThumbnailSize}"><views:AppIcon.Style><Style TargetType="views:AppIcon"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Source, ElementName=Thumbnail}" Value="{x:Null}"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></views:AppIcon.Style></views:AppIcon>
        <Image x:Name="Thumbnail" Width="{DynamicResource DockThumbnailSize}" Height="{DynamicResource DockThumbnailSize}" Stretch="Uniform" Visibility="{Binding ImageVisible}" Tag="{Binding PreviewPath, NotifyOnTargetUpdated=True}" TargetUpdated="OnImageLoaded" Loaded="OnImageLoaded" DataContextChanged="OnImageContext"/>
        <Border Background="#DD141414" CornerRadius="3" HorizontalAlignment="Left" VerticalAlignment="Bottom" Padding="2"><Border.Style><Style TargetType="Border"><Setter Property="Visibility" Value="Visible"/><Style.Triggers><DataTrigger Binding="{Binding IsVideo}" Value="False"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger><DataTrigger Binding="{Binding Source, ElementName=Thumbnail}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></Border.Style><views:AppIcon Kind="Play" Width="6" Height="7"/></Border>
       </Grid>
      </Button>
+     <views:ClipBadge Label="{Binding Badge}" Compact="True" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="1" MaxWidth="36">
+      <views:ClipBadge.Style>
+       <Style TargetType="views:ClipBadge">
+        <Setter Property="Opacity" Value="0"/>
+        <Style.Triggers>
+         <DataTrigger Binding="{Binding IsMouseOver, ElementName=Card}" Value="True">
+          <Setter Property="Opacity" Value="1"/>
+         </DataTrigger>
+        </Style.Triggers>
+       </Style>
+      </views:ClipBadge.Style>
+     </views:ClipBadge>
      <Border Background="{DynamicResource Ink}" CornerRadius="4" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="1" Padding="3,0" Visibility="{Binding StackVisible}" IsHitTestVisible="False"><TextBlock Text="{Binding StackCount}" Foreground="{DynamicResource Surface}" FontSize="9" FontWeight="SemiBold"/></Border>
      <Border BorderBrush="{DynamicResource Accent}" BorderThickness="2" Background="{DynamicResource Selected}" CornerRadius="{DynamicResource DockTileCorners}" Margin="{DynamicResource DockGap}" IsHitTestVisible="False"><Border.Style><Style TargetType="Border"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding DropMark}" Value="3"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Border.Style><Viewbox StretchDirection="DownOnly" Margin="2"><TextBlock Text="＋" FontSize="23" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Ink}"/></Viewbox></Border>
      <Border BorderBrush="{DynamicResource Accent}" BorderThickness="2" CornerRadius="{DynamicResource DockTileCorners}" Margin="{DynamicResource DockGap}" IsHitTestVisible="False"><Border.Style><Style TargetType="Border"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Selected}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Border.Style></Border>
@@ -38,8 +58,8 @@
       <Button.Style><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding IsMouseOver, ElementName=Card}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger><DataTrigger Binding="{Binding KeepAfterUse}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Button.Style>
       <views:AppIcon Kind="Keep" Width="12" Height="12"/>
      </Button>
-     <Border Width="2" Background="{DynamicResource Accent}" HorizontalAlignment="Left" IsHitTestVisible="False"><Border.Style><Style TargetType="Border"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding DropMark}" Value="1"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Border.Style></Border>
-     <Border Width="2" Background="{DynamicResource Accent}" HorizontalAlignment="Right" IsHitTestVisible="False"><Border.Style><Style TargetType="Border"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding DropMark}" Value="2"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Border.Style></Border>
+     <Border Width="2" Background="{DynamicResource Ink}" HorizontalAlignment="Left" IsHitTestVisible="False"><Border.Style><Style TargetType="Border"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding DropMark}" Value="1"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Border.Style></Border>
+     <Border Width="2" Background="{DynamicResource Ink}" HorizontalAlignment="Right" IsHitTestVisible="False"><Border.Style><Style TargetType="Border"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding DropMark}" Value="2"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Border.Style></Border>
      </Grid>
     </DataTemplate></ListBox.ItemTemplate>
    </ListBox>

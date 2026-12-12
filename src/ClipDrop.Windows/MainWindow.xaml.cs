@@ -219,7 +219,7 @@ public partial class MainWindow : Window
             {
                 var item = result.Items[i];
                 if (!_rowCache.TryGetValue(item.Id, out var row)) _rowCache[item.Id] = row = new ItemRow(item);
-                row.SetHistoryMode(isHistory);
+                row.SetLibraryScope(_filter);
                 next[i] = row;
             }
             _refreshing = true;
@@ -368,6 +368,7 @@ public partial class MainWindow : Window
     private void OnItemAuxDown(object sender, MouseButtonEventArgs e)
     {
         if (e.ChangedButton != MouseButton.Middle || !Session.State.Settings.MiddleClickDeletes ||
+            IsSelector(e.OriginalSource as DependencyObject) ||
             Container(e.OriginalSource as DependencyObject) is not { DataContext: ItemRow row }) return;
         e.Handled = true; _origin = null; _pendingSingle = null;
         if (_filter == "Trash") return;
@@ -412,7 +413,7 @@ public partial class MainWindow : Window
     private static bool IsSelector(DependencyObject? source)
     {
         while (source is not null && source is not ListBoxItem)
-        { if (source is ToggleButton) return true; source = source is Visual ? VisualTreeHelper.GetParent(source) : LogicalTreeHelper.GetParent(source); }
+        { if (source is ButtonBase) return true; source = source is Visual ? VisualTreeHelper.GetParent(source) : LogicalTreeHelper.GetParent(source); }
         return false;
     }
     private void OnBatchDown(object sender, MouseButtonEventArgs e) => _batchOrigin = e.GetPosition(this);
@@ -631,11 +632,20 @@ public partial class MainWindow : Window
         if (e.IsRepeat && (quickSlot || (Keyboard.FocusedElement is not TextBox &&
             ((modifiers == ModifierKeys.None && key is Key.Enter or Key.Delete or Key.Space) ||
              (Shortcuts.Control(modifiers) && key is Key.V or Key.P or Key.K or Key.O or Key.Z) ||
-             (Shortcuts.Control(modifiers, true) && key is Key.N or Key.F)))))
+             (Shortcuts.Control(modifiers, true) && key is Key.N or Key.F or Key.P or Key.C)))))
         { e.Handled = true; return; }
-        if (TrySwitchFilterKey(key, Keyboard.Modifiers)) { e.Handled = true; return; }
+        if (HandleQuickActionKey(key, modifiers)) { e.Handled = true; return; }
+        if (_editing is null && Shortcuts.Control(modifiers) && key == Key.OemComma)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) OpenSettings();
+            return;
+        }
+        if (TrySwitchFilterKey(key, modifiers)) { e.Handled = true; return; }
         if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && Keyboard.FocusedElement is not TextBox)
         {
+            if (key == Key.P && Selected() is { Count: 1 } preview)
+            { e.Handled = true; new PreviewWindow(preview[0], this).Show(); return; }
             if (key == Key.C) { CopySelectedText(); e.Handled = true; return; }
             if (key == Key.N && _filter != "Trash" && Selected().Count > 0) { OpenPanels(Selected()); e.Handled = true; return; }
             if (key == Key.F && SendSelectedToFigma()) { e.Handled = true; return; }

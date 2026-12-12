@@ -19,6 +19,11 @@ public sealed class SettingsTransferSection : StackPanel
     private readonly Func<bool> _save;
     private readonly Action<string> _copyText;
     private readonly Action? _prepare;
+    internal SegmentedControl ImportModeSelector { get; } = new("Import mode",
+        new[] { "Merge", "Replace" }, new[] { "Merge", "Replace" }, "Merge");
+    private SnapshotImportMode Mode => ImportModeSelector.SelectedValue == "Merge"
+        ? SnapshotImportMode.Merge : SnapshotImportMode.Replace;
+    private readonly TextBlock _modeHelp = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(2, 4, 0, 6) };
     private readonly Button _copy = new() { Content = "Copy settings", ToolTip = "Copy portable defaults without folder paths and display coordinates" };
     private readonly Button _paste = new() { Content = "Paste settings", ToolTip = "Apply copied ClipDrop settings or portable defaults from clipboard or pasted JSON" };
     private readonly Button _pasteDefault = new() { Content = "Paste & set default", ToolTip = "Apply copied settings and save its visual style as your personal default" };
@@ -49,11 +54,25 @@ public sealed class SettingsTransferSection : StackPanel
         _copy.Tag = "primary";
         System.Windows.Automation.AutomationProperties.SetAcceleratorKey(_copy, "Ctrl+Shift+C");
         System.Windows.Automation.AutomationProperties.SetAcceleratorKey(_paste, "Ctrl+Shift+V");
-        Note("Portable settings include preferences, styles and icons. Folder paths and display positions stay on this PC.");
-        Actions(_copy, _paste, _pasteDefault);
-        Note("Ctrl+Shift+C copies settings. Ctrl+Shift+V previews an import. Neither changes clips.");
-        Note("Full backups and file exports also include local paths and positions.");
-        Actions(_copyBackup, _export, _import);
+        void Heading(string label)
+        {
+            var heading = new TextBlock { Text = label, FontSize = 13, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 12, 0, 3) };
+            Children.Add(heading);
+        }
+        Note("Copy settings shares preferences, presets and icons. Full copies and file exports also include folders, monitor positions and site rules. Neither includes clips.");
+        Actions(_copy, _copyBackup, _export);
+        Heading("Import mode");
+        Children.Add(ImportModeSelector);
+        _modeHelp.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+        Children.Add(_modeHelp);
+        void ExplainMode() => _modeHelp.Text = Mode == SnapshotImportMode.Merge
+            ? "Apply incoming values. Keep local folders and displays. Add new presets, icons and site rules. Local entries win conflicts."
+            : "Replace preferences, presets and icons. A full snapshot also replaces folders, displays and site rules. Portable settings leave these on this PC.";
+        ImportModeSelector.SelectionChanged += _ => ExplainMode();
+        ExplainMode();
+        Actions(_paste, _pasteDefault, _import);
+        Note("Ctrl+Shift+C copies portable settings. Ctrl+Shift+V previews changes. Review before applying.");
+        Heading("Recovery");
         Actions(_undo, _resetAll);
         _status.SetResourceReference(TextBlock.ForegroundProperty, "Muted"); Children.Add(_status);
         System.Windows.Automation.AutomationProperties.SetLiveSetting(_status, System.Windows.Automation.AutomationLiveSetting.Polite);
@@ -91,7 +110,7 @@ public sealed class SettingsTransferSection : StackPanel
     }
 
     private void Busy(bool value) =>
-        _copy.IsEnabled = _paste.IsEnabled = _pasteDefault.IsEnabled = _copyBackup.IsEnabled = _export.IsEnabled = _import.IsEnabled = _resetAll.IsEnabled = _undo.IsEnabled = !value;
+        ImportModeSelector.IsEnabled = _copy.IsEnabled = _paste.IsEnabled = _pasteDefault.IsEnabled = _copyBackup.IsEnabled = _export.IsEnabled = _import.IsEnabled = _resetAll.IsEnabled = _undo.IsEnabled = !value;
 
     private async Task Copy(bool fullBackup)
     {
@@ -111,7 +130,7 @@ public sealed class SettingsTransferSection : StackPanel
             try
             {
                 _copyText(json);
-                _status.Text = fullBackup ? "Full settings backup copied · includes paths and positions" : "Portable settings copied · zero local paths or positions";
+                _status.Text = fullBackup ? "Full settings backup copied · includes paths, site rules and positions" : "Portable settings copied · zero local paths or positions";
             }
             catch (ExternalException)
             {
@@ -178,50 +197,58 @@ public sealed class SettingsTransferSection : StackPanel
         return false;
     }
 
+    private static ShelfSettings PrepareCandidate(SettingsPackage package, ShelfSettings current, SnapshotImportMode mode, bool promoteDefault)
+    {
+        var next = SettingsBundle.PlanImport(package, current, mode, reserveDefaultSlot: promoteDefault);
+        if (promoteDefault) AppearanceBundle.SaveDefault(next);
+        return next;
+    }
+
     private async Task ApplyCore(Func<SettingsPackage> loadPackage, bool promoteDefault)
     {
-        Busy(true); _status.Text = "Checking settings…";
+        Busy(true);
+        _status.Text = "Checking settings…";
         try
         {
             _prepare?.Invoke();
             var reviewed = CurrentSettings();
-            var package = await Task.Run(() =>
+            var previous = SettingsBundle.Clone(_settings);
+            var mode = Mode;
+            var (package, next) = await Task.Run(() =>
             {
                 var imported = loadPackage();
                 foreach (var bytes in imported.Icons.Values) IconAssets.ValidatePng(bytes);
-                return imported;
+                return (imported, PrepareCandidate(imported, previous, mode, promoteDefault));
             });
             if (!StillCurrent(reviewed)) return;
-            var isPortableDefaults = SettingsBundle.IsDefaultsFormat(package.Format);
-            var scopeNote = isPortableDefaults
-                ? "Portable defaults snapshot · preserves your local folders and monitor positions."
-                : "Full workstation snapshot · updates folders and screen positions too.";
-            var promoteNote = promoteDefault ? "\nAlso saves this visual style as your personal default." : "";
-            var changes = SettingsBundle.DescribeChanges(_settings, package.Settings, isPortableDefaults);
+            var portable = SettingsBundle.IsDefaultsFormat(package.Format);
+            var scopeNote = portable
+                ? "Portable snapshot · local folders, displays and site rules stay unchanged."
+                : mode == SnapshotImportMode.Merge
+                    ? "Full snapshot · local folders, displays and matching site rules stay unchanged."
+                    : "Full snapshot · includes workstation paths, positions and site rules.";
+            var routingNote = previous.SiteRoutes.SequenceEqual(next.SiteRoutes)
+                ? "" : "\nRouting will pause. Check the folders in Naming & Routing before turning it back on.";
+            var presetsAdded = package.Settings.SavedStyles.Count(s =>
+                previous.SavedStyles.All(p => p.Id != s.Id) && next.SavedStyles.Any(p => p.Id == s.Id));
+            var mergeNote = mode == SnapshotImportMode.Merge
+                ? $"\nAdded {presetsAdded} of {package.Settings.SavedStyles.Count} incoming presets. Matching local presets, icons and domains take priority. Up to 20 presets."
+                : "";
+            var promoteNote = promoteDefault ? "\nAlso saves the resulting visual style as your personal default." : "";
+            var changes = SettingsBundle.DescribeChanges(previous, next, portable);
             var diffPreview = changes.Count == 0
                 ? "No differences from your current settings."
-                : "Changes (" + changes.Count + "):\n" + string.Join("\n", changes.Select(c => $"• {c.Label}: {c.CurrentValue} → {c.IncomingValue}"));
-            var summary =
-                $"Apply settings from this {(isPortableDefaults ? "portable defaults snapshot" : "full settings backup")}?\n\n" +
-                $"Theme: {package.Settings.Theme} · Saved styles: {package.Settings.SavedStyles.Count} · Custom icons: {package.Icons.Count}\n\n" +
-                $"{diffPreview}\n\n" +
-                $"{scopeNote}{promoteNote}\nClips remain unchanged. Undo is available until the next edit or until Settings closes.";
-            var hasExistingStyles = _settings.SavedStyles.Count > 0 &&
-                !_settings.SavedStyles.Select(s => s.Id).SequenceEqual(package.Settings.SavedStyles.Select(s => s.Id));
-            var mergeSavedStyles = isPortableDefaults;
-            var optionLabel = hasExistingStyles ? "Keep existing saved styles (merge up to 20 presets)" : null;
-            if (!ThemedDialog.Confirm(Window.GetWindow(this),
-                promoteDefault ? "Paste & set default" : "Import settings",
-                summary,
-                promoteDefault ? "Apply & set default" : "Apply settings",
-                "Cancel",
-                optionLabel,
-                ref mergeSavedStyles))
+                : "Changes (" + changes.Count + ")\n" + string.Join("\n", changes.Select(c => $"• {c.Label} · {c.CurrentValue} → {c.IncomingValue}"));
+            var summary = $"{scopeNote}{routingNote}{mergeNote}{promoteNote}\n\n" +
+                $"Result · {next.Theme} · {next.SavedStyles.Count} presets · {next.PngIcons.Count} custom icons\n\n" +
+                $"{diffPreview}\n\nClips stay unchanged. Undo until the next edit or until Settings closes.";
+            if (!ThemedDialog.Confirm(Window.GetWindow(this), $"{mode} settings", summary,
+                promoteDefault ? $"{mode} & set default" : $"{mode} settings"))
             { _status.Text = "Import cancelled"; return; }
             if (!StillCurrent(reviewed)) return;
             await Task.Run(() => SettingsBundle.InstallIcons(package, _root));
             if (!StillCurrent(reviewed)) return;
-            CommitImportedPackage(package, hasExistingStyles && mergeSavedStyles, promoteDefault);
+            CommitReviewed(previous, next, promoteDefault);
         }
         catch (Exception ex) { _status.Text = "Settings import failed · " + ex.Message; }
         finally { Busy(false); }
@@ -230,35 +257,40 @@ public sealed class SettingsTransferSection : StackPanel
     internal bool CommitImportedPackage(SettingsPackage package, bool mergeSavedStyles, bool promoteDefault)
     {
         _prepare?.Invoke();
-        var previous = SettingsBundle.Clone(_settings);
         try
         {
-            // Complete validation, merging and default promotion off the live object.
-            var next = SettingsBundle.Clone(previous);
-            SettingsBundle.ApplyPackage(package, next, mergeSavedStyles: mergeSavedStyles, reserveDefaultSlot: promoteDefault);
-            if (promoteDefault) AppearanceBundle.SaveDefault(next);
-            SettingsBundle.Apply(next, _settings);
-            IconAssets.Refresh();
-            _before = previous;
+            var previous = SettingsBundle.Clone(_settings);
+            var mode = mergeSavedStyles ? SnapshotImportMode.Merge : SnapshotImportMode.Replace;
+            return CommitReviewed(previous, PrepareCandidate(package, previous, mode, promoteDefault), promoteDefault);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             _status.Text = "Settings import failed · " + ex.Message;
             return false;
         }
-        _changed();
-        _afterImport = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(_settings);
+    }
+
+    private bool CommitReviewed(ShelfSettings previous, ShelfSettings next, bool promoteDefault)
+    {
+        SettingsBundle.Apply(next, _settings);
+        _before = previous;
         _undo.Visibility = Visibility.Visible;
+        try
+        {
+            IconAssets.Refresh();
+            _changed();
+        }
+        finally { _afterImport = CurrentSettings(); }
         var saved = _save();
         _status.Text = saved
             ? (promoteDefault ? "Settings applied and saved as personal default" : "Settings applied and saved")
-            : "Settings applied · save failed; changes remain open";
+            : "Settings applied · save failed. Changes remain open. Retry with Ctrl+S or undo.";
         return saved;
     }
 
     private void ResetAll()
     {
-        var summary = "Restore factory default preferences across all ClipDrop sections?\n\nYour saved clips, Trash, panels, local watch folders, and monitor layouts are preserved. Undo is available until the next edit or until Settings closes.";
+        var summary = "Restore factory default preferences across all ClipDrop sections?\n\nYour saved clips, Trash, panels, local watch folders, site rules and monitor layouts are preserved. Undo is available until the next edit or until Settings closes.";
         if (!ThemedDialog.Confirm(Window.GetWindow(this), "Reset all settings", summary, "Reset all")) return;
         _prepare?.Invoke();
         _before = SettingsBundle.Clone(_settings);

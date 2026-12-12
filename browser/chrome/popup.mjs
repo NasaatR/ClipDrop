@@ -6,10 +6,14 @@ import {
   middleTruncateFileName,
   normalizePrefs,
   parseSettingsSnapshot,
-  saveLocal
+  saveLocal,
+  siteConsent
 } from "./downloads.mjs";
 
 const enabled = document.querySelector("#enabled");
+const siteOptIn = document.querySelector("#siteOptIn");
+const siteStatus = document.querySelector("#siteStatus");
+let savingConsent = false;
 const status = document.querySelector("#status");
 const stateBadge = document.querySelector("#stateBadge");
 const stateLabel = document.querySelector("#stateLabel");
@@ -75,6 +79,12 @@ function renderBadge(state) {
   if (paused) {
     stateBadge.dataset.state = "paused";
     stateLabel.textContent = "Paused";
+  } else if (state.syncPending) {
+    stateBadge.dataset.state = "queued";
+    stateLabel.textContent = state.syncFailures ? "Waiting to sync" : "Syncing";
+  } else if (state.syncNotice?.startsWith("Frame")) {
+    stateBadge.dataset.state = "queued";
+    stateLabel.textContent = "Partial sync";
   } else if (text.startsWith("Connected")) {
     stateBadge.dataset.state = "connected";
     stateLabel.textContent = "Connected";
@@ -122,6 +132,13 @@ function fileIcon(path) {
   const icon = document.createElement("span");
   icon.className = "file-icon";
   icon.setAttribute("aria-hidden", "true");
+  const format = /\.(webp|png|jpe?g|fig|psd|psb)$/i.exec(path)?.[1].toLowerCase();
+  if (format) {
+    icon.className = "format-pill";
+    icon.dataset.format = format === "jpeg" ? "jpg" : format;
+    icon.textContent = icon.dataset.format === "webp" ? "WebP" : icon.dataset.format.toUpperCase();
+    return icon;
+  }
   const kind = /\.(webp|png|jpe?g|gif|bmp|tiff?|svg|avif|heic|psd)$/i.test(path) ? "image"
     : /\.(mov|avi|mp4|mkv|webm|m4v)$/i.test(path) ? "video"
     : /\.(zip|7z|rar|tar|gz)$/i.test(path) ? "archive" : "file";
@@ -321,9 +338,14 @@ function renderPrefsUI(prefs) {
 async function render() {
   const request = ++rendering;
   try {
-    const state = await chrome.storage.local.get(["enabled", "status", "lastSync", "maxItems", "syncIntervalMinutes", "syncedCount", "recentPreview"]);
+    const state = await chrome.storage.local.get(["enabled", "status", "lastSync", "maxItems", "syncIntervalMinutes",
+      "syncedCount", "recentPreview", "siteSince", "syncPending", "syncFailures", "syncNotice"]);
     if (request !== rendering) return;
     latestState = state;
+    if (siteOptIn && !savingConsent) {
+      siteOptIn.checked = Boolean(siteConsent(state));
+      siteOptIn.disabled = false;
+    }
     if (!writing && !sliding) {
       lastSaved = normalizePrefs(state);
       renderPrefsUI(lastSaved);
@@ -334,6 +356,12 @@ async function render() {
       const time = formatTime(state.lastSync);
       if (!currentPrefs.enabled) {
         status.textContent = state.status?.startsWith("Paused") ? state.status.replace(/^Paused · (.)/, (_, initial) => initial.toUpperCase()) : "Clearing local list…";
+      } else if (state.syncPending && !state.syncFailures) {
+        status.textContent = "Updating the desktop list…";
+      } else if (state.syncNotice) {
+        status.textContent = state.syncNotice;
+      } else if (state.status?.startsWith("Connected · schedule")) {
+        status.textContent = "Synced. Could not update the schedule. Try again.";
       } else if (state.status?.startsWith("Connected")) {
         status.textContent = time ? "Last sync " + time : "Downloads are up to date";
       } else {
@@ -363,7 +391,7 @@ async function synchronize(type = "sync") {
   syncBtn.removeAttribute("aria-busy");
   await render();
   if (request !== syncing) return;
-  if (response?.ok !== true) {
+  if (response?.ok !== true && !latestState.syncFailures) {
     status.textContent = currentPrefs.enabled
       ? "Sync failed. Reconnect Chrome in ClipDrop Settings → Downloads, then retry."
       : "Paused. Reconnect and Sync now to clear the desktop list.";
@@ -387,6 +415,11 @@ async function persistPrefs(nextPrefs, messageType = "sync", promote = false) {
   // Serialize writes only. A missing native host must not hold up the next edit.
   const write = writes.then(async () => {
     const changed = !lastSaved || formatSettingsDiff(lastSaved, normalized).length !== 0;
+    if (normalized.enabled && lastSaved?.enabled === false &&
+        siteConsent(await chrome.storage.local.get(["siteSince"]))) {
+      // Do not retrospectively attach domains to files completed while paused.
+      patch.siteSince = Date.now();
+    }
     await saveLocal(chrome.storage.local, patch);
     lastSaved = normalized;
     return changed;
@@ -416,6 +449,25 @@ async function persistPrefs(nextPrefs, messageType = "sync", promote = false) {
 
 enabled.addEventListener("change", async () => {
   await persistPrefs({...currentPrefs, enabled: enabled.checked}, "sync");
+});
+
+siteOptIn?.addEventListener("change", async () => {
+  const siteSince = siteOptIn.checked ? Date.now() : 0;
+  savingConsent = siteOptIn.disabled = true;
+  siteStatus.textContent = "Saving…";
+  const write = writes.then(() => saveLocal(chrome.storage.local, {siteSince}));
+  writes = write.catch(() => {});
+  try {
+    await write;
+    siteStatus.textContent = siteSince ? "Saved · Set rules in ClipDrop → Naming & Routing."
+      : "Off · The next successful sync clears shared site names.";
+  } catch {
+    siteOptIn.checked = Boolean(siteConsent(latestState));
+    siteStatus.textContent = "Could not save your choice. Try again.";
+  } finally {
+    savingConsent = siteOptIn.disabled = false;
+    await render();
+  }
 });
 
 syncBtn.addEventListener("click", () => { if (!syncInFlight) void synchronize("sync"); });

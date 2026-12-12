@@ -1,39 +1,57 @@
 using System;
 using System.IO;
-using System.Threading.Tasks;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 using ClipDrop.Core;
 
-// Chrome launches this small GUI-subsystem host with inherited binary pipes.
-// No WPF, console allocation, single-instance wake, network or executable paths
-// from the request. Nothing except framed JSON is written to stdout.
+// One sendNativeMessage request per GUI-subsystem process. No console
+// allocation, WPF wake, network access or executable paths from the request.
 if (args.Length == 0 || args[0] != BrowserDownloads.Origin) return 2;
-using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-try
+
+static byte[] Failure(string code, bool retryable, string error) =>
+    JsonSerializer.SerializeToUtf8Bytes(new { ok = false, code, retryable, error });
+
+static async Task<(int ExitCode, byte[] Body)> Receive()
 {
-    var stdin = Console.OpenStandardInput(); // process-owned; do not block Dispose on a stalled read
-    // Console streams can block synchronously inside ReadAsync. Bound the
-    // caller's wait even if a truncated sender holds its pipe open.
-    var bytes = await Task.Run(() => BrowserDownloads.ReadFrame(stdin, timeout.Token))
-        .WaitAsync(timeout.Token);
-    var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-    if (!Path.IsPathFullyQualified(root)) throw new IOException("Local app data unavailable.");
-    var folder = Path.Combine(root, "NasaatR", "ClipDrop", "browser-downloads");
-    var changed = BrowserDownloads.SaveFromChrome(folder, bytes);
-    var reply = JsonSerializer.SerializeToUtf8Bytes(new { ok = true, changed });
-    using var stdout = Console.OpenStandardOutput();
-    await BrowserDownloads.WriteFrame(stdout, reply, timeout.Token);
-    return 0;
-}
-catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or OperationCanceledException)
-{
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
     try
     {
-        using var replyTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-        using var stdout = Console.OpenStandardOutput();
-        await BrowserDownloads.WriteFrame(stdout, JsonSerializer.SerializeToUtf8Bytes(new { ok = false, error = "Downloads could not be saved. Reconnect ClipDrop and try again." }), replyTimeout.Token);
+        var stdin = Console.OpenStandardInput(); // process-owned; avoid Dispose on a stalled read
+        // Some console streams block synchronously inside ReadAsync.
+        var bytes = await Task.Run(() => BrowserDownloads.ReadFrame(stdin, timeout.Token))
+            .WaitAsync(timeout.Token);
+        var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (!Path.IsPathFullyQualified(root)) throw new IOException("Local app data unavailable.");
+        var folder = Path.Combine(root, "NasaatR", "ClipDrop", "browser-downloads");
+        var receipt = BrowserDownloads.CommitFromChrome(folder, bytes);
+        if (receipt.Status == BrowserCommitStatus.ProfileLimit)
+            return (1, Failure("profiles", false, "The Chrome profile limit was reached."));
+        return (0, JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            ok = true, changed = receipt.Changed, duplicate = receipt.Duplicate, revision = receipt.Revision
+        }));
     }
-    catch (Exception sendError) when (sendError is IOException or InvalidDataException or OperationCanceledException) { }
-    return 1;
+    catch (BrowserCatalogBusyException)
+    { return (1, Failure("busy", true, "ClipDrop is busy. Retry this snapshot.")); }
+    catch (OperationCanceledException)
+    { return (1, Failure("timeout", true, "The Chrome message timed out.")); }
+    catch (Exception ex) when (ex is EndOfStreamException or InvalidDataException or JsonException)
+    { return (1, Failure("invalid", false, "Invalid Chrome download snapshot.")); }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+    { return (1, Failure("io", true, "Downloads could not be saved. Reconnect ClipDrop and try again.")); }
 }
+
+// Never append a second frame to a partial reply. An interrupted write leaves
+// Chrome free to retry the exact request and recover its acknowledgment.
+var result = await Receive();
+try
+{
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+    var stdout = Console.OpenStandardOutput();
+    await Task.Run(() => BrowserDownloads.WriteFrame(stdout, result.Body, timeout.Token))
+        .WaitAsync(timeout.Token);
+    return result.ExitCode;
+}
+catch (Exception ex) when (ex is IOException or InvalidDataException or OperationCanceledException)
+{ return 1; }

@@ -192,10 +192,6 @@ textarea {
   background: var(--muted);
 }
 
-.badge[data-state="connected"] .badge-dot {
-  background: var(--ink);
-}
-
 .badge[data-state="paused"] .badge-dot {
   background: transparent;
   border: 1.5px solid var(--ink);
@@ -443,6 +439,18 @@ textarea:focus-visible {
   color: var(--muted);
 }
 
+.site-setting {
+  display: inline-flex;
+  min-height: 26px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.site-setting input { margin: 0; width: 16px; height: 16px; accent-color: var(--ink); }
+#siteHint, #siteStatus { margin: 0; line-height: 1.5; }
+#siteStatus:empty { display: none; }
+
 .segmented {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -615,6 +623,18 @@ button:active:not(:disabled) { transform: scale(.97); }
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .file-icon { order: -1; flex: none; width: 16px; height: 16px; color: var(--muted); display: inline-flex; }
 .file-icon svg { width: 100%; height: 100%; }
+.format-pill {
+  order: -1;
+  flex: none;
+  width: 42px;
+  padding: 2px 0;
+  border-radius: 5px;
+  text-align: center;
+  font-size: 10.5px;
+  font-weight: 650;
+  background: var(--control);
+}
+.show-path:hover, .show-path:focus-visible { background: var(--selected); }
 .recent-item:focus-within { background: var(--hover); }
 .recent-item:focus-within .recent-actions { background: var(--hover); }
 .recent-list { scrollbar-width: thin; scrollbar-color: var(--border) transparent; overscroll-behavior: contain; }
@@ -666,6 +686,28 @@ button[aria-busy="true"] svg { animation: turn 950ms linear infinite; }
 /* Color emoji in file names can otherwise tint a neutral row. Clipboard and
    search strings retain their original code points. Respect forced colors. */
 @media (forced-colors: none) {
+  /* Only status and format have chromatic meaning. Keep all chrome neutral. */
+  .badge[data-state="connected"] .badge-dot { background: hsl(157 74% 34%); }
+  .badge[data-state="error"] .badge-dot { background: hsl(352 78% 53%); }
+  .badge[data-state="queued"] .badge-dot { background: hsl(35 90% 44%); }
+  .format-pill[data-format="png"] { --hue: 168; }
+  .format-pill[data-format="jpg"] { --hue: 27; }
+  .format-pill[data-format="webp"] { --hue: 265; }
+  .format-pill[data-format="fig"] { --hue: 330; }
+  .format-pill[data-format="psd"], .format-pill[data-format="psb"] { --hue: 208; }
+  .format-pill[data-format] {
+    background: hsl(var(--hue) 70% 94%);
+    color: hsl(var(--hue) 80% 25%);
+  }
+  @media (prefers-color-scheme: dark) {
+    .format-pill[data-format] {
+      background: hsl(var(--hue) 40% 20%);
+      color: hsl(var(--hue) 95% 81%);
+    }
+    .badge[data-state="connected"] .badge-dot { background: hsl(157 66% 56%); }
+    .badge[data-state="error"] .badge-dot { background: hsl(352 88% 73%); }
+    .badge[data-state="queued"] .badge-dot { background: hsl(35 90% 63%); }
+  }
   .recent-name, .filter-row input, .feedback, .json-wrap textarea, .slider-row, .status-text { filter: grayscale(1); }
   .filter-row input::-webkit-search-cancel-button { display: none; }
 }
