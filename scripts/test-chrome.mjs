@@ -32,7 +32,17 @@ class Cdp {
 }
 await mkdir(profile, {recursive: true});
 const webp = Buffer.from("UklGRjYAAABXRUJQVlA4TCkAAAAvAkAAEBcwMgKBJLb9EYYRCCTRDTa5gKDouuUC3jsoBBAARRRNRP9jAAA=", "base64");
-const server = createServer((_, response) => { response.writeHead(200, {"Content-Type": "image/webp", "Content-Disposition": "attachment; filename=reference.webp"}); response.end(webp); });
+const server = createServer((request, response) => {
+  const parsed = new URL(request.url ?? "/reference.webp", "http://127.0.0.1");
+  const name = (parsed.searchParams.get("n") || "reference.webp").replace(/[\\/\r\n]/g, "_");
+  const asciiFallback = name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
+  const encoded = encodeURIComponent(name);
+  response.writeHead(200, {
+    "Content-Type": "image/webp",
+    "Content-Disposition": `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`
+  });
+  response.end(webp);
+});
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
 const browser = spawn(executable, ["--headless=new", "--no-first-run", "--disable-background-networking", "--disable-sync",
   "--remote-debugging-port=0", "--user-data-dir=" + profile, "--disable-extensions-except=" + extension, "--load-extension=" + extension, "about:blank"], {stdio: "ignore"});
