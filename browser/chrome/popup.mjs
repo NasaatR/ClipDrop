@@ -10,6 +10,48 @@ import {
   siteConsent
 } from "./downloads.mjs";
 
+const POPUP_WIDTH = 360;
+const MIN_NARROW_WIDTH = 160;
+const isExtPopup = globalThis.location?.protocol === "chrome-extension:";
+let boundsTimer = null;
+let popupClosed = false;
+
+// Keep 360px intrinsic width during Chrome MV3 AutoResize bootstrap (25x25 / 100x100);
+// clamp only after load for genuine narrow viewports (160 <= innerWidth < 360).
+function syncPopupWidth() {
+  const rootStyle = document.documentElement?.style;
+  if (!rootStyle) return;
+  const w = Math.floor(Number(globalThis.innerWidth) || 0);
+  if (w >= MIN_NARROW_WIDTH && w < POPUP_WIDTH) {
+    rootStyle.width = `${w}px`;
+    rootStyle.minWidth = w < 320 ? `${w}px` : "";
+  } else {
+    rootStyle.width = "";
+    rootStyle.minWidth = "";
+  }
+}
+
+const onWindowResize = () => {
+  if (popupClosed || (isExtPopup && boundsTimer !== null)) return;
+  syncPopupWidth();
+};
+
+if (!isExtPopup) {
+  syncPopupWidth();
+} else {
+  boundsTimer = setTimeout(() => {
+    boundsTimer = null;
+    if (!popupClosed) syncPopupWidth();
+  }, 160);
+}
+globalThis.addEventListener?.("resize", onWindowResize);
+globalThis.addEventListener?.("pagehide", () => {
+  popupClosed = true;
+  clearTimeout(boundsTimer);
+  boundsTimer = null;
+  globalThis.removeEventListener?.("resize", onWindowResize);
+});
+
 const enabled = document.querySelector("#enabled");
 const siteOptIn = document.querySelector("#siteOptIn");
 const siteStatus = document.querySelector("#siteStatus");

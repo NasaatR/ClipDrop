@@ -861,3 +861,131 @@ test("payload and catalog boundaries are visible and invalid requests never spin
   assert.equal(bad.delays.length, 0);
   assert.match(bad.state.status, /update ClipDrop/);
 });
+
+test("popup.html and popup.css enforce frame-0 360px MV3 AutoResize width without max-width:100% clamp", async () => {
+  const html = await readFile(new URL("../../browser/chrome/popup.html", import.meta.url), "utf8");
+  const css = await readFile(new URL("../../browser/chrome/popup.css", import.meta.url), "utf8");
+  const styleIdx = html.indexOf("<style>html,body{width:360px;margin:0;}</style>");
+  const linkIdx = html.indexOf('<link rel="stylesheet" href="popup.css">');
+  assert.ok(styleIdx > -1 && styleIdx < linkIdx, "frame-0 inline <style> must precede popup.css");
+  const htmlRule = css.replace(/\/\*[\s\S]*?\*\//g, "").match(/(?:^|\n)html\s*\{([^}]*)\}/);
+  assert.ok(htmlRule, "popup.css must declare html rule");
+  assert.match(htmlRule[1], /width\s*:\s*360px\s*;/);
+  assert.match(htmlRule[1], /min-width\s*:\s*320px\s*;/);
+  assert.doesNotMatch(htmlRule[1], /max-width\s*:\s*100%/i);
+  assert.doesNotMatch(css, /100vw|100dvh/i);
+});
+
+test("popup.mjs clamps genuine narrow viewports (160 <= innerWidth < 360) after MV3 bootstrap and cleans up on pagehide", async () => {
+  class StubEl {
+    constructor(tag, id = "") {
+      this.tagName = tag.toUpperCase();
+      this.id = id;
+      this.className = "";
+      this.dataset = {};
+      this.value = "";
+      this.checked = false;
+      this.disabled = false;
+      this.hidden = false;
+      this.tabIndex = 0;
+      this.textContent = "";
+      this.children = [];
+    }
+    setAttribute() {}
+    getAttribute() { return null; }
+    removeAttribute() {}
+    addEventListener() {}
+    append(...nodes) { this.children.push(...nodes); }
+    focus() {}
+    select() {}
+    querySelectorAll() { return []; }
+    querySelector() { return null; }
+  }
+  const ids = [
+    "enabled", "siteOptIn", "siteStatus", "status", "stateBadge", "stateLabel", "sync",
+    "recentFilterWrap", "recentFilter", "clearFilter", "recentList", "recentCount", "recentEmpty",
+    "saveState", "resetCadence", "maxItemsHint", "maxItemsRow", "maxItemsSlider", "maxItemsWrap",
+    "maxItemsInput", "resetMaxItems", "prefsDetails", "importPrefs", "jsonReview", "copyPrefs",
+    "pastePrefs", "pasteDefault", "saveDefault", "restoreDefault", "jsonBoxWrap", "jsonBox",
+    "applyJsonDefault", "applyJson", "closeJson", "prefsFeedback"
+  ];
+  const byId = new Map(ids.map(k => [k, new StubEl("div", k)]));
+  const rootStyle = {width: "", minWidth: ""};
+  const winListeners = new Map();
+  const fireWin = type => { for (const fn of [...(winListeners.get(type) ?? [])]) fn(); };
+  const prev = {
+    document: globalThis.document,
+    chrome: globalThis.chrome,
+    location: globalThis.location,
+    innerWidth: Object.getOwnPropertyDescriptor(globalThis, "innerWidth"),
+    addEventListener: globalThis.addEventListener,
+    removeEventListener: globalThis.removeEventListener
+  };
+  let currentWidth = 320;
+  globalThis.document = {
+    activeElement: null,
+    documentElement: {style: rootStyle},
+    querySelector: sel => sel.startsWith("#") ? byId.get(sel.slice(1)) ?? null : null,
+    querySelectorAll: () => [],
+    createElement: tag => new StubEl(tag),
+    addEventListener: () => {}
+  };
+  globalThis.location = {protocol: "chrome-extension:"};
+  Object.defineProperty(globalThis, "innerWidth", {configurable: true, get: () => currentWidth});
+  globalThis.addEventListener = (type, fn) => {
+    if (!winListeners.has(type)) winListeners.set(type, new Set());
+    winListeners.get(type).add(fn);
+  };
+  globalThis.removeEventListener = (type, fn) => { winListeners.get(type)?.delete(fn); };
+  globalThis.chrome = {
+    storage: {
+      local: {get: async () => ({enabled: true, maxItems: 200, syncIntervalMinutes: 5, status: "Connected"}), set: async () => {}},
+      onChanged: {addListener: () => {}}
+    },
+    runtime: {sendMessage: async () => ({ok: true})}
+  };
+  try {
+    await import(`../../browser/chrome/popup.mjs?autoresize=${Date.now()}`);
+    // During the 160ms MV3 AutoResize bootstrap window, do not clamp yet.
+    assert.equal(rootStyle.width, "");
+    fireWin("resize");
+    assert.equal(rootStyle.width, "");
+
+    // After the 160ms settle timer, genuine narrow 320px viewport clamps cleanly.
+    await new Promise(r => setTimeout(r, 200));
+    assert.equal(rootStyle.width, "320px");
+    assert.equal(rootStyle.minWidth, "");
+
+    // Bootstrap sizes (25px / 100px) below 160px clear any clamp so 360px intrinsic width wins.
+    for (const w of [25, 100, 159]) {
+      currentWidth = w;
+      fireWin("resize");
+      assert.equal(rootStyle.width, "", `width ${w} should not clamp`);
+      assert.equal(rootStyle.minWidth, "", `width ${w} should not clamp minWidth`);
+    }
+
+    // Genuine sub-320 narrow viewport (160..319) relaxes min-width along with width.
+    currentWidth = 240;
+    fireWin("resize");
+    assert.equal(rootStyle.width, "240px");
+    assert.equal(rootStyle.minWidth, "240px");
+
+    // Standard 360px+ restores full CSS defaults.
+    currentWidth = 360;
+    fireWin("resize");
+    assert.equal(rootStyle.width, "");
+    assert.equal(rootStyle.minWidth, "");
+
+    // pagehide removes resize listener and prevents further mutations.
+    fireWin("pagehide");
+    assert.equal(winListeners.get("resize")?.size ?? 0, 0);
+  } finally {
+    globalThis.document = prev.document;
+    globalThis.chrome = prev.chrome;
+    globalThis.location = prev.location;
+    if (prev.innerWidth) Object.defineProperty(globalThis, "innerWidth", prev.innerWidth);
+    else delete globalThis.innerWidth;
+    globalThis.addEventListener = prev.addEventListener;
+    globalThis.removeEventListener = prev.removeEventListener;
+  }
+});

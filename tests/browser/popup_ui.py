@@ -4,6 +4,9 @@ Serve the packaged popup entirely through a Playwright route. This exercises the
 real HTML, CSS and JS with a disposable in-memory profile, never a user's files.
 """
 import argparse
+import os
+import re
+import tempfile
 from io import BytesIO
 from math import floor, ceil
 from pathlib import Path
@@ -13,6 +16,8 @@ from PIL import Image
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
+EXTENSION_ID = "iedbmkchlbjjabmopniipnffmdjdpmmn"
+POPUP_WIDTH = 360
 MOCK = r"""
 const items = Array.from({length:25}, (_,id) => {
   const name = ['Storyboard.webp', 'Эскиз 👩‍🎨.psd', 'Final cut 4.mov', 'Archive.zip'][id] ||
@@ -87,6 +92,7 @@ def exercise(browser, source, output, theme, width):
         page.route("**/*", serve)
         page.goto("https://clipdrop.test/popup.html")
         page.wait_for_selector(".recent-item")
+        assert page.evaluate("getComputedStyle(document.documentElement).width") == f"{width}px", width
         assert page.inner_text("#recentCount") == "Latest 25 of 117"
         assert page.locator('.recent-item[tabindex="0"]').count() == 1
         assert page.locator('.recent-item button[tabindex="0"]').count() == 2
@@ -158,6 +164,210 @@ def exercise(browser, source, output, theme, width):
         page.close()
 
 
+def is_branded_chrome(path_str: str) -> bool:
+    norm = path_str.replace("\\", "/").lower()
+    return (
+        "/google/chrome/" in norm
+        or norm.endswith("/google-chrome")
+        or norm.endswith("/google-chrome-stable")
+        or "/applications/google chrome.app/" in norm
+    )
+
+
+def find_chromium(pw, explicit=None, allow_branded=False) -> str:
+    if explicit:
+        candidate = Path(explicit)
+        if not candidate.is_file():
+            raise FileNotFoundError(f"--browser does not exist: {explicit}")
+        if allow_branded or not is_branded_chrome(str(candidate)):
+            return str(candidate)
+
+    for env_key in ("CHROMIUM_PATH", "CHROME_BIN"):
+        raw = os.environ.get(env_key, "").strip()
+        if raw:
+            candidate = Path(raw)
+            if not candidate.is_file():
+                raise FileNotFoundError(f"{env_key} does not exist: {raw}")
+            if not allow_branded and is_branded_chrome(str(candidate)):
+                raise RuntimeError(f"Refusing branded Chrome ({raw}) for MV3 --load-extension; use bundled Playwright Chromium.")
+            return str(candidate)
+
+    roots = []
+    browsers_env = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "").strip()
+    if browsers_env and browsers_env != "0":
+        roots.append(Path(browsers_env))
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        roots.append(Path(local_app_data) / "ms-playwright")
+    home = Path.home()
+    roots.extend([
+        home / ".cache" / "ms-playwright",
+        home / "Library" / "Caches" / "ms-playwright",
+    ])
+
+    rel_bins = (
+        "chrome-win64/chrome.exe",
+        "chrome-win/chrome.exe",
+        "chrome-linux64/chrome",
+        "chrome-linux/chrome",
+        "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+        "chrome-mac-arm64/Chromium.app/Contents/MacOS/Chromium",
+        "chrome-mac/Chromium.app/Contents/MacOS/Chromium",
+    )
+    matches = []
+    for base in roots:
+        if not base.is_dir():
+            continue
+        for entry in base.iterdir():
+            m = re.fullmatch(r"chromium-(\d+)", entry.name)
+            if not m:
+                continue
+            rev = int(m.group(1))
+            for rel in rel_bins:
+                bin_path = entry / rel
+                if bin_path.is_file() and (allow_branded or not is_branded_chrome(str(bin_path))):
+                    matches.append((rev, str(bin_path)))
+    if matches:
+        matches.sort(key=lambda item: item[0])
+        return matches[-1][1]
+
+    fallback = pw.chromium.executable_path
+    if fallback and os.path.isfile(fallback) and (allow_branded or not is_branded_chrome(fallback)):
+        return fallback
+
+    raise FileNotFoundError(
+        "Bundled Playwright Chromium not found under ms-playwright/chromium-*; "
+        "set CHROMIUM_PATH or install with `python -m playwright install chromium`."
+    )
+
+
+def measure_popup_geometry(page) -> dict:
+    return page.evaluate("""() => {
+        const htmlStyle = getComputedStyle(document.documentElement);
+        const bodyStyle = getComputedStyle(document.body);
+        const htmlRect = document.documentElement.getBoundingClientRect();
+        const bodyRect = document.body.getBoundingClientRect();
+        return {
+            protocol: location.protocol,
+            innerW: window.innerWidth,
+            innerH: window.innerHeight,
+            htmlComputedW: htmlStyle.width,
+            bodyComputedW: bodyStyle.width,
+            htmlRectW: Math.round(htmlRect.width),
+            bodyRectW: Math.round(bodyRect.width),
+            scrollWidth: document.documentElement.scrollWidth,
+            bodyScrollWidth: document.body.scrollWidth,
+            bodyClientWidth: document.body.clientWidth,
+            inlineWidth: document.documentElement.style.width,
+        };
+    }""")
+
+
+def exercise_mv3_autoresize(pw, chromium_exe: str, source: Path):
+    errors = []
+    ext_dir = str(source.resolve())
+    with tempfile.TemporaryDirectory(prefix="clipdrop-mv3-") as profile:
+        ctx = pw.chromium.launch_persistent_context(
+            profile,
+            executable_path=chromium_exe,
+            headless=True,
+            args=[
+                f"--disable-extensions-except={ext_dir}",
+                f"--load-extension={ext_dir}",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--disable-background-networking",
+                "--disable-lcd-text",
+            ],
+        )
+        ctx.set_default_timeout(15000)
+        ctx.on("weberror", lambda err: errors.append(f"weberror: {err.error}"))
+        try:
+            sw = next((w for w in ctx.service_workers if EXTENSION_ID in w.url), None)
+            if sw is None:
+                sw = ctx.wait_for_event("serviceworker", predicate=lambda w: EXTENSION_ID in w.url)
+            popup_url = sw.url.rsplit("/", 1)[0] + "/popup.html"
+
+            def open_ext_popup(w: int, h: int):
+                page = ctx.new_page()
+                page.on("pageerror", lambda err: errors.append(f"pageerror: {err}"))
+                page.on("console", lambda msg: errors.append(f"console.error: {msg.text}") if msg.type == "error" else None)
+                page.set_viewport_size({"width": w, "height": h})
+                page.goto(popup_url, wait_until="load")
+                page.wait_for_selector("#status")
+                return page
+
+            # 1. Chrome MV3 AutoResize bootstrap viewports (25x25 and 100x100) must stay at 360px.
+            for bw, bh in ((25, 25), (100, 100)):
+                page = open_ext_popup(bw, bh)
+                try:
+                    for stage in ("early", "settled"):
+                        if stage == "settled":
+                            page.wait_for_timeout(240)
+                        m = measure_popup_geometry(page)
+                        assert m["protocol"] == "chrome-extension:", m
+                        assert m["htmlComputedW"] == f"{POPUP_WIDTH}px", (bw, bh, stage, m)
+                        assert m["bodyComputedW"] == f"{POPUP_WIDTH}px", (bw, bh, stage, m)
+                        assert m["htmlRectW"] == POPUP_WIDTH, (bw, bh, stage, m)
+                        assert m["bodyRectW"] == POPUP_WIDTH, (bw, bh, stage, m)
+                        assert m["scrollWidth"] == POPUP_WIDTH, (bw, bh, stage, m)
+                        assert m["inlineWidth"] == "", (bw, bh, stage, m)
+                    print(f"PASS mv3-autoresize {bw}x{bh} htmlComputedW=360px (early + settled)")
+                finally:
+                    page.close()
+
+            # 2. Genuine narrow viewport (320x590): stays 360px during bootstrap, clamps to 320px after settle,
+            #    and restores cleanly to 360px when resized back.
+            page = open_ext_popup(320, 590)
+            try:
+                early = measure_popup_geometry(page)
+                assert early["htmlComputedW"] == f"{POPUP_WIDTH}px" and early["inlineWidth"] == "", early
+                page.wait_for_timeout(240)
+                narrow = measure_popup_geometry(page)
+                assert narrow["htmlComputedW"] == "320px", narrow
+                assert narrow["bodyComputedW"] == "320px", narrow
+                assert narrow["inlineWidth"] == "320px", narrow
+                assert narrow["scrollWidth"] <= 320 and narrow["bodyScrollWidth"] <= narrow["bodyClientWidth"], narrow
+                page.set_viewport_size({"width": POPUP_WIDTH, "height": 590})
+                page.wait_for_timeout(50)
+                restored = measure_popup_geometry(page)
+                assert restored["htmlComputedW"] == f"{POPUP_WIDTH}px", restored
+                assert restored["inlineWidth"] == "", restored
+                assert restored["scrollWidth"] <= POPUP_WIDTH, restored
+                print("PASS mv3-autoresize narrow 320x590 -> 360x590 clamp & restore")
+            finally:
+                page.close()
+
+            # 3. Genuine sub-320 narrow viewport (240x590): clamps cleanly after settle.
+            page = open_ext_popup(240, 590)
+            try:
+                page.wait_for_timeout(240)
+                tight = measure_popup_geometry(page)
+                assert tight["htmlComputedW"] == "240px", tight
+                assert tight["bodyComputedW"] == "240px", tight
+                assert tight["inlineWidth"] == "240px", tight
+                print("PASS mv3-autoresize narrow 240x590 clamp")
+            finally:
+                page.close()
+
+            # 4. Standard desktop viewport (360x590): stays unclamped at 360px.
+            page = open_ext_popup(POPUP_WIDTH, 590)
+            try:
+                page.wait_for_timeout(240)
+                std = measure_popup_geometry(page)
+                assert std["htmlComputedW"] == f"{POPUP_WIDTH}px", std
+                assert std["bodyComputedW"] == f"{POPUP_WIDTH}px", std
+                assert std["inlineWidth"] == "", std
+                assert std["scrollWidth"] <= POPUP_WIDTH, std
+                print("PASS mv3-autoresize standard 360x590 htmlComputedW=360px")
+            finally:
+                page.close()
+
+            assert not errors, f"Uncaught MV3 popup errors: {errors}"
+        finally:
+            ctx.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--browser", help="Path to a local Chromium executable")
@@ -166,14 +376,17 @@ def main():
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=args.browser)
+        serve_chromium = find_chromium(pw, args.browser, allow_branded=True)
+        mv3_chromium = find_chromium(pw, args.browser, allow_branded=False)
+        browser = pw.chromium.launch(executable_path=serve_chromium, args=["--disable-lcd-text"])
         try:
-            print("Chromium", browser.version)
+            print("Chromium", browser.version, serve_chromium)
             for scheme in ("dark", "light"):
                 for width in (320, 360):
                     exercise(browser, args.source, args.output, scheme, width)
         finally:
             browser.close()
+        exercise_mv3_autoresize(pw, mv3_chromium, args.source)
 
 
 if __name__ == "__main__":
