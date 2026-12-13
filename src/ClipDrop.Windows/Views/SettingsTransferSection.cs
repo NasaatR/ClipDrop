@@ -125,7 +125,7 @@ public sealed class SettingsTransferSection : StackPanel
                 ? SettingsBundle.Export(snapshot, _root)
                 : SettingsBundle.ExportDefaults(snapshot, _root)));
             if (!IsLoaded || !IsVisible) { _status.Text = ""; return; }
-            if (sequence == 0 || NativeClipboard.GetClipboardSequenceNumber() != sequence)
+            if (NativeClipboard.GetClipboardSequenceNumber() != sequence)
             { _status.Text = "Clipboard changed · click Copy again"; return; }
             try
             {

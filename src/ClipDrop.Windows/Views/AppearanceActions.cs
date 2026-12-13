@@ -248,7 +248,7 @@ public sealed class AppearanceActions : StackPanel
             else
             {
                 if (!IsLoaded) return;
-                if (sequence == 0 || NativeClipboard.GetClipboardSequenceNumber() != sequence)
+                if (NativeClipboard.GetClipboardSequenceNumber() != sequence)
                 { _status.Text = "Clipboard changed while preparing · click Copy again"; return; }
                 var json = Encoding.UTF8.GetString(bytes);
                 try
