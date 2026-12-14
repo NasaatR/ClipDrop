@@ -19,6 +19,7 @@ namespace ClipDrop.Windows.Views;
 internal sealed class IconSettingsEditor
 {
     public Button PasteButton => _paste;
+    public SegmentedControl StyleSelector => _iconStyle;
     public ListBox Gallery { get; } = new() { BorderThickness = new Thickness(0), Background = Brushes.Transparent };
     public Border Toolbar { get; } = new() { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 6, 12, 8) };
     private readonly TextBlock _role = new() { FontWeight = FontWeights.SemiBold, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -26,8 +27,9 @@ internal sealed class IconSettingsEditor
     private readonly AppIcon _selected = new() { Width = 25, Height = 25, Margin = new Thickness(0, 0, 7, 0) };
     private readonly Button _paste = new() { Content = "Paste image", ToolTip = "Replace the selected icon with an image from the clipboard · Ctrl+V" };
     private readonly Button _browse = new() { Content = "Choose file…" };
-    private readonly Button _reset = new() { Content = "Use default", ToolTip = "Restore the built-in line artwork for the selected icon" };
-    private readonly Dictionary<string, (WrapPanel Row, Button Default, Button Alternate, Func<bool> IsAlternate)> _builtInStyles = new();
+    private readonly Button _reset = new() { Content = "Use default", ToolTip = "Restore the built-in artwork for the selected icon" };
+    private readonly SegmentedControl _iconStyle;
+    private readonly Dictionary<string, (WrapPanel Row, Button Default, Image DefaultPreview, string DefaultAsset, Button Alternate, Image AlternatePreview, string AlternateAsset, Func<bool> IsAlternate)> _builtInStyles = new();
     private readonly ShelfSettings _settings;
     private readonly string _folder;
     private readonly Action _changed;
@@ -48,6 +50,27 @@ internal sealed class IconSettingsEditor
         _paste.SetResourceReference(Control.BackgroundProperty, "Selected");
         foreach (var action in new[] { _paste, _browse, _reset }) actions.Children.Add(action);
         controls.Children.Add(actions);
+        _iconStyle = new SegmentedControl(
+            "Icon style",
+            new[] { "Glass", "Line" },
+            new[] { "Color glass", "Line (monochrome)" },
+            _settings.UseMonochromeIcons ? "Line" : "Glass",
+            new[] { "Default colored glass icon set", "Optional monochrome vector line icon set" });
+        _iconStyle.SelectionChanged += value =>
+        {
+            var monochrome = value == "Line";
+            if (_settings.UseMonochromeIcons == monochrome) return;
+            _settings.UseMonochromeIcons = monochrome;
+            _changed();
+            Sync();
+            _status.Text = monochrome ? "Monochrome line icons active" : "Color glass icons active";
+        };
+        var packRow = new WrapPanel { Margin = new Thickness(0, 5, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var packLabel = new TextBlock { Text = "Built-in set", FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+        packLabel.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+        packRow.Children.Add(packLabel);
+        packRow.Children.Add(_iconStyle);
+        toolbar.Children.Add(packRow);
         AddStyles(toolbar, "Save", "Save clipboard", "Floppy disk", "Bookmark", IconAssets.SaveBookmark,
             () => _settings.UseSaveBookmarkIcon, value => _settings.UseSaveBookmarkIcon = value);
         AddStyles(toolbar, "Downloads", "Downloads", "Down arrow", "Folder + arrow", IconAssets.DownloadsFolder,
@@ -103,7 +126,7 @@ internal sealed class IconSettingsEditor
         _reset.Click += (_, _) =>
         {
             if (Gallery.SelectedItem is not ListBoxItem { Tag: string key } || !_settings.PngIcons.Remove(key)) return;
-            _changed(); Sync(); _status.Text = "Line icon restored";
+            _changed(); Sync(); _status.Text = _settings.UseMonochromeIcons ? "Line icon restored" : "Glass icon restored";
         };
         Gallery.PreviewKeyDown += OnPasteKey;
         Toolbar.PreviewKeyDown += OnPasteKey;
@@ -124,17 +147,20 @@ internal sealed class IconSettingsEditor
         string alternateAsset, Func<bool> isAlternate, Action<bool> setAlternate)
     {
         var row = new WrapPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 5, 0, 0) };
-        _builtInStyles.Add(role, (row, Add(defaultLabel, role, false), Add(alternateLabel, alternateAsset, true), isAlternate));
+        var defaultOption = Add(defaultLabel, role, false);
+        var alternateOption = Add(alternateLabel, alternateAsset, true);
+        _builtInStyles.Add(role, (row, defaultOption.Button, defaultOption.Preview, role, alternateOption.Button, alternateOption.Preview, alternateAsset, isAlternate));
         toolbar.Children.Add(row);
 
-        Button Add(string label, string asset, bool alternate)
+        (Button Button, Image Preview) Add(string label, string asset, bool alternate)
         {
             var content = new StackPanel { Orientation = Orientation.Horizontal };
-            content.Children.Add(new Image
+            var preview = new Image
             {
-                Source = IconAssets.Default(asset), Width = 19, Height = 19, Margin = new Thickness(0, 0, 6, 0),
+                Source = IconAssets.Default(asset, _settings.UseMonochromeIcons), Width = 19, Height = 19, Margin = new Thickness(0, 0, 6, 0),
                 IsHitTestVisible = false
-            });
+            };
+            content.Children.Add(preview);
             content.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
             var button = new Button { Content = content, ToolTip = "Use this built-in icon for " + roleLabel };
             AutomationProperties.SetName(button, label);
@@ -147,7 +173,7 @@ internal sealed class IconSettingsEditor
                 _status.Text = label + " applied to " + roleLabel;
             };
             row.Children.Add(button);
-            return button;
+            return (button, preview);
         }
     }
 
@@ -170,21 +196,26 @@ internal sealed class IconSettingsEditor
 
     public void Sync()
     {
+        var builtInLabel = _settings.UseMonochromeIcons ? "Line icon" : "Glass icon";
+        _iconStyle.Select(_settings.UseMonochromeIcons ? "Line" : "Glass");
+        _iconStyle.IsEnabled = !_busy;
         foreach (ListBoxItem item in Gallery.Items)
         {
-            var status = _settings.PngIcons.ContainsKey((string)item.Tag) ? "Custom image" : "Line icon";
+            var status = _settings.PngIcons.ContainsKey((string)item.Tag) ? "Custom image" : builtInLabel;
             if (AutomationProperties.GetItemStatus(item) != status) AutomationProperties.SetItemStatus(item, status);
         }
         if (Gallery.SelectedItem is not ListBoxItem { Tag: string key } selected) return;
         _selected.Kind = key;
         var custom = _settings.PngIcons.ContainsKey(key);
-        _role.Text = AutomationProperties.GetName(selected) + (custom ? "  ·  Custom image" : "  ·  Line icon");
+        _role.Text = AutomationProperties.GetName(selected) + (custom ? "  ·  Custom image" : "  ·  " + builtInLabel);
         _reset.IsEnabled = !_busy && custom;
         _paste.IsEnabled = _browse.IsEnabled = Gallery.IsEnabled = !_busy;
         foreach (var (role, styles) in _builtInStyles)
         {
             styles.Row.Visibility = key == role ? Visibility.Visible : Visibility.Collapsed;
             if (key != role) continue;
+            styles.DefaultPreview.Source = IconAssets.Default(styles.DefaultAsset, _settings.UseMonochromeIcons);
+            styles.AlternatePreview.Source = IconAssets.Default(styles.AlternateAsset, _settings.UseMonochromeIcons);
             styles.Default.IsEnabled = styles.Alternate.IsEnabled = !_busy;
             var alternate = styles.IsAlternate();
             MarkStyle(styles.Default, !custom && !alternate);

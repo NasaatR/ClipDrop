@@ -16,7 +16,9 @@ public static class IconAssets
     internal const string SaveBookmark = "SaveBookmark";
     private static string _root = "";
     private static readonly Dictionary<string, BitmapSource?> Cache = new();
-    private static readonly Dictionary<string, BitmapSource?> BuiltIn = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, BitmapSource?> NeutralCache = new();
+    private static readonly Dictionary<string, BitmapSource?> BuiltInGlass = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, BitmapSource?> BuiltInLine = new(StringComparer.Ordinal);
     internal static long Revision { get; private set; }
 
     public static void Initialize(string dataRoot)
@@ -78,12 +80,37 @@ public static class IconAssets
     internal static void Adopt(string hash, BitmapSource preview)
     {
         if (Cache.TryGetValue(hash, out var cached) && cached is null) Revision++;
+        NeutralCache.Remove(hash);
         CacheIcon(hash, preview);
     }
 
-    internal static BitmapSource? Default(string role)
+    internal static BitmapSource? Default(string role, bool monochrome = false) =>
+        monochrome ? DefaultLine(role) : DefaultGlass(role) ?? DefaultLine(role);
+
+    private static BitmapSource? DefaultGlass(string role)
     {
-        if (BuiltIn.TryGetValue(role, out var image)) return image;
+        if (BuiltInGlass.TryGetValue(role, out var image)) return image;
+        var resource = Application.GetResourceStream(new Uri(
+            "/ClipDrop;component/Assets/Glass/" + role + ".png", UriKind.Relative));
+        using var stream = resource?.Stream;
+        if (stream is not null)
+        {
+            var bitmap = new BitmapImage();
+            bitmap.BeginInit();
+            bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            bitmap.DecodePixelWidth = 128;
+            bitmap.StreamSource = stream;
+            bitmap.EndInit();
+            bitmap.Freeze();
+            image = bitmap;
+        }
+        BuiltInGlass[role] = image;
+        return image;
+    }
+
+    private static BitmapSource? DefaultLine(string role)
+    {
+        if (BuiltInLine.TryGetValue(role, out var image)) return image;
         // Original vector paths ship in Icons.xaml, including both icon variants.
         // A contrasting keyline keeps one frozen image legible on mixed palettes.
         if (Application.Current.TryFindResource(role + "Icon") is Geometry geometry)
@@ -104,7 +131,7 @@ public static class IconAssets
             bitmap.Render(visual); bitmap.Freeze();
             image = bitmap;
         }
-        BuiltIn[role] = image;
+        BuiltInLine[role] = image;
         return image;
     }
 
@@ -114,7 +141,7 @@ public static class IconAssets
         using var input = new MemoryStream(bytes, false);
         if (Decode(input) is null) throw new InvalidDataException("Choose a valid PNG up to 2048 × 2048 pixels.");
     }
-    public static void Refresh() { Cache.Clear(); Revision++; }
+    public static void Refresh() { Cache.Clear(); NeutralCache.Clear(); Revision++; }
     private static BitmapSource? Decode(Stream stream)
     {
         var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
@@ -127,11 +154,11 @@ public static class IconAssets
         if (frame.PixelWidth >= frame.PixelHeight) image.DecodePixelWidth = Math.Min(128, frame.PixelWidth);
         else image.DecodePixelHeight = Math.Min(128, frame.PixelHeight);
         image.EndInit(); image.Freeze();
-        return NeutralIcon(image);
+        return image;
     }
     internal static BitmapSource NeutralIcon(BitmapSource source)
     {
-        // Preserve the managed PNG and its alpha. Only the small UI copy is neutral.
+        // Preserve the managed PNG and its alpha. Only the monochrome UI copy is neutral.
         var bitmap = new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
         var stride = checked(bitmap.PixelWidth * 4);
         var pixels = new byte[checked(stride * bitmap.PixelHeight)];
@@ -142,27 +169,35 @@ public static class IconAssets
         result.Freeze();
         return result;
     }
-    public static BitmapSource? Get(string? hash)
+    public static BitmapSource? Get(string? hash, bool monochrome = false)
     {
         if (hash is null || hash.Length != 64 || !hash.All(Uri.IsHexDigit) || _root.Length == 0) return null;
-        if (Cache.TryGetValue(hash, out var cached)) return cached;
-        BitmapSource? image = null;
-        try
+        if (!Cache.TryGetValue(hash, out var image))
         {
-            var path = Path.Combine(_root, hash + ".png");
-            if ((File.GetAttributes(_root) & FileAttributes.ReparsePoint) == 0 &&
-                (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0)
+            image = null;
+            try
             {
-                using var file = File.OpenRead(path);
-                if (file.Length <= 5 * 1024 * 1024 && Convert.ToHexString(SHA256.HashData(file)).Equals(hash, StringComparison.OrdinalIgnoreCase))
+                var path = Path.Combine(_root, hash + ".png");
+                if ((File.GetAttributes(_root) & FileAttributes.ReparsePoint) == 0 &&
+                    (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0)
                 {
-                    file.Position = 0;
-                    image = Decode(file);
+                    using var file = File.OpenRead(path);
+                    if (file.Length <= 5 * 1024 * 1024 && Convert.ToHexString(SHA256.HashData(file)).Equals(hash, StringComparison.OrdinalIgnoreCase))
+                    {
+                        file.Position = 0;
+                        image = Decode(file);
+                    }
                 }
             }
+            catch (Exception ex) when (ex is FileFormatException or IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException or System.Runtime.InteropServices.COMException) { }
+            CacheIcon(hash, image);
         }
-        catch (Exception ex) when (ex is FileFormatException or IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException or System.Runtime.InteropServices.COMException) { }
-        CacheIcon(hash, image); return image;
+        if (!monochrome || image is null) return image;
+        if (NeutralCache.TryGetValue(hash, out var neutral)) return neutral;
+        neutral = NeutralIcon(image);
+        if (NeutralCache.Count >= 64) NeutralCache.Remove(NeutralCache.Keys.First());
+        NeutralCache[hash] = neutral;
+        return neutral;
     }
     private static void CacheIcon(string hash, BitmapSource? image)
     {

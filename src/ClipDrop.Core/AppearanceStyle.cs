@@ -12,6 +12,8 @@ public class AppearanceStyle
     public bool UseDownloadsFolderIcon { get; set; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool UseSaveBookmarkIcon { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UseMonochromeIcons { get; set; }
     public string Theme { get; set; } = "Dark";
     public string DockPalette { get; set; } = "Shared";
     public string LibraryPalette { get; set; } = "Shared";
@@ -52,6 +54,7 @@ public class AppearanceStyle
         target.PngIcons = new Dictionary<string, string>(PngIcons);
         target.UseDownloadsFolderIcon = UseDownloadsFolderIcon;
         target.UseSaveBookmarkIcon = UseSaveBookmarkIcon;
+        target.UseMonochromeIcons = UseMonochromeIcons;
         target.Theme = Theme; target.DockPalette = DockPalette; target.LibraryPalette = LibraryPalette;
         target.DockColor = DockColor; target.LibraryColor = LibraryColor; target.AccentColor = AccentColor;
         target.SharedBackgroundColor = SharedBackgroundColor;
@@ -61,6 +64,7 @@ public class AppearanceStyle
     }
     public bool EquivalentTo(AppearanceStyle other) =>
         UseDownloadsFolderIcon == other.UseDownloadsFolderIcon && UseSaveBookmarkIcon == other.UseSaveBookmarkIcon &&
+        UseMonochromeIcons == other.UseMonochromeIcons &&
         PngIcons.Count == other.PngIcons.Count && PngIcons.All(p => other.PngIcons.TryGetValue(p.Key, out var hash) && hash == p.Value) &&
         (Theme, DockPalette, LibraryPalette, DockColor, LibraryColor, AccentColor, SharedBackgroundColor, FontSize, RowSpacing, CornerRadius, DockButtonSize, DockSpacing, DockRadius, DockOpacity, IdleDockOpacity) ==
         (other.Theme, other.DockPalette, other.LibraryPalette, other.DockColor, other.LibraryColor, other.AccentColor, other.SharedBackgroundColor, other.FontSize, other.RowSpacing, other.CornerRadius, other.DockButtonSize, other.DockSpacing, other.DockRadius, other.DockOpacity, other.IdleDockOpacity);

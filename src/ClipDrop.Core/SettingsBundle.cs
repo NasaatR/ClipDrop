@@ -245,6 +245,7 @@ public static class SettingsBundle
         Compare("Window height", nameof(ShelfSettings.Height), current.Height, incoming.Height);
         Compare("Downloads folder icon", nameof(ShelfSettings.UseDownloadsFolderIcon), current.UseDownloadsFolderIcon, incoming.UseDownloadsFolderIcon);
         Compare("Save bookmark icon", nameof(ShelfSettings.UseSaveBookmarkIcon), current.UseSaveBookmarkIcon, incoming.UseSaveBookmarkIcon);
+        Compare("Monochrome line icons", nameof(ShelfSettings.UseMonochromeIcons), current.UseMonochromeIcons, incoming.UseMonochromeIcons);
         Compare("Custom icons", "Count", current.PngIcons.Count, incoming.PngIcons.Count);
         Compare("Saved styles", "Count", current.SavedStyles.Count, incoming.SavedStyles.Count);
 
@@ -330,7 +331,7 @@ public static class SettingsBundle
         if (formatName is not ("ClipDrop.Settings" or "ClipDrop.SettingsDefaults") || versionNumber != 1)
             throw new NotSupportedException("Unsupported settings file. Use a matching ClipDrop version.");
         if (preferences.ValueKind != JsonValueKind.Object || typeof(ShelfSettings).GetProperties()
-            .Where(p => p.CanWrite && !InteractionSettings.AdditiveFields.Contains(p.Name) && p.Name is not (nameof(ShelfSettings.SiteRoutes) or nameof(ShelfSettings.RoutingSinceUtc) or nameof(ShelfSettings.ShareXWatchFolder) or nameof(ShelfSettings.ShareXWatchSinceUtc) or nameof(ShelfSettings.DockDirection) or nameof(ShelfSettings.MatchDownloadsDockSize) or nameof(ShelfSettings.UseDownloadsFolderIcon) or nameof(ShelfSettings.UseSaveBookmarkIcon)))
+            .Where(p => p.CanWrite && !InteractionSettings.AdditiveFields.Contains(p.Name) && p.Name is not (nameof(ShelfSettings.SiteRoutes) or nameof(ShelfSettings.RoutingSinceUtc) or nameof(ShelfSettings.ShareXWatchFolder) or nameof(ShelfSettings.ShareXWatchSinceUtc) or nameof(ShelfSettings.DockDirection) or nameof(ShelfSettings.MatchDownloadsDockSize) or nameof(ShelfSettings.UseDownloadsFolderIcon) or nameof(ShelfSettings.UseSaveBookmarkIcon) or nameof(ShelfSettings.UseMonochromeIcons)))
             .Any(p => !preferences.TryGetProperty(p.Name, out _)))
             throw new InvalidDataException("The settings snapshot is incomplete. Export it again from ClipDrop.");
         var package = document.RootElement.Deserialize<SettingsPackage>(Json)

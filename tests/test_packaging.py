@@ -91,6 +91,7 @@ class PackagingTests(unittest.TestCase):
         resources = {element.get(key) for element in xaml.getroot() if (element.text or "").strip()}
         for name in names | {"SaveBookmark", "DownloadsFolder"}:
             self.assertIn(name + "Icon", resources)
+            self.assertTrue((WINDOWS / "Assets/Glass" / f"{name}.png").is_file(), f"Missing glass icon: {name}.png")
 
     def test_achromatic_xaml_svg_and_companion_styles(self):
         paths = [*WINDOWS.glob("*.xaml"), *WINDOWS.glob("Views/*.xaml"), *WINDOWS.glob("Assets/*.svg"),
@@ -248,9 +249,9 @@ class CompanionTests(unittest.TestCase):
             if {"bin", "obj"}.intersection(path.parts):
                 continue
             source = path.read_text(encoding="utf-8")
-            self.assertNotRegex(source, r"(?i)EmojiGlyphs|Assets[/\\]Glass|seguiemj\.ttf")
+            self.assertNotRegex(source, r"(?i)EmojiGlyphs|seguiemj\.ttf")
             self.assertNotRegex(source, r"BorderThickness\s*=\s*new(?: Thickness)?\(\s*[1-9][\d.]*\s*,\s*0\s*,\s*0\s*,\s*0\s*\)")
-        self.assertFalse(any((WINDOWS / "Assets/Glass").glob("*.png")))
+        self.assertEqual(len(list((WINDOWS / "Assets/Glass").glob("*.png"))), 30)
         self.assertIn("ClipDrop.svg", (ROOT / "tools/brand_icon.py").read_text(encoding="utf-8"))
         self.assertNotRegex((ROOT / "browser/chrome/popup.css").read_text(encoding="utf-8"),
                             r"(?i)border-(left|inline-start)(?:-[a-z]+)?\s*:")

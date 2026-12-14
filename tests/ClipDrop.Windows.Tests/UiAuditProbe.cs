@@ -222,6 +222,34 @@ internal static class UiAuditProbe
                 "An invalid second import retains the prior undo and leaves the original settings recoverable");
 
             render?.Invoke((FrameworkElement)settings.Content, Path.Combine(output, "settings-audit-backups-dark.png"));
+            settings.ShowSection("Icons");
+            UiProbe.Pump();
+            static bool HasColoredPixels(object? resource)
+            {
+                if (resource is not BitmapSource src) return false;
+                var bgra = new FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
+                var stride = bgra.PixelWidth * 4;
+                var buf = new byte[stride * bgra.PixelHeight];
+                bgra.CopyPixels(buf, stride, 0);
+                for (var i = 0; i < buf.Length; i += 4)
+                    if (buf[i + 3] > 20 && (buf[i] != buf[i + 1] || buf[i + 1] != buf[i + 2])) return true;
+                return false;
+            }
+            var iconStyle = UiProbe.Find<SegmentedControl>(settings, c => AutomationProperties.GetName(c) == "Icon style");
+            var glassSave = Application.Current.Resources["IconImage.Save"];
+            check(!state.Settings.UseMonochromeIcons && iconStyle.Options.Count == 2 && HasColoredPixels(glassSave),
+                "Icons default to the colored glass pack while chrome stays neutral monochrome");
+            render?.Invoke((FrameworkElement)settings.Content, Path.Combine(output, "settings-audit-icons-glass.png"));
+            iconStyle.SelectIndex(1);
+            UiProbe.Pump();
+            var monoSave = Application.Current.Resources["IconImage.Save"];
+            check(state.Settings.UseMonochromeIcons && !ReferenceEquals(glassSave, monoSave) && !HasColoredPixels(monoSave),
+                "Icon style switches live to optional monochrome line icons");
+            render?.Invoke((FrameworkElement)settings.Content, Path.Combine(output, "settings-audit-icons-line.png"));
+            iconStyle.SelectIndex(0);
+            UiProbe.Pump();
+            check(!state.Settings.UseMonochromeIcons && ReferenceEquals(glassSave, Application.Current.Resources["IconImage.Save"]),
+                "Icon style restores the cached colored glass icons cleanly");
             settings.ShowSection("Dock");
             UiProbe.Pump();
             render?.Invoke((FrameworkElement)settings.Content, Path.Combine(output, "settings-audit-dock-dark.png"));

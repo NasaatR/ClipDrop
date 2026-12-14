@@ -107,6 +107,9 @@ internal static class Round2Probe
             UiProbe.Pump();
             check(list.Items.Count == 1 && ((ItemRow)list.Items[0]).Item == beta, "Reopen reindexes hidden changes and pending search text");
             search.Clear();
+            // Default colored glass icons render non-gray pixels; switching to the optional monochrome icon set
+            // verifies that window chrome remains strictly neutral R=G=B even with a saturated custom AccentColor.
+            state.Settings.UseMonochromeIcons = true;
             foreach (var theme in new[] { "Dark", "Light", "Midnight" })
             {
                 state.Settings.Theme = theme;
@@ -119,8 +122,10 @@ internal static class Round2Probe
                 var frame = BitmapFrame.Create(input, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
                 var count = NonGray(frame);
                 check(count == 0 && frame.PixelWidth > 200 && frame.PixelHeight > 200,
-                    $"{theme} text-only Library capture has {count} non-gray pixels");
+                    $"{theme} text-only Library capture (monochrome icon set) has {count} non-gray pixels");
             }
+            state.Settings.UseMonochromeIcons = false;
+            session.ChangeSettings();
             TestMotion(check);
         }
         finally { library.Hide(); Motion.Enabled = originalMotion; }

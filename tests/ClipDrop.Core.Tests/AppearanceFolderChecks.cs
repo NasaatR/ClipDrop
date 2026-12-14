@@ -85,27 +85,29 @@ internal static class AppearanceFolderChecks
         catch (InvalidDataException) { check(true, "An appearance pack with a replaced PNG is rejected before install"); }
         check(!AppearanceBundle.RestoreDefault(new ShelfSettings()), "A fresh profile inherits factory appearance until a personal default is stored");
 
-        check(!compatible.Settings.UseDownloadsFolderIcon && !compatible.Settings.UseSaveBookmarkIcon && new ShelfSettings().EquivalentTo(new AppearanceStyle()),
-            "Older settings and fresh installs retain the default Save and Downloads icons");
+        check(!compatible.Settings.UseDownloadsFolderIcon && !compatible.Settings.UseSaveBookmarkIcon && !compatible.Settings.UseMonochromeIcons && new ShelfSettings().EquivalentTo(new AppearanceStyle()),
+            "Older settings and fresh installs retain the default colored Save and Downloads icons");
         personal.UseDownloadsFolderIcon = true;
         personal.UseSaveBookmarkIcon = true;
+        personal.UseMonochromeIcons = true;
         check(!personal.Snapshot().EquivalentTo(style),
             "Built-in icon changes affect appearance preset comparison");
-        var variant = AppearanceBundle.Decode(AppearanceBundle.Export(personal, target, "3.6 Preview", true));
+        var variant = AppearanceBundle.Decode(AppearanceBundle.Export(personal, target, "4.7 Preview", true));
         variant.Style.CopyTo(destination.Settings);
-        check(destination.Settings.UseDownloadsFolderIcon && destination.Settings.UseSaveBookmarkIcon && variant.Icons.Count == 1,
-            "Appearance packs restore both built-in variants without embedding their resources");
+        check(destination.Settings.UseDownloadsFolderIcon && destination.Settings.UseSaveBookmarkIcon && destination.Settings.UseMonochromeIcons && variant.Icons.Count == 1,
+            "Appearance packs restore built-in variants and monochrome icon set choice without embedding resources");
         AppearanceBundle.SaveDefault(destination.Settings);
         appearanceStore.Save(destination);
         var reopenedVariant = new StateStore(target).Load().Settings;
         new AppearanceStyle().CopyTo(reopenedVariant);
-        check(!reopenedVariant.UseDownloadsFolderIcon && !reopenedVariant.UseSaveBookmarkIcon &&
-            AppearanceBundle.RestoreDefault(reopenedVariant) && reopenedVariant.UseDownloadsFolderIcon && reopenedVariant.UseSaveBookmarkIcon,
-            "Factory reset and personal defaults restore both icon choices after reopening");
+        check(!reopenedVariant.UseDownloadsFolderIcon && !reopenedVariant.UseSaveBookmarkIcon && !reopenedVariant.UseMonochromeIcons &&
+            AppearanceBundle.RestoreDefault(reopenedVariant) && reopenedVariant.UseDownloadsFolderIcon && reopenedVariant.UseSaveBookmarkIcon && reopenedVariant.UseMonochromeIcons,
+            "Factory reset and personal defaults restore built-in icon and monochrome set choices after reopening");
         var variantBackedUp = SettingsBundle.Decode(SettingsBundle.Export(reopenedVariant, target));
-        check(variantBackedUp.Settings.UseDownloadsFolderIcon && variantBackedUp.Settings.UseSaveBookmarkIcon &&
-            variantBackedUp.Settings.SavedStyles.Single().Style.UseDownloadsFolderIcon && variantBackedUp.Settings.SavedStyles.Single().Style.UseSaveBookmarkIcon,
-            "Full settings backups carry the current and saved built-in icon choices");
+        check(variantBackedUp.Settings.UseDownloadsFolderIcon && variantBackedUp.Settings.UseSaveBookmarkIcon && variantBackedUp.Settings.UseMonochromeIcons &&
+            variantBackedUp.Settings.SavedStyles.Single().Style.UseDownloadsFolderIcon && variantBackedUp.Settings.SavedStyles.Single().Style.UseSaveBookmarkIcon &&
+            variantBackedUp.Settings.SavedStyles.Single().Style.UseMonochromeIcons,
+            "Full settings backups carry the current and saved built-in icon and icon-set choices");
 
         var folder = Path.Combine(root, "screenshots"); var monthly = Path.Combine(folder, "2026-11"); Directory.CreateDirectory(monthly);
         var since = DateTimeOffset.UtcNow.AddMinutes(-1);

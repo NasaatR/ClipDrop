@@ -16,7 +16,11 @@ namespace ClipDrop.Windows.Services;
 // the video thumbnail queue. Frozen bitmaps are shared by all display copies.
 public static class ShellFileIcons
 {
-    public sealed record Icon(BitmapSource Image, bool IsGeneric);
+    public static volatile bool UseMonochromeIcons;
+    public sealed record Icon(BitmapSource ColorImage, bool IsGeneric, BitmapSource MonochromeImage)
+    {
+        public BitmapSource Image => UseMonochromeIcons ? MonochromeImage : ColorImage;
+    }
     private sealed record Request(string Path, bool PerFile, TaskCompletionSource<Icon?> Completion);
     private sealed class Entry
     {
@@ -101,7 +105,7 @@ public static class ShellFileIcons
                 try
                 {
                     var value = Read(request.Path, request.PerFile);
-                    request.Completion.TrySetResult(value is null ? null : new Icon(value.Value.Image, value.Value.Index == generic));
+                    request.Completion.TrySetResult(value is null ? null : new Icon(value.Value.Color, value.Value.Index == generic, value.Value.Monochrome));
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 { request.Completion.TrySetResult(null); }
@@ -109,7 +113,7 @@ public static class ShellFileIcons
         }
         finally { if (initialized) CoUninitialize(); }
     }
-    private static (BitmapSource Image, int Index)? Read(string path, bool perFile)
+    private static (BitmapSource Color, BitmapSource Monochrome, int Index)? Read(string path, bool perFile)
     {
         var info = new FileInfoNative();
         try
@@ -117,7 +121,8 @@ public static class ShellFileIcons
             // USEFILEATTRIBUTES looks up associations without opening every document.
             if (SHGetFileInfo(path, 0x80, out info, (uint)Marshal.SizeOf<FileInfoNative>(), 0x100u | (perFile ? 0u : 0x10u)) == UIntPtr.Zero || info.Icon == IntPtr.Zero) return null;
             var image = Imaging.CreateBitmapSourceFromHIcon(info.Icon, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
-            return (IconAssets.NeutralIcon(image), info.Index);
+            image.Freeze();
+            return (image, IconAssets.NeutralIcon(image), info.Index);
         }
         finally { if (info.Icon != IntPtr.Zero) DestroyIcon(info.Icon); }
     }

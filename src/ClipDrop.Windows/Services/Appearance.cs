@@ -12,7 +12,7 @@ public static class Appearance
         public string Feedback = "";
         public Color Raised, Ink, Muted;
         public long IconRevision = -1;
-        public Dictionary<string, (string? Hash, string Asset)>? IconChoices;
+        public Dictionary<string, (string? Hash, string Asset, bool Monochrome)>? IconChoices;
     }
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ResourceDictionary, Applied> AppliedStyles = new();
     public static double Bound(double value, double min, double max, double fallback) => double.IsFinite(value) ? Math.Clamp(value, min, max) : fallback;
@@ -29,6 +29,7 @@ public static class Appearance
             choices.Clear();
             applied.IconRevision = IconAssets.Revision;
         }
+        ShellFileIcons.UseMonochromeIcons = settings.UseMonochromeIcons;
         foreach (var role in Views.AppIcon.Roles)
         {
             settings.PngIcons.TryGetValue(role.Key, out var hash);
@@ -38,10 +39,10 @@ public static class Appearance
                 "Save" when settings.UseSaveBookmarkIcon => IconAssets.SaveBookmark,
                 _ => role.Key
             };
-            var choice = (hash, asset);
+            var choice = (hash, asset, settings.UseMonochromeIcons);
             if (choices.TryGetValue(role.Key, out var previous) && previous == choice) continue;
             var key = "IconImage." + role.Key;
-            var image = IconAssets.Get(hash) ?? IconAssets.Default(asset);
+            var image = IconAssets.Get(hash, settings.UseMonochromeIcons) ?? IconAssets.Default(asset, settings.UseMonochromeIcons);
             if (!ReferenceEquals(resources[key], image)) resources[key] = image;
             choices[role.Key] = choice;
         }

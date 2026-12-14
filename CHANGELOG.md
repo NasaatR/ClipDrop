@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.7 Preview
+
+- **Color Glass Icons Restored by Default + Optional Monochrome Line Set:** Restored the original 30 colored frosted-glass PNG icons (electric-blue Save floppy/bookmark, bright-orange Downloads arrow/folder, red-lit Keep pushpin, and full-color role artwork), colored `ClipDrop.ico`, and full-color Windows file & custom PNG icons as the default. Kept the 30 monochrome vector line icons as an instant 1-click option in **Settings → Icons → Built-in set** (`Color glass` / `Line (monochrome)`), persisted in appearance presets, defaults, and portable snapshots while keeping all window chrome strictly neutral monochrome.
+- **Chrome Companion MV3 Popup Width Fix:** Prevented Chrome MV3 AutoResize from clamping the popup width to 320 px on 25×25 / 100×100 bootstrap frames (`popup.html` / `popup.css` / `popup.mjs`).
+
 ## 4.6 Preview
 
 - The native host checks UTF-8 frames and confirms the saved revision. The companion retries busy hosts and shows pending or incomplete syncs. Site sharing is off until you enable it.

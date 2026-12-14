@@ -2,6 +2,12 @@
 
 Detailed version-by-version notes moved from [README.md](../README.md). See also [CHANGELOG.md](../CHANGELOG.md).
 
+## New in 4.7 Preview
+
+- Restored the 30 colored frosted-glass PNG icons (electric-blue Save floppy/bookmark, bright-orange Downloads arrow/folder, red-lit Keep pushpin, and full-color role artwork), colored `ClipDrop.ico`, and full-color Windows shell & custom PNG icons as the default.
+- Kept the 30 monochrome vector line icons as an instant 1-click optional set in **Settings → Icons → Built-in set** (`Color glass` / `Line (monochrome)`), persisted in appearance presets, defaults, and portable snapshots while window chrome stays strictly neutral monochrome.
+- Fixed Chrome MV3 popup AutoResize clamping to 320 px on initial 25×25 / 100×100 bootstrap frames.
+
 ## New in 4.6 Preview
 
 - The native host checks UTF-8 frames and confirms the saved revision. The companion retries busy hosts and shows pending or incomplete syncs. Site sharing is off until you enable it.

@@ -177,8 +177,29 @@ internal static class InteractionProbe
             "The Icons section displays multiple live icon tiles per row");
         var floppy = UiProbe.Find<Button>(window, b => AutomationProperties.GetName(b) == "Floppy disk");
         var bookmark = UiProbe.Find<Button>(window, b => AutomationProperties.GetName(b) == "Bookmark");
+        var iconStyle = UiProbe.Find<SegmentedControl>(window, c => AutomationProperties.GetName(c) == "Icon style");
         var originalSave = Application.Current.Resources["IconImage.Save"];
-        check(floppy.IsVisible && bookmark.IsVisible, "Save variants are immediately available in Icons");
+        check(floppy.IsVisible && bookmark.IsVisible && iconStyle.IsVisible && !settings.UseMonochromeIcons,
+            "Save variants and Color glass default icon style are immediately available in Icons");
+        static bool HasColoredPixels(object? resource)
+        {
+            if (resource is not System.Windows.Media.Imaging.BitmapSource src) return false;
+            var bgra = new System.Windows.Media.Imaging.FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
+            var stride = bgra.PixelWidth * 4;
+            var buf = new byte[stride * bgra.PixelHeight];
+            bgra.CopyPixels(buf, stride, 0);
+            for (var i = 0; i < buf.Length; i += 4)
+                if (buf[i + 3] > 20 && (buf[i] != buf[i + 1] || buf[i + 1] != buf[i + 2])) return true;
+            return false;
+        }
+        check(HasColoredPixels(originalSave), "Default Save icon renders the colored frosted-glass artwork");
+        iconStyle.SelectIndex(1); UiProbe.Pump();
+        var monochromeSave = Application.Current.Resources["IconImage.Save"];
+        check(settings.UseMonochromeIcons && !ReferenceEquals(originalSave, monochromeSave) && !HasColoredPixels(monochromeSave),
+            "Selecting Line (monochrome) switches live icons to monochrome line artwork");
+        iconStyle.SelectIndex(0); UiProbe.Pump();
+        check(!settings.UseMonochromeIcons && ReferenceEquals(originalSave, Application.Current.Resources["IconImage.Save"]),
+            "Selecting Color glass restores the cached colored glass artwork");
         UiProbe.Click(bookmark);
         check(settings.UseSaveBookmarkIcon && !ReferenceEquals(originalSave, Application.Current.Resources["IconImage.Save"]) &&
             AutomationProperties.GetItemStatus(bookmark) == "Current style", "Bookmark selection switches the live Save artwork");

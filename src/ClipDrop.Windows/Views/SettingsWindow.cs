@@ -318,6 +318,7 @@ public sealed partial class SettingsWindow : Window
         _syncControls.Add(_iconEditor.Sync);
         _section.Children.Add(_iconEditor.Gallery);
         RegisterSearch("Icon gallery", _iconEditor.Gallery);
+        RegisterSearch("Icon style", _iconEditor.StyleSelector, "icon style color glass monochrome line иконки цветные чёрно-белые стиль");
         RegisterSearch("Paste image", _iconEditor.PasteButton);
         Group("Icon packs");
         var packLinks = appearanceActions.CreatePackLinks();
