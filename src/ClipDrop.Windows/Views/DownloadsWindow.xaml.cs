@@ -206,17 +206,14 @@ public partial class DownloadsWindow : Window
             {
                 var path = items[i].FilePath;
                 if (string.IsNullOrEmpty(path)) throw new FileNotFoundException();
-                var status = LocalPathGuard.CheckSafeLocalEntry(path, allowDirectory: false, out var safePath, out _);
-                if (status == LocalPathStatus.Missing) throw new FileNotFoundException();
-                if (status == LocalPathStatus.Unsafe) throw new InvalidOperationException("Network or redirected file paths cannot be saved.");
-                fresh[i] = ShelfItem.FromPath(safePath);
+                fresh[i] = ShelfItem.FromPath(path, allowDirectory: false);
             }
             var added = _session.Add(fresh, pin: false);
-            var accepted = fresh.Count(source => _session.State.Items.Any(i => i.SameContent(source)));
+            var accepted = _session.Accepted(fresh, out var complete).Length;
             if (accepted == 0) return;
             if (_session.TrySave())
             {
-                if (accepted < fresh.Length)
+                if (!complete)
                     _session.Notify($"Library full · {accepted} of {fresh.Length} accepted. Free space and retry.");
                 else
                     _session.Notify(added > 0 ? $"Saved {added} to Library" : "Already in Library");
@@ -354,6 +351,10 @@ public partial class DownloadsWindow : Window
     private void OnKey(object sender, KeyEventArgs e)
     {
         var key = Shortcuts.Read(e);
+        if (e.IsRepeat && (key is Key.Escape or Key.Enter or Key.Apps ||
+            key == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift ||
+            key is Key.C or Key.A && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)))
+        { e.Handled = true; return; }
         if (key == Key.Escape) { Dismiss(); e.Handled = true; }
         else if ((key == Key.Apps || key == Key.F10 && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) && Files.SelectedItem is Row row)
         {
@@ -367,7 +368,7 @@ public partial class DownloadsWindow : Window
         }
         else if (key == Key.C && Keyboard.Modifiers == ModifierKeys.Control) { Copy(Selected()); e.Handled = true; }
         else if (key == Key.A && Keyboard.Modifiers == ModifierKeys.Control) { SelectAllRows(); e.Handled = true; }
-        else if (key == Key.Enter && !e.IsRepeat && Keyboard.Modifiers is (ModifierKeys.None or ModifierKeys.Shift) && !IsRowAction(e.OriginalSource as DependencyObject) && Selected() is { Length: 1 } items)
+        else if (key == Key.Enter && Keyboard.Modifiers is (ModifierKeys.None or ModifierKeys.Shift) && !IsRowAction(e.OriginalSource as DependencyObject) && Selected() is { Length: 1 } items)
         {
             if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) RevealSelectedFolder();
             else Open(items[0]);

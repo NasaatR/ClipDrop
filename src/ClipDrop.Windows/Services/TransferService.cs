@@ -33,17 +33,18 @@ public sealed class TransferService
             internalOnly.SetData("NasaatR.ClipDrop.Internal", "1");
             return internalOnly;
         }
-        var data = Build(items);
-        var paths = new List<string>();
-        foreach (var item in items.Where(i => i.FilePath is not null))
-        {
-            var status = LocalPathGuard.CheckSafeLocalEntry(item.FilePath, allowDirectory: true, out var normalized, out _);
-            if (status == LocalPathStatus.Missing) throw new FileNotFoundException("An original file is unavailable.");
-            if (status == LocalPathStatus.Unsafe) throw new InvalidOperationException("Network or redirected file paths cannot be transferred.");
-            paths.Add(normalized);
-        }
-        if (paths.Count > 0) { var files = new StringCollection(); files.AddRange(paths.ToArray()); data.SetFileDropList(files); }
+        var data = Build(items, forDrag: true);
         if (internalSource) data.SetData("NasaatR.ClipDrop.Internal", "1"); return data;
+    }
+
+    // Shell paths may carry the extended-length prefix. Unwrap only an
+    // unambiguous drive path. Callers must still validate the local file.
+    internal static string ShellPath(string? path)
+    {
+        if (path is null) return "";
+        if (!path.StartsWith(@"\\?\", StringComparison.Ordinal) || path.Contains('/')) return path;
+        var local = path[4..];
+        return LocalPathGuard.IsUnambiguousDrivePath(local) ? local : path;
     }
 
     public List<ShelfItem> Import(IDataObject data, bool browserDrop = false, List<AssetLease>? createdOwnedAssets = null)
@@ -54,14 +55,16 @@ public sealed class TransferService
             return new List<ShelfItem> { ShelfItem.FromText(ownText) };
         if (data.GetDataPresent(DataFormats.FileDrop) && data.GetData(DataFormats.FileDrop) is string[] paths)
         {
-            foreach (var path in paths) result.Add(ShelfItem.FromPath(path));
+            foreach (var path in paths) result.Add(ShelfItem.FromPath(ShellPath(path)));
             if (browserDrop && result.Count > 0 && result.All(IsShortcut) && BrowserImageData.Read(data) is { } imageSource)
                 return new() { imageSource };
             return result;
         }
         if (ImportClipboardImage(data, createdOwnedAssets) is { } image) return new() { image };
 
-        var sourceImage = BrowserImageData.Read(data);
+        // A delayed OLE provider can render text only once. Reuse that same
+        // STA read if the source has no image or virtual file representation.
+        var sourceImage = BrowserImageData.Read(data, out var text);
         try
         {
             var virtualFiles = VirtualFileReader.Read(data, _assets.Root);
@@ -80,11 +83,11 @@ public sealed class TransferService
                 return virtualFiles;
             }
         }
-        catch (Exception ex) when (browserDrop && sourceImage is not null && ex is IOException or System.Runtime.InteropServices.COMException or NotSupportedException)
+        catch (Exception ex) when (browserDrop && sourceImage is not null && ex.HResult != NativeClipboard.CannotOpen &&
+            ex is IOException or System.Runtime.InteropServices.COMException or NotSupportedException)
         { return new() { sourceImage }; }
         if (sourceImage is not null) return new() { sourceImage };
 
-        var text = BrowserImageData.Text(data);
         if (!string.IsNullOrEmpty(text)) result.Add(ShelfItem.FromText(text));
         return result;
     }
@@ -106,15 +109,21 @@ public sealed class TransferService
                     return CacheImage(bytes, createdOwnedAssets);
                 }
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or ArgumentException or FormatException or System.Runtime.InteropServices.ExternalException or OverflowException) { }
+            catch (Exception ex) when (IsUnreadableImage(ex)) { }
         }
         if (data.GetDataPresent(DataFormats.Bitmap))
         {
             try { if (data.GetData(DataFormats.Bitmap) is BitmapSource bitmap) return CacheImage(ImageFiles.Encode(bitmap), createdOwnedAssets); }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or ArgumentException or FormatException or System.Runtime.InteropServices.ExternalException or OverflowException) { }
+            catch (Exception ex) when (IsUnreadableImage(ex)) { }
         }
         return null;
     }
+
+    // Let the history monitor retry contention on the dispatcher. Falling back
+    // to accompanying text would permanently mark this image sequence as saved.
+    private static bool IsUnreadableImage(Exception ex) => ex.HResult != NativeClipboard.CannotOpen &&
+        ex is IOException or InvalidDataException or NotSupportedException or ArgumentException or FormatException
+            or System.Runtime.InteropServices.ExternalException or OverflowException;
 
     internal ShelfItem CacheFigmaPng(byte[] bytes)
     {
@@ -169,7 +178,9 @@ public sealed class TransferService
         };
     }
 
-    public DataObject Build(IReadOnlyList<ShelfItem> items)
+    public DataObject Build(IReadOnlyList<ShelfItem> items) => Build(items, forDrag: false);
+
+    private DataObject Build(IReadOnlyList<ShelfItem> items, bool forDrag)
     {
         if (items.Count == 0) throw new InvalidOperationException("Select an item first.");
         if (items.Count > 1 && items.Any(i => i.Kind == ItemKind.Clipboard))
@@ -225,7 +236,9 @@ public sealed class TransferService
                         // An undecodable/oversized image still transfers intact as its original file.
                     }
                 }
-                if (!rendered)
+                // A drag also offers the original file. Reuse this validated path
+                // instead of walking every file's ancestors twice on the UI thread.
+                if (forDrag || !rendered)
                 {
                     var originals = new StringCollection { safeImagePath };
                     data.SetFileDropList(originals);

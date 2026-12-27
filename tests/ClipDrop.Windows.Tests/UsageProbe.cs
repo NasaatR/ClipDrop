@@ -17,15 +17,22 @@ internal static class UsageProbe
     {
         public IntPtr Foreground { get; set; } = new(1);
         public uint Sent = 4;
+        public int Requests;
         public bool Valid(PasteTarget _) => true;
         public bool OwnWindow(IntPtr _) => false;
         public bool KeysHeld => false;
         public void Focus(PasteTarget _) { }
-        public uint SendPaste(PasteTarget _) => Sent;
+        public uint SendPaste(PasteTarget _) { Requests++; return Sent; }
         public void ReleaseInjectedKeys(uint _) { }
     }
     private static void Await(Task task)
-    { var start = DateTime.UtcNow; while (!task.IsCompleted && (DateTime.UtcNow - start).TotalSeconds < 4) UiProbe.Pump(20); task.GetAwaiter().GetResult(); }
+    {
+        if (!UiProbe.Until(() => task.IsCompleted, 4000)) throw new TimeoutException("Paste did not finish.");
+        task.GetAwaiter().GetResult();
+        // The fake target can complete synchronously. Deliver the clipboard
+        // notifications from this scenario before starting the next one.
+        UiProbe.Pump();
+    }
     private static Button Pin(DockWindow dock, ShelfItem item) => UiProbe.Find<Button>(dock.Pins, b => b.DataContext is ItemRow row && row.Item.Id == item.Id && b.Tag as string != "Keep");
     private static string[] Order(DockWindow dock) => dock.Pins.Items.Cast<ItemRow>().Select(r => r.Item.Id).ToArray();
     public static void Run(MainWindow library, DockWindow originalDock, string root, string output, Action<bool, string> check, Action<FrameworkElement, string> render)
@@ -38,17 +45,21 @@ internal static class UsageProbe
         session.Add(new[] { a, b, c, d });
         Await(session.PasteAsync(new[] { a })); check(state.Items.Contains(a) && state.Trash.Count == 0, "Clipboard-only paste fallback leaves one-use clips in the dock");
         check(session.Copy(new[] { a }) && state.Items.Contains(a), "Explicit Copy never consumes a clip");
+        UiProbe.Pump();
         var target = new PasteTarget(new IntPtr(1), 10, 20);
         using (var blocked = new DesktopPaste(new Platform { Foreground = new IntPtr(2) }, () => target))
         { session.Paster = blocked; Await(session.PasteAsync(new[] { a })); }
         check(state.Items.Contains(a), "Changed destination preserves unprotected clips after copying");
-        using (var partial = new DesktopPaste(new Platform { Sent = 1 }, () => target))
+        var partialTarget = new Platform { Sent = 1 };
+        using (var partial = new DesktopPaste(partialTarget, () => target))
         { session.Paster = partial; Await(session.PasteAsync(new[] { a })); }
-        check(state.Items.Contains(a), "Partial paste input leaves the clip available for manual recovery");
-        using (var sent = new DesktopPaste(new Platform(), () => target))
+        check(partialTarget.Requests == 1 && state.Items.Contains(a), "Partial paste input leaves the clip available for manual recovery");
+        var groupTarget = new Platform();
+        using (var sent = new DesktopPaste(groupTarget, () => target))
         { session.Paster = sent; Await(session.PasteAsync(new[] { a, b })); }
         session.Paster = null;
-        check(!state.Items.Contains(a) && state.Items.Contains(b) && state.Trash.Single().Item == a, "A dispatched group paste archives only the unprotected member");
+        check(groupTarget.Requests == 1 && !state.Items.Contains(a) && state.Items.Contains(b) && state.Trash.Single().Item == a,
+            "A single dispatched group paste archives only the unprotected member");
         check(ClipHistory.Entries(new StateStore(store.Root).Load()).Any(i => i.Id == a.Id), "A dispatched native paste remains available in persistent History");
         check(new StateStore(store.Root).Load().Trash.Single().Item.Id == a.Id, "Automatic removal is persisted immediately in recoverable Trash");
         var dock = new DockWindow(session, () => { }, () => { }); dock.ShowDock();
@@ -77,7 +88,7 @@ internal static class UsageProbe
             var e = ShelfItem.FromText("Group E"); var f = ShelfItem.FromText("Group F"); var g = ShelfItem.FromText("Group G"); session.Add(new[] { e, f, g }); UiProbe.Pump();
             var ePin = Pin(dock, e); UiProbe.Hover(ePin);
             var keep = UiProbe.Find<Button>(dock.Pins, button => button.Tag as string == "Keep" && button.DataContext is ItemRow row && row.Item.Id == e.Id);
-            Clipboard.SetText("Selection must not paste"); UiProbe.Click(keep);
+            UiProbe.SetClipboardFixture("Selection must not paste"); UiProbe.Click(keep);
             check(e.KeepAfterUse && Clipboard.GetText() == "Selection must not paste" && mirror.Pins.Items.Cast<ItemRow>().Single(r => r.Item.Id == e.Id).KeepAfterUse,
                 "Corner keep button changes protection on both views without invoking paste");
             render((FrameworkElement)dock.Content, Path.Combine(output, "dock-kept.png"));

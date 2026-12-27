@@ -55,9 +55,8 @@ internal static class Settings23Probe
             field.Flush();
             var expected = ColorValues.FromHsv(new(220, .65, .45)).Hex;
             check(state.Settings.SharedBackgroundColor == expected, "Flushing all color channels commits the latest complete HSV preview");
-            UiProbe.Find<Button>(settings, b => b.Content as string == "Copy appearance").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            check(UiProbe.Until(() => Clipboard.ContainsText() && Clipboard.GetText().Contains("ResolvedColors"), 5000) &&
-                JsonSerializer.Deserialize<AppearancePackage>(Clipboard.GetText())!.Style.SharedBackgroundColor == expected,
+            var json = UiProbe.CopyAppearance(UiProbe.Find<Button>(settings, b => b.Content as string == "Copy appearance"));
+            check(json.Contains("ResolvedColors") && JsonSerializer.Deserialize<AppearancePackage>(json)!.Style.SharedBackgroundColor == expected,
                 "Copy appearance captures current HSV controls rather than an older delayed preview");
             view.SaturationField.Input.Focus(); view.SaturationField.Input.Text = "invalid"; view.HueSlider.Focus(); UiProbe.Pump();
             check(view.SaturationField.Input.Text == "invalid" && state.Settings.SharedBackgroundColor == expected,

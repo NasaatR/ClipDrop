@@ -41,9 +41,10 @@ public static class BrowserImageData
     }
     public static string? Text(IDataObject data) => data.GetData(DataFormats.UnicodeText) as string ?? data.GetData(DataFormats.Text) as string ??
         ReadFormat(data, "UniformResourceLocatorW", Utf16) ?? ReadFormat(data, "UniformResourceLocator", Utf8);
-    public static ShelfItem? Read(IDataObject data)
+    public static ShelfItem? Read(IDataObject data) => Read(data, out _);
+    internal static ShelfItem? Read(IDataObject data, out string? text)
     {
-        var text = Text(data);
+        text = Text(data);
         var candidate = ImageSourceHints.Find(ReadFormat(data, "HTML Format", Utf8), text);
         if (candidate is null) return null;
         var item = ShelfItem.FromText(candidate.AbsoluteUri); item.SourceUrl = candidate.AbsoluteUri; return item;

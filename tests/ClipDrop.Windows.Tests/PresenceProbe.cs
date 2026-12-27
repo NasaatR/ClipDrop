@@ -91,7 +91,11 @@ internal static class PresenceProbe
             check(background.IsOpen && background.Items.OfType<MenuItem>().Any(i => i.Tag as string == "Undo") && background.Items.OfType<MenuItem>().Any(i => i.Tag as string == "Library") && background.ActualHeight < 240, "Dock background exposes compact Library, undo and visibility commands");
             UiProbe.Click(background.Items.OfType<MenuItem>().Single(i => i.Tag as string == "Undo"));
             check(state.Items.Contains(clip) && state.Trash.Count == 0, "Undo from the dock restores the last deletion without opening Library");
-            UiProbe.RightClick(dock.QuickSave, System.Windows.Input.ModifierKeys.Shift); UiProbe.Click(dock.ContextMenu.Items.OfType<MenuItem>().Single(i => i.Tag as string == "Hide")); check(!dock.IsVisible, "Dock menu hides the panel without a permanent eye button");
+            check(UiProbe.Until(() => !background.IsOpen && !PopupDismiss.HasObserver), "Undo closes the dock background menu and releases its observer");
+            UiProbe.RightClick(dock.QuickSave, System.Windows.Input.ModifierKeys.Shift);
+            check(UiProbe.Until(() => dock.ContextMenu.IsOpen && dock.ContextMenu.IsVisible), "Shift-right-click opens the dock menu again after Undo");
+            UiProbe.Click(dock.ContextMenu.Items.OfType<MenuItem>().Single(i => i.Tag as string == "Hide"));
+            check(UiProbe.Until(() => !dock.IsVisible), "Dock menu hides the panel without a permanent eye button");
             using (var integration = new DesktopIntegration(dock.Toggle, dock.ShowDock, () => { }, () => { }, () => { }, () => { }, dock.ShowDock, dock.HideDock))
             {
                 TrayMessage(integration, 0x0201); TrayMessage(integration, 0x0202);

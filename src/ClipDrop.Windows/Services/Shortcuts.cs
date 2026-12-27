@@ -9,8 +9,8 @@ internal static class Shortcuts
     internal static Key Read(KeyEventArgs e) => e.Key switch
     {
         Key.System => e.SystemKey,
-        Key.ImeProcessed => e.ImeProcessedKey,
-        Key.DeadCharProcessed => e.DeadCharProcessedKey,
+        // The text service owns these keystrokes, including Enter and Escape.
+        Key.ImeProcessed or Key.DeadCharProcessed => Key.None,
         _ => e.Key
     };
 

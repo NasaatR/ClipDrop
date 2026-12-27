@@ -52,7 +52,7 @@ internal static class DownloadsProbe
             coordinator.OpenDownloads(); var stack = coordinator.DownloadsView!;
             check(UiProbe.Until(() => stack.DownloadList.Items.Count == 2, 6000), "Downloads opens with ready files and omits the browser partial file");
             UiProbe.Hover(stack.StackButton);
-            check(!HasSelector(stack.DownloadList) && Row(stack, a).ActualHeight == 45,
+            check(!HasSelector(stack.DownloadList) && UiProbe.MatchesHeight(Row(stack, a), 45),
                 "Downloads uses compact 45-DIP rows without a checkbox column");
             check(state.Items.Count == 0 && state.Trash.Count == 0, "Scanning downloads does not import or archive Library clips");
             using (var writing = new FileStream(b, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))

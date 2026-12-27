@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Buffers;
+using System.Windows;
 using System.Windows.Media.Imaging;
 using System.Windows.Media;
 using SkiaSharp;
@@ -13,16 +14,36 @@ public static class ImageFiles
 
     public static BitmapSource Load(byte[] bytes, int maxSide = 0)
     {
-        if (bytes.Length > MaximumBytes) throw new InvalidDataException("Image exceeds the 64 MB import limit.");
-        if (bytes.Length >= 12 && bytes.AsSpan(0, 4).SequenceEqual("RIFF"u8) && bytes.AsSpan(8, 4).SequenceEqual("WEBP"u8))
-            return LoadSkia(bytes, maxSide);
-        try { return LoadWpf(bytes, maxSide); }
-        catch (Exception ex) when (ex is NotSupportedException or FileFormatException or ArgumentException)
-        { return LoadSkia(bytes, maxSide); }
-    }
-    private static BitmapSource LoadWpf(byte[] bytes, int maxSide)
-    {
         using var input = new MemoryStream(bytes, false);
+        return Decode(input, maxSide);
+    }
+
+    internal static BitmapSource LoadFile(string safePath, int maxSide = 0)
+    {
+        using var input = new FileStream(safePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        return Decode(input, maxSide);
+    }
+
+    private static BitmapSource Decode(Stream input, int maxSide)
+    {
+        if (input.Length > MaximumBytes) throw new InvalidDataException("Image exceeds the 64 MB import limit.");
+        Span<byte> header = stackalloc byte[12];
+        if (input.Length >= header.Length)
+        {
+            input.ReadExactly(header);
+            input.Position = 0;
+            if (header[..4].SequenceEqual("RIFF"u8) && header[8..].SequenceEqual("WEBP"u8))
+                return LoadSkia(input, maxSide);
+        }
+        try { return LoadWpf(input, maxSide); }
+        catch (Exception ex) when (ex is NotSupportedException or FileFormatException or ArgumentException)
+        {
+            input.Position = 0;
+            return LoadSkia(input, maxSide);
+        }
+    }
+    private static BitmapSource LoadWpf(Stream input, int maxSide)
+    {
         // WIC OnLoad otherwise allocates the decoded pixels before our size check.
         var metadata = BitmapDecoder.Create(input, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
         var frame = metadata.Frames[0];
@@ -44,7 +65,7 @@ public static class ImageFiles
         return Detach(image);
     }
 
-    private static BitmapSource Detach(BitmapSource source)
+    internal static BitmapSource Detach(BitmapSource source)
     {
         // BitmapImage retains a strong DependencyProperty reference to StreamSource
         // (and thus the full source byte[]) even after CacheOption.OnLoad and Freeze.
@@ -59,19 +80,25 @@ public static class ImageFiles
         }
         var width = normalized.PixelWidth;
         var height = normalized.PixelHeight;
-        var stride = checked((width * format.BitsPerPixel + 7) / 8);
-        var pixels = GC.AllocateUninitializedArray<byte>(checked(stride * height));
-        normalized.CopyPixels(pixels, stride, 0);
         var dpiX = double.IsFinite(normalized.DpiX) && normalized.DpiX > 0 ? normalized.DpiX : 96;
         var dpiY = double.IsFinite(normalized.DpiY) && normalized.DpiY > 0 ? normalized.DpiY : 96;
-        var detached = BitmapSource.Create(width, height, dpiX, dpiY, format, null, pixels, stride);
+        // Copy straight into WPF's owned buffer. A 64 MP image otherwise needs
+        // another 256 MB managed array just to transfer these pixels to WPF.
+        var detached = new WriteableBitmap(width, height, dpiX, dpiY, format, null);
+        detached.Lock();
+        try
+        {
+            var stride = detached.BackBufferStride;
+            normalized.CopyPixels(Int32Rect.Empty, detached.BackBuffer, checked(stride * height), stride);
+            detached.AddDirtyRect(new Int32Rect(0, 0, width, height));
+        }
+        finally { detached.Unlock(); }
         detached.Freeze();
         return detached;
     }
 
-    private static BitmapSource LoadSkia(byte[] bytes, int maxSide)
+    private static BitmapSource LoadSkia(Stream input, int maxSide)
     {
-        using var input = new MemoryStream(bytes, false);
         using var codec = SKCodec.Create(input) ?? throw new InvalidDataException("Image format is unavailable or invalid.");
         var info = codec.Info;
         if (info.Width <= 0 || info.Height <= 0 || (long)info.Width * info.Height > 64_000_000)

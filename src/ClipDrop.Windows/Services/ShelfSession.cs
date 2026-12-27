@@ -136,6 +136,47 @@ public sealed partial class ShelfSession : IDisposable
             panel.ClipIds.Where(_itemIndex.ContainsKey).Select(key => _itemIndex[key]).ToArray();
     }
     public string PanelName(string? panelId = null) => State.Panels.Single(p => p.Id == (panelId ?? State.ActivePanelId)).Name;
+
+    // A shell drop can contain thousands of files. Index only plain path matches
+    // for this operation. URL and clipboard identities still use SameContent.
+    private sealed class ContentLookup(IEnumerable<ShelfItem> items, int batchSize)
+    {
+        private readonly Dictionary<ItemKind, Dictionary<string, ShelfItem>>? _paths = batchSize >= 8 ? new() : null;
+        public ShelfItem? Find(ShelfItem source)
+        {
+            if (_paths is null || source.FilePath is not string path || source.SourceUrl is not null || source.Clipboard is not null)
+            {
+                foreach (var item in items)
+                    if (item.SameContent(source)) return item;
+                return null;
+            }
+            if (!_paths.TryGetValue(source.Kind, out var index))
+            {
+                items.TryGetNonEnumeratedCount(out var existing);
+                var capacity = (int)Math.Min(5000, existing + (long)batchSize);
+                _paths[source.Kind] = index = new(capacity, StringComparer.OrdinalIgnoreCase);
+                foreach (var item in items)
+                    if (item.Kind == source.Kind && item.FilePath is string file && item.Clipboard is null)
+                        index.TryAdd(file, item);
+            }
+            return index.GetValueOrDefault(path);
+        }
+
+        public void Added(ShelfItem item)
+        {
+            if (_paths is not null && item.FilePath is string path && item.Clipboard is null && _paths.TryGetValue(item.Kind, out var index))
+                index.TryAdd(path, item);
+        }
+    }
+
+    internal ShelfItem[] Accepted(IReadOnlyList<ShelfItem> items, out bool complete)
+    {
+        var lookup = new ContentLookup(State.Items, items.Count);
+        var matches = items.Select(lookup.Find).OfType<ShelfItem>().ToArray();
+        complete = matches.Length == items.Count;
+        return matches.Distinct().ToArray();
+    }
+
     public int Add(IEnumerable<ShelfItem> incoming, bool pin = true, string? panelId = null, bool historyOnly = false)
     {
         var added = 0; var promoted = false; var full = false;
@@ -149,9 +190,12 @@ public sealed partial class ShelfSession : IDisposable
             .Where(i => i.CaptureOrigin == "ShareX")
             .Select(i => i.CaptureReceiptId)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        incoming.TryGetNonEnumeratedCount(out var batchSize);
+        var live = new ContentLookup(State.Items, batchSize);
+        var trash = historyOnly ? new ContentLookup(State.Trash.Select(t => t.Item), batchSize) : null;
         foreach (var item in incoming)
         {
-            var existing = State.Items.FirstOrDefault(i => i.SameContent(item)) ?? (historyOnly ? State.Trash.Select(t => t.Item).FirstOrDefault(i => i.SameContent(item)) : null);
+            var existing = live.Find(item) ?? trash?.Find(item);
             if (existing is not null)
             {
                 if (item.PrivacyRestricted && !existing.PrivacyRestricted) existing.PrivacyRestricted = true;
@@ -187,6 +231,7 @@ public sealed partial class ShelfSession : IDisposable
                 };
             }
             candidate.IsPinned = pin && !scoped; candidate.PinOrder = nextOrder++; candidate.HistoryOnly = historyOnly; ClipHistory.Record(candidate, historyOnly); State.Items.Add(candidate); added++;
+            live.Added(candidate);
             if (scoped) members.Add(candidate.Id);
         }
         if (scoped) promoted |= PanelSets.SetMembership(State, panelId!, members, true);
@@ -336,7 +381,7 @@ public sealed partial class ShelfSession : IDisposable
             // Capture native formats and verify sequence/expiry before materializing owned files on disk.
             var hasFileDrop = data.GetDataPresent(DataFormats.FileDrop) || data.GetDataPresent("FileGroupDescriptorW", false);
             var snapshot = hasFileDrop ? null : _clipboard.Capture(sequence, automatic, createdAssets);
-            var clipboardPrivacyRestricted = !automatic && (snapshot?.PrivacyRestricted == true || _clipboard.HasPrivacyRestriction(sequence));
+            var clipboardPrivacyRestricted = !automatic && (snapshot?.PrivacyRestricted ?? _clipboard.HasPrivacyRestriction(sequence));
             if (Expired()) return true;
             if (NativeClipboard.GetClipboardSequenceNumber() != sequence)
             { if (!automatic) Notify("Clipboard changed · save again"); return false; }
@@ -360,11 +405,13 @@ public sealed partial class ShelfSession : IDisposable
             if (privacyRestricted)
                 foreach (var item in items) item.PrivacyRestricted = true;
             Add(items, pin, panelId, automatic);
-            var accepted = items.Select(source => State.Items.FirstOrDefault(i => i.SameContent(source))).OfType<ShelfItem>().Distinct().ToArray();
-            var matchedTrash = automatic
-                ? items.Select(source => State.Trash.Select(t => t.Item).FirstOrDefault(i => i.SameContent(source))).OfType<ShelfItem>().Distinct().ToArray()
-                : Array.Empty<ShelfItem>();
-            if (accepted.Length == 0 && matchedTrash.Length == 0) return !automatic;
+            var accepted = Accepted(items, out var complete);
+            if (accepted.Length == 0)
+            {
+                if (!automatic) return true;
+                var trash = new ContentLookup(State.Trash.Select(t => t.Item), items.Count);
+                return items.Any(source => trash.Find(source) is not null);
+            }
             if (append && accepted.Length > 0)
             {
                 target ??= accepted.FirstOrDefault()?.Id;
@@ -373,7 +420,7 @@ public sealed partial class ShelfSession : IDisposable
             if (automatic) return true;
             if (TrySave())
             {
-                if (accepted.Length < items.Count)
+                if (!complete)
                     Notify($"Library full · {accepted.Length} of {items.Count} accepted. Free space and retry.");
                 else
                     Notify(snapshot?.Partial == true ? "Saved · some app-only formats unavailable" : (append ? "Added to last collection" : pin ? "Saved to dock" : "Saved to Library") + " · original clipboard formats kept");
@@ -400,13 +447,13 @@ public sealed partial class ShelfSession : IDisposable
             var items = Transfer.Import(data, browserDrop: true, createdOwnedAssets: createdAssets);
             if (items.Count == 0) { Notify("No supported files, image or text"); return false; }
             var count = Add(items, pin, panelId);
-            var accepted = items.Select(source => State.Items.FirstOrDefault(i => i.SameContent(source))).OfType<ShelfItem>().Distinct().ToArray();
+            var accepted = Accepted(items, out var complete);
             if (pin && accepted.Length > 0)
             {
                 if (mergeTarget is not null) Stack(accepted, mergeTarget, panelId);
                 else if (insertion is int index) Reorder(accepted, index, panelId);
             }
-            if (TrySave()) Notify(State.Items.Count >= 5000 && items.Any(source => !accepted.Any(i => i.SameContent(source)))
+            if (TrySave()) Notify(State.Items.Count >= 5000 && !complete
                 ? $"Library full · {accepted.Length} of {items.Count} accepted. Free space and retry." : count > 0 ? $"Saved {count} {(count == 1 ? "item" : "items")} · " + (pin ? "pinned to dock" : "in Library") : "Already in your library");
             if (State.Settings.FetchDroppedImages)
                 foreach (var pending in accepted.Where(i => i.SourceUrl is not null && i.Kind == ItemKind.Link)) FetchImage(pending);
@@ -420,7 +467,9 @@ public sealed partial class ShelfSession : IDisposable
 
     public void ToggleKeep(IReadOnlyList<ShelfItem> items)
     {
-        var current = State.Items.Where(i => items.Any(s => s.Id == i.Id)).ToArray();
+        if (items.Count == 0) return;
+        var selected = items.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+        var current = State.Items.Where(item => selected.Contains(item.Id)).ToArray();
         if (current.Length == 0) return;
         var keep = !current.All(i => i.KeepAfterUse);
         foreach (var item in current) item.KeepAfterUse = keep;
@@ -432,7 +481,8 @@ public sealed partial class ShelfSession : IDisposable
     }
     public ClipDrag BeginDrag(IReadOnlyList<ShelfItem> items)
     {
-        if (_activeDrag is not null) throw new InvalidOperationException("A transfer is already active.");
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_activeDrag is not null || IsPasting) throw new InvalidOperationException("A transfer is already active.");
         return _activeDrag = new ClipDrag(this, items);
     }
     public ClipDrag? OwnDrag(IDataObject data)
@@ -444,7 +494,9 @@ public sealed partial class ShelfSession : IDisposable
     internal void EndDrag(ClipDrag drag) { if (ReferenceEquals(_activeDrag, drag)) _activeDrag = null; }
     public void CompleteDrag(ClipDrag drag, DragDropEffects effect)
     {
-        if (!ReferenceEquals(_activeDrag, drag)) return;
+        if (_disposed || !ReferenceEquals(_activeDrag, drag)) return;
+        // Consume the token before any notification can re-enter this handler.
+        _activeDrag = null;
         if (drag.InternalHandled) return;
         if (!drag.CanTransferExternally) { Notify("App-only clipboard items must be transferred one at a time · clips kept"); return; }
         if ((effect & DragDropEffects.Copy) != 0) ArchiveUsed(drag.Items, "Transfer finished");
@@ -571,7 +623,7 @@ public sealed partial class ShelfSession : IDisposable
     public async System.Threading.Tasks.Task PasteAsync(IReadOnlyList<ShelfItem> items)
     {
         items = items.ToArray();
-        if (_disposed || IsPasting || items.Count == 0) return;
+        if (_disposed || IsPasting || _activeDrag is not null || items.Count == 0) return;
         IsPasting = true;
         try
         {
@@ -621,6 +673,7 @@ public sealed partial class ShelfSession : IDisposable
     public void Dispose()
     {
         if (_disposed) return;
+        _activeDrag = null;
         _figmaCapture?.Cancel();
         _figmaDelivery?.Cancel();
         _imageStop.Cancel();

@@ -19,6 +19,7 @@ internal static class PasteProbe
 {
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(NativePoint point);
+    [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint flags);
     [StructLayout(LayoutKind.Sequential)] private struct NativePoint { public int X, Y; }
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
     [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
@@ -114,10 +115,20 @@ internal static class PasteProbe
             var opened = button.ContextMenu!;
             check(opened.Items.OfType<MenuItem>().Count() == 4 && opened.Items.OfType<MenuItem>().Last().Tag as string == "Trash", "Compact clip actions end with Delete nearest the dock card");
             if (!GetWindowRect(hwnd, out var receiverRect)) throw new Exception("Receiver bounds unavailable");
-            UiProbe.ClickAt(new Point(receiverRect.Right - 30, receiverRect.Top + 80));
-            check(!opened.IsOpen && !PopupDismiss.HasObserver && GetForegroundWindow() == hwnd, "A real click in the external receiver dismisses the dock menu and releases its observer");
-            UiProbe.RightClick(button); UiProbe.Escape();
-            check(button.ContextMenu?.IsOpen != true && !PopupDismiss.HasObserver, "Escape closes the native dock context menu");
+            // A topmost Library or the menu itself can overlap part of the receiver at high DPI.
+            var exposed = (from y in new[] { receiverRect.Top + 80, receiverRect.Bottom - 36 }
+                           from x in new[] { receiverRect.Right - 30, receiverRect.Left + 30, (receiverRect.Left + receiverRect.Right) / 2 }
+                           where GetAncestor(WindowFromPoint(new NativePoint { X = x, Y = y }), 2 /* GA_ROOT */) == hwnd
+                           select new Point(x, y)).First();
+            UiProbe.ClickAt(exposed);
+            check(UiProbe.Until(() => !opened.IsOpen && !PopupDismiss.HasObserver && GetForegroundWindow() == hwnd, 1500),
+                "A real click in the external receiver dismisses the dock menu and releases its observer");
+            UiProbe.RightClick(button);
+            check(UiProbe.Until(() => button.ContextMenu?.IsOpen == true && PopupDismiss.HasObserver, 1500),
+                "The second native menu has installed its outside-click observer before Escape");
+            UiProbe.Escape();
+            check(UiProbe.Until(() => button.ContextMenu?.IsOpen != true && !PopupDismiss.HasObserver, 1500),
+                "Escape closes the native dock context menu");
             check(dock.Session.State.Items.Contains(keptClip) && dock.Session.State.Trash.All(t => t.Item.Id != keptClip.Id), "A kept clip remains after actual paste into the external receiver");
             var once = ShelfItem.FromText(" — sent once"); dock.Session.Add(new[] { once }); UiProbe.Pump();
             var onceButton = UiProbe.Find<Button>(dock.Pins, b => b.DataContext is ItemRow r && r.Item.Id == once.Id && b.Tag as string != "Keep");

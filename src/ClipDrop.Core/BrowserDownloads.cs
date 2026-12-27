@@ -55,51 +55,11 @@ public static class BrowserDownloads
     };
     public const long MaxRevision = 9_007_199_254_740_991L; // JavaScript safe integer
 
-    private static readonly HashSet<string> ReservedDeviceNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$",
-        "COM0", "LPT0", "COM¹", "COM²", "COM³", "LPT¹", "LPT²", "LPT³",
-        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
-    };
+    public static bool HasReservedDeviceSegment(string path) => LocalPathGuard.HasReservedDeviceSegment(path);
 
-    public static bool HasReservedDeviceSegment(string path)
-    {
-        foreach (var segment in path.Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries))
-        {
-            var trimmed = segment.TrimEnd(' ', '.');
-            if (trimmed.Length == 0) continue;
-            var dot = trimmed.IndexOf('.');
-            var stem = dot >= 0 ? trimmed[..dot].TrimEnd(' ') : trimmed;
-            if (ReservedDeviceNames.Contains(stem)) return true;
-        }
-        return false;
-    }
-
-    // Validate Windows syntax independently of the OS running the tests. Never probe
-    // remote/device namespaces, stream suffixes or ambiguous normalized segments.
-    public static bool IsLocalWindowsPath(string? path)
-    {
-        if (path is not { Length: >= 4 and <= 4096 } || !char.IsAsciiLetter(path[0]) ||
-            path[1] != ':' || path[2] is not ('\\' or '/') || HasReservedDeviceSegment(path)) return false;
-        var start = 3;
-        for (var i = 3; i <= path.Length; i++)
-        {
-            if (i == path.Length || path[i] is '\\' or '/')
-            {
-                if (i == start || path[i - 1] is ' ' or '.') return false;
-                start = i + 1;
-                continue;
-            }
-            if (char.IsControl(path[i]) || path[i] is '<' or '>' or ':' or '"' or '|' or '?' or '*') return false;
-            if (char.IsSurrogate(path[i]))
-            {
-                if (!char.IsSurrogatePair(path, i)) return false;
-                i++;
-            }
-        }
-        return true;
-    }
+    // Chrome limits wire paths more strictly than local Windows file imports.
+    public static bool IsLocalWindowsPath(string? path) =>
+        path is { Length: <= 4096 } && !path.Any(char.IsControl) && LocalPathGuard.IsUnambiguousDrivePath(path);
 
     // Only the optional opt-in site field crosses the routing boundary. It is
     // already normalized by Chrome. No URLs, IPs, ports, credentials or paths.

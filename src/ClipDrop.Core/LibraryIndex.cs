@@ -53,10 +53,27 @@ public sealed class LibraryIndex
         _ => throw new ArgumentOutOfRangeException(nameof(tab))
     };
 
-    private static bool Matches(ShelfItem item, string query) =>
+    private static string FileSearchForm(string value)
+    {
+        // Cyrillic letters can arrive as a base letter plus a combining mark.
+        // Do not normalize stored paths, clip payloads or ordinary ASCII searches.
+        if (!value.AsSpan().ContainsAnyInRange('\u0300', '\u036F')) return value;
+        try { return value.Normalize(); }
+        catch (ArgumentException) { return value; } // Incomplete UTF-16 input still supports literal matches.
+    }
+
+    private static bool PathMatches(string path, string query, string fileQuery)
+    {
+        if (path.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
+        var comparable = FileSearchForm(path);
+        return (!ReferenceEquals(path, comparable) || !ReferenceEquals(query, fileQuery)) &&
+            comparable.Contains(fileQuery, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool Matches(ShelfItem item, string query, string fileQuery) =>
         item.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
         item.Group.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-        item.FilePath?.Contains(query, StringComparison.OrdinalIgnoreCase) == true ||
+        item.FilePath is string path && PathMatches(path, query, fileQuery) ||
         item.Content.Contains(query, StringComparison.OrdinalIgnoreCase);
 
     public LibraryResult Filter(string tab, string query, string? group = null, bool shareX = false)
@@ -74,14 +91,16 @@ public sealed class LibraryIndex
         {
             // Extending a term can only narrow matches within the same tab/group/source.
             // Backspace, replacement and cross-tab searches start from their full source.
-            var narrow = _scope == scope && query.StartsWith(_query, StringComparison.OrdinalIgnoreCase);
+            // A newly typed combining mark can change the preceding letter.
+            var fileQuery = FileSearchForm(query);
+            var narrow = _scope == scope && fileQuery == query && query.StartsWith(_query, StringComparison.OrdinalIgnoreCase);
             IReadOnlyList<ShelfItem> candidates = narrow ? _last.Items : source;
             var found = new List<ShelfItem>();
             for (var i = 0; i < candidates.Count; i++)
             {
                 var item = candidates[i];
                 if (group != null && item.Group != group || shareX && item.CaptureOrigin != "ShareX") continue;
-                if (query.Length == 0 || Matches(item, query)) found.Add(item);
+                if (query.Length == 0 || Matches(item, query, fileQuery)) found.Add(item);
             }
             matches = found;
         }

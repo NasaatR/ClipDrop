@@ -31,6 +31,7 @@ void Throws<T>(Action action, string name) where T : Exception
 try
 {
     LayoutChecks.Run(root, Check);
+    RecoveryIntegrityChecks.Run(root, Check);
     DownloadsGeometryChecks.Run(Check);
     HoverTransitionChecks.Run(Check);
     UsageChecks.Run(root, Check);

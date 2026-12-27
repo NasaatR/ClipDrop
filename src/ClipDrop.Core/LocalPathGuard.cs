@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 
 namespace ClipDrop.Core;
@@ -9,6 +10,52 @@ public enum LocalPathStatus { Safe, Missing, Unsafe }
 // Prevents outbound SMB/NTLM traffic when inspecting untrusted paths or symlinks.
 public static class LocalPathGuard
 {
+    private static readonly HashSet<string> ReservedDeviceNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$",
+        "COM0", "LPT0", "COM¹", "COM²", "COM³", "LPT¹", "LPT²", "LPT³",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+    };
+
+    internal static bool HasReservedDeviceSegment(string path)
+    {
+        foreach (var segment in path.Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var trimmed = segment.TrimEnd(' ', '.');
+            if (trimmed.Length == 0) continue;
+            var dot = trimmed.IndexOf('.');
+            var stem = dot >= 0 ? trimmed[..dot].TrimEnd(' ') : trimmed;
+            if (ReservedDeviceNames.Contains(stem)) return true;
+        }
+        return false;
+    }
+
+    // Syntax only. Callers must still check the drive and every path component
+    // with CheckSafeLocalEntry before opening a file.
+    public static bool IsUnambiguousDrivePath(string path)
+    {
+        if (path.Length < 4 || !char.IsAsciiLetter(path[0]) ||
+            path[1] != ':' || path[2] is not ('\\' or '/') || HasReservedDeviceSegment(path)) return false;
+        var start = 3;
+        for (var i = 3; i <= path.Length; i++)
+        {
+            if (i == path.Length || path[i] is '\\' or '/')
+            {
+                if (i == start || path[i - 1] is ' ' or '.') return false;
+                start = i + 1;
+                continue;
+            }
+            if (path[i] < 0x20 || path[i] is '<' or '>' or ':' or '"' or '|' or '?' or '*') return false;
+            if (char.IsSurrogate(path[i]))
+            {
+                if (!char.IsSurrogatePair(path, i)) return false;
+                i++;
+            }
+        }
+        return true;
+    }
+
     public static bool HasForbiddenPathChars(string path)
     {
         // Windows forbids ASCII C0 controls (0x00..0x1F) in paths while permitting

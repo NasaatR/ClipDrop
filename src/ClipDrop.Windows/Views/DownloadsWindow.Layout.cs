@@ -27,7 +27,8 @@ public partial class DownloadsWindow
         var follow = IsCompact || AtRecentEnd(); var anchor = follow ? null : ReadScrollAnchor();
         var flip = OpensDown != placement.OpensDown;
         OpensDown = placement.OpensDown; _iconOnLeft = placement.IconOnLeft;
-        var capsule = new GridLength(SurfaceSizing.Downloads(_session.State.Settings).CapsuleHeight);
+        // The coordinator may run before this window's settings change handler.
+        var capsule = new GridLength(DownloadsPresentation.Apply(this, _session.State.Settings).CapsuleHeight);
         Stage.RowDefinitions[0].Height = OpensDown ? capsule : new GridLength(1, GridUnitType.Star);
         Stage.RowDefinitions[1].Height = OpensDown ? new GridLength(1, GridUnitType.Star) : capsule;
         Grid.SetRow(Details, OpensDown ? 1 : 0); Grid.SetRow(CapsuleShell, OpensDown ? 0 : 1); Grid.SetRow(HoverBridge, OpensDown ? 0 : 1);

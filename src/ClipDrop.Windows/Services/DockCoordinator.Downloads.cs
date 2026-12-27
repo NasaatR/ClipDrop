@@ -49,7 +49,17 @@ public sealed partial class DockCoordinator
         layout.AnchorX ??= legacy.X; layout.AnchorY ??= legacy.Y;
         var placement = DownloadsGeometry.Place(_session.State.Settings, display.Width / scale, display.Height / scale, new(layout.AnchorX.Value, layout.AnchorY.Value));
         window.ApplyPlacement(placement);
-        WindowPlacement.MovePixels(window, display.Left + placement.Left * scale, display.Top + placement.Top * scale);
+        var left = placement.Left * scale; var top = placement.Top * scale;
+        if (window.IsVisible)
+        {
+            // WPF rounds the window, margins and button independently at fractional DPI.
+            // Anchor the rendered center so each drag doesn't add another rounding error.
+            var bounds = WindowPlacement.PixelBounds(window);
+            var center = window.CapsuleCenterPixels();
+            left = Math.Clamp(placement.AnchorX * scale - (center.X - bounds.Left), 0, Math.Max(0, display.Width - bounds.Width));
+            top = Math.Clamp(placement.AnchorY * scale - (center.Y - bounds.Top), 0, Math.Max(0, display.Height - bounds.Height));
+        }
+        WindowPlacement.MovePixels(window, display.Left + left, display.Top + top);
         layout.OffsetX = placement.Left; layout.OffsetY = placement.Top;
     }
     private void ReconcileDownloads()

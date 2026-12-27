@@ -37,7 +37,12 @@ internal static class Iteration20Probe
         using var monitor = new ShareXMonitor(session);
         var image = BitmapSource.Create(2, 1, 96, 96, PixelFormats.Bgra32, null, new byte[] { 20, 40, 60, 255, 60, 40, 20, 255 }, 8);
         var bytes = ImageFiles.Encode(image); var path = Path.Combine(screenshots, "Screenshot.png"); File.WriteAllBytes(path, bytes);
-        Finish(monitor.ScanFolder()); Finish(monitor.Drain());
+        var firstScan = monitor.ScanFolder();
+        var secondScan = monitor.ScanFolder();
+        check(!secondScan.IsCompleted, "CD2 overlapping folder scans cannot acknowledge the second request while the first is pending");
+        Finish(secondScan);
+        check(firstScan.IsCompletedSuccessfully, "CD2 waiting for the folder rescan includes the first file intake");
+        Finish(monitor.Drain());
         check(UiProbe.Until(() => state.Items.Count == 1 && new ShareXInbox(data).PendingIds().Length == 0, 12000) && state.Items[0].CaptureOrigin == "ShareX" && state.Items[0].IsPinned && File.ReadAllBytes(state.Items[0].FilePath!).SequenceEqual(bytes),
             "A real saved PNG passes folder intake, image validation, durable persistence and dock pinning unchanged");
         check(ShareXIntake.Receive(new[] { "--import-sharex", path }, data, () => { }) == 0, "The direct Action accepts the same local screenshot");
@@ -56,11 +61,11 @@ internal static class Iteration20Probe
             check(state.Settings.SavedStyles.Single().Layout is { DownloadsWidth: 360, DownloadsShowTime: false, AnimationsEnabled: false },
                 "Save preset includes actual Downloads and motion values through the settings UI");
             var copyAppearance = UiProbe.Find<Button>(settings, b => b.Content as string == "Copy appearance");
-            copyAppearance.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            check(UiProbe.Until(() => Clipboard.ContainsText() && Clipboard.GetText().Contains("ClipDrop.Appearance", StringComparison.Ordinal), 12000),
+            var json = UiProbe.CopyAppearance(copyAppearance, 12000);
+            var snapshot = JsonSerializer.Deserialize<AppearancePackage>(json)!;
+            check(snapshot.Format == "ClipDrop.Appearance",
                 "The actual one-click appearance action writes structured JSON to the Windows clipboard");
-            var snapshot = JsonSerializer.Deserialize<AppearancePackage>(Clipboard.GetText())!;
-            check(snapshot.Persistence == "Saved" && snapshot.Layout.DownloadsWidth == 360 && !Clipboard.GetText().Contains(screenshots, StringComparison.Ordinal),
+            check(snapshot.Persistence == "Saved" && snapshot.Layout.DownloadsWidth == 360 && !json.Contains(screenshots, StringComparison.Ordinal),
                 "Clipboard appearance reflects acknowledged values and excludes the local capture path");
             UiProbe.Pump(400); check(state.Items.Count == 1, "Copy appearance is suppressed from automatic clipboard History instead of creating a settings clip");
             state.Settings.AutoSaveClipboard = false; session.ChangeSettings();

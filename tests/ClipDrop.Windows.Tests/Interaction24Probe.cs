@@ -32,6 +32,13 @@ internal static class Interaction24Probe
             check(state.Settings.DockOpacity == 0, "Full-surface numeric entry still commits exact zero rather than replacing it with a fallback");
             UiProbe.PressKey(0x26, System.Windows.Input.ModifierKeys.Shift);
             check(state.Settings.DockOpacity == .1, "Shift plus Up provides a fine tenth step in the real numeric editor");
+            field.Input.Text = "42"; UiProbe.PressKey(0x28);
+            check(state.Settings.DockOpacity == 41 && field.Input.Text == "41",
+                "CD2 Down steps from a typed draft even before the field has lost focus");
+            field.Input.Text = "bad"; UiProbe.PressKey(0x26);
+            check(state.Settings.DockOpacity == 41 && field.Input.Text == "bad",
+                "CD2 Up leaves an invalid numeric draft intact for correction");
+            field.Input.Text = "0.1"; UiProbe.PressKey(0x0D);
             field.Rail.Focus(); UiProbe.PressKey(0x27, System.Windows.Input.ModifierKeys.Shift);
             check(state.Settings.DockOpacity == .2, "Shift plus Right makes the same precise change from the native slider");
             UiProbe.Click(field.ResetButton); check(state.Settings.DockOpacity == 100, "The icon button performs canonical scoped reset");
@@ -72,8 +79,19 @@ internal static class Interaction24Probe
                 foreach (var direction in new[] { 1, -1, 1, -1 })
                     for (var i = 0; i < 3; i++) { x += direction * strokeStep; UiProbe.MoveTo(new Point(x, y), 35); }
             }
-            ShakePointer();
-            check(UiProbe.Until(() => reveals == 1, 300), "The real20ms Windows cursor timer recognizes smooth shaking without holding a mouse button");
+            // Keep input queued throughout one burst. Background-priority sampling
+            // would miss entire strokes under continuous pointer traffic.
+            var feedingInput = true;
+            void QueueInput()
+            {
+                if (!feedingInput) return;
+                System.Threading.Thread.Sleep(1);
+                settings.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, (Action)QueueInput);
+            }
+            QueueInput();
+            try { ShakePointer(); }
+            finally { feedingInput = false; }
+            check(UiProbe.Until(() => reveals == 1, 300), "The 20 ms Windows cursor timer recognizes a shake under sustained input without holding a mouse button");
             state.Settings.ShakeToShow = false; desktop.ConfigureShake(state.Settings);
             settings.ShowSection("Dock");
             var trial = UiProbe.Find<Button>(settings, b => b.Content as string == "Test gesture");

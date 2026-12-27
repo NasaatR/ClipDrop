@@ -248,12 +248,11 @@ public sealed class AppearanceActions : StackPanel
             else
             {
                 if (!IsLoaded) return;
-                if (NativeClipboard.GetClipboardSequenceNumber() != sequence)
-                { _status.Text = "Clipboard changed while preparing · click Copy again"; return; }
                 var json = Encoding.UTF8.GetString(bytes);
                 try
                 {
-                    _copyText(json);
+                    if (!await NativeClipboard.CopyTextIfCurrent(sequence, () => IsLoaded, _copyText, json))
+                    { _status.Text = "Clipboard changed while preparing · click Copy again"; return; }
                     _status.Text = bytes.Length > 400000 ? "Pack copied · export a file for easier sharing" : "Pack copied · use Paste pack in ClipDrop";
                 }
                 catch (ExternalException)

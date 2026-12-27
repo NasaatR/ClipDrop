@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
@@ -95,16 +96,32 @@ public sealed partial class StateStore
         return ReadContents(File.ReadAllBytes(path), out originalVersion);
     }
     public static ShelfState ReadSnapshot(byte[] bytes) => ReadContents(bytes, out _);
+    private static int ReadSchema(ReadOnlySpan<byte> data)
+    {
+        // A future format may exceed our document depth even before its version
+        // field. Scan top-level keys without materializing or binding that data.
+        if (data.StartsWith(Encoding.UTF8.Preamble)) data = data[Encoding.UTF8.Preamble.Length..];
+        var reader = new Utf8JsonReader(data, new JsonReaderOptions { MaxDepth = int.MaxValue });
+        if (reader.Read() && reader.TokenType == JsonTokenType.StartObject)
+        {
+            while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+            {
+                if (!reader.ValueTextEquals("SchemaVersion"u8)) { reader.Skip(); continue; }
+                if (!reader.Read() || reader.TokenType != JsonTokenType.Number) break;
+                if (reader.GetDouble() > ShelfState.CurrentSchema)
+                    throw new NotSupportedException("This shelf requires a newer ClipDrop.");
+                if (reader.TryGetInt32(out var schema)) return schema;
+                break;
+            }
+        }
+        throw new InvalidDataException("Missing or invalid shelf schema.");
+    }
+
     private static ShelfState ReadContents(byte[] contents, out int originalVersion)
     {
+        var schema = ReadSchema(contents);
         using var document = SnapshotJson.Open(contents, 64);
         var root = document.RootElement;
-        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("SchemaVersion", out var version) ||
-            version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out var schema))
-            throw new InvalidDataException("Missing or invalid shelf schema.");
-        // Check before binding any field. Future types may no longer fit our DTOs.
-        if (schema > ShelfState.CurrentSchema)
-            throw new NotSupportedException("This shelf requires a newer ClipDrop.");
         if (!root.TryGetProperty("Items", out var items) || items.ValueKind != JsonValueKind.Array ||
             !root.TryGetProperty("Settings", out var settings) || settings.ValueKind != JsonValueKind.Object)
             throw new InvalidDataException("The saved shelf structure is incomplete.");
@@ -116,58 +133,52 @@ public sealed partial class StateStore
         if (originalVersion is >= 1 and < ShelfState.CurrentSchema) state.SchemaVersion = ShelfState.CurrentSchema;
         if (state.SchemaVersion != ShelfState.CurrentSchema || state.Settings is null || state.Items is null || state.Trash is null)
             throw new InvalidDataException("Invalid shelf structure.");
-        if (state.Settings.DockDirection is not ("Auto" or "Left" or "Right")) throw new InvalidDataException("Invalid clip panel direction.");
         if (originalVersion < 15 && document.RootElement.TryGetProperty("Settings", out var preferences) && preferences.ValueKind == JsonValueKind.Object)
         {
             // Older shelves without the preference were unlinked, even though new installs link by default.
             if (!preferences.TryGetProperty(nameof(ShelfSettings.MatchDownloadsDockSize), out _))
                 state.Settings.MatchDownloadsDockSize = false;
         }
-        InteractionSettings.Validate(state.Settings);
-        SiteRouting.Validate(state.Settings.SiteRoutes);
-        if (state.Settings.RoutingSinceUtc is { } armed &&
-            (armed < DateTimeOffset.UnixEpoch || state.Settings.SiteRoutes.Count == 0))
-            throw new InvalidDataException("Invalid site routing activation.");
-        if (state.Trash.Any(t => t is null || t.Item is null || !Guid.TryParse(t.Batch, out _))) throw new InvalidDataException("Invalid trash entry.");
-        JsonElement[] rawTrashItems = Array.Empty<JsonElement>();
+        // Check required wire fields before accepting defaults supplied by the DTO.
+        // The same typed validation below runs once for both loading and saving.
+        void CheckStoredItem(JsonElement item)
+        {
+            if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("InHistory", out _) ||
+                !item.TryGetProperty("HistoryOnly", out _) || !item.TryGetProperty("LastSavedUtc", out _))
+                throw new InvalidDataException("The saved history structure is incomplete.");
+            if (schema >= 9 && (!item.TryGetProperty("CaptureOrigin", out _) || !item.TryGetProperty("CaptureReceiptId", out _)))
+                throw new InvalidDataException("The screenshot origin structure is incomplete.");
+            if (schema >= 15 && !item.TryGetProperty(nameof(ShelfItem.KeepAfterUse), out _))
+                throw new InvalidDataException("The saved clip is missing its Keep after use setting.");
+            if (schema == ShelfState.CurrentSchema && (!item.TryGetProperty("Id", out _) || !item.TryGetProperty("Kind", out _) ||
+                !item.TryGetProperty("Content", out _)))
+                throw new InvalidDataException("The saved clip structure is incomplete.");
+        }
+        if (schema >= 8)
+            foreach (var item in items.EnumerateArray()) CheckStoredItem(item);
         if (originalVersion >= 2)
         {
             var rawTrash = document.RootElement.GetProperty("Trash");
             if (rawTrash.ValueKind != JsonValueKind.Array) throw new InvalidDataException("Invalid trash entry.");
-            var parsedTrash = new System.Collections.Generic.List<JsonElement>(state.Trash.Count);
             foreach (var entry in rawTrash.EnumerateArray())
             {
                 if (entry.ValueKind != JsonValueKind.Object || !entry.TryGetProperty("Item", out var itemElement) || itemElement.ValueKind != JsonValueKind.Object)
                     throw new InvalidDataException("Invalid trash entry.");
-                parsedTrash.Add(itemElement);
+                if (schema >= 8) CheckStoredItem(itemElement);
             }
-            rawTrashItems = parsedTrash.ToArray();
         }
-        var all = state.Items.Concat(state.Trash.Select(t => t.Item)).ToArray();
-        if (all.Any(i => i is null || !Guid.TryParse(i.Id, out _) || i.Title is null || i.Group is null || i.Group.Length > 40 || i.Content is null || !Enum.IsDefined(i.Kind)))
-            throw new InvalidDataException("Invalid shelf item.");
-        if (originalVersion >= 8 && document.RootElement.GetProperty("Items").EnumerateArray()
-            .Concat(rawTrashItems)
-            .Any(i => i.ValueKind != JsonValueKind.Object || !i.TryGetProperty("InHistory", out _) || !i.TryGetProperty("HistoryOnly", out _) || !i.TryGetProperty("LastSavedUtc", out _)))
-            throw new InvalidDataException("The saved history structure is incomplete.");
-        if (originalVersion is 1 or 2) PinOrdering.Migrate(state);
-        if (all.Select(i => i.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count() != all.Length) throw new InvalidDataException("Duplicate shelf identities.");
-        if (originalVersion >= 9 && document.RootElement.GetProperty("Items").EnumerateArray()
-            .Concat(rawTrashItems)
-            .Any(i => i.ValueKind != JsonValueKind.Object || !i.TryGetProperty("CaptureOrigin", out _) || !i.TryGetProperty("CaptureReceiptId", out _)))
-            throw new InvalidDataException("The screenshot origin structure is incomplete.");
-        if (originalVersion < 5) PanelSets.Migrate(state);
-        else if (!document.RootElement.TryGetProperty("Panels", out _) || !document.RootElement.TryGetProperty("ActivePanelId", out _))
+        if (schema >= 5 && (!root.TryGetProperty("Panels", out var panels) || panels.ValueKind != JsonValueKind.Array ||
+            !root.TryGetProperty("ActivePanelId", out _) || panels.EnumerateArray().Any(p =>
+                p.ValueKind != JsonValueKind.Object || !p.TryGetProperty("Id", out _) || !p.TryGetProperty("ClipIds", out _) ||
+                schema >= 7 && !p.TryGetProperty("Stacks", out _))))
             throw new InvalidDataException("The saved panel structure is incomplete.");
-        if (originalVersion >= 7 && document.RootElement.GetProperty("Panels").EnumerateArray().Any(p => !p.TryGetProperty("Stacks", out _)))
-            throw new InvalidDataException("The saved clip stacks are incomplete.");
-        ValidateState(state, normalizeImageKind: true, applyActivePanel: true);
+        ValidateState(state, loadedSchema: schema);
         return state;
     }
 
-    private static void ValidateState(ShelfState state, bool normalizeImageKind, bool applyActivePanel)
+    private static void ValidateState(ShelfState state, int? loadedSchema)
     {
-        if (state.SchemaVersion != ShelfState.CurrentSchema || state.Settings is null || state.Items is null || state.Trash is null)
+        if (state is null || state.SchemaVersion != ShelfState.CurrentSchema || state.Settings is null || state.Items is null || state.Trash is null)
             throw new InvalidDataException("Invalid shelf structure.");
         if (state.Settings.DockDirection is not ("Auto" or "Left" or "Right")) throw new InvalidDataException("Invalid clip panel direction.");
         InteractionSettings.Validate(state.Settings);
@@ -194,11 +205,22 @@ public sealed partial class StateStore
                 throw new InvalidDataException("Invalid shelf file path.");
             if (item.OwnedAsset && !LocalPathGuard.TryNormalizeLocalPath(item.FilePath, out _))
                 throw new InvalidDataException("Invalid owned asset path.");
-            if (normalizeImageKind && item.Kind == ItemKind.File && MediaFiles.IsImage(item.FilePath)) item.Kind = ItemKind.Image;
+            if (loadedSchema.HasValue && item.Kind == ItemKind.File && MediaFiles.IsImage(item.FilePath)) item.Kind = ItemKind.Image;
         }
         var receiptIds = all.Where(i => i.CaptureOrigin == "ShareX").Select(i => i.CaptureReceiptId).ToArray();
         if (receiptIds.Distinct(StringComparer.OrdinalIgnoreCase).Count() != receiptIds.Length)
             throw new InvalidDataException("Duplicate screenshot receipt identities.");
+        if (loadedSchema is 1 or 2) PinOrdering.Migrate(state);
+        if (loadedSchema is < 5) PanelSets.Migrate(state);
+        if (loadedSchema is null)
+        {
+            // CaptureActive reconciles deleted slots and prunes stacks. Reject
+            // malformed references before that code can dereference or edit them.
+            if (state.Panels is null || state.Panels.Any(p => p is null || p.ClipIds is null || p.Stacks is null ||
+                p.Stacks.Any(s => s is null || s.ClipIds is null)))
+                throw new InvalidDataException("Invalid panel references.");
+            PanelSets.CaptureActive(state);
+        }
         var identities = all.Select(i => i.Id).ToHashSet();
         if (state.Panels is null || state.Panels.Count is < 1 or > PanelSets.Maximum ||
             state.Panels.Any(p => p is null || !Guid.TryParse(p.Id, out _) || string.IsNullOrWhiteSpace(p.Name) || p.Name.Length > 60 || p.ClipIds is null ||
@@ -221,7 +243,7 @@ public sealed partial class StateStore
                 w.Layout.AnchorX is double ax && (!double.IsFinite(ax) || Math.Abs(ax) > 100000) ||
                 w.Layout.AnchorY is double ay && (!double.IsFinite(ay) || Math.Abs(ay) > 100000))))
             throw new InvalidDataException("Invalid independent panel windows.");
-        if (applyActivePanel) PanelSets.ApplyActive(state);
+        if (loadedSchema.HasValue) PanelSets.ApplyActive(state);
         var downloads = state.Settings.DownloadsLayout;
         if (state.Settings.DownloadsSource is not ("Auto" or "Chrome" or "Folder") || state.Settings.DownloadsFolder is null || state.Settings.DownloadsFolder.Length > 32767 ||
             downloads is null || downloads.DisplayId is null || downloads.DisplayId.Length > 1024 ||
@@ -299,16 +321,7 @@ public sealed partial class StateStore
     }
     internal static byte[] EncodeSnapshot(ShelfState state)
     {
-        if (state is null || state.Items is null || state.Trash is null || state.Settings is null)
-            throw new InvalidDataException("Invalid shelf structure.");
-        var ids = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var item in state.Items.Concat(state.Trash.Select(t => t?.Item)))
-        {
-            if (item is null || !Guid.TryParse(item.Id, out _) || !ids.Add(item.Id))
-                throw new InvalidDataException("Duplicate shelf identities.");
-        }
-        PanelSets.CaptureActive(state);
-        ValidateState(state, normalizeImageKind: false, applyActivePanel: false);
+        ValidateState(state, loadedSchema: null);
         return JsonSerializer.SerializeToUtf8Bytes(state, Json);
     }
     private void SaveBytes(byte[] bytes)
@@ -335,9 +348,13 @@ public sealed partial class StateStore
                     output.Write(bytes);
                     output.Flush(true);
                 }
-                if (_recovered && File.Exists(_path))
-                    File.Move(_path, _path + ".corrupt-" + Guid.NewGuid().ToString("N"));
-                if (File.Exists(_path)) File.Replace(temporary, _path, _path + ".bak");
+                if (File.Exists(_path))
+                {
+                    // Keep the verified .bak untouched during recovery, without
+                    // opening a gap where the primary file does not exist.
+                    var previous = _recovered ? _path + ".corrupt-" + Guid.NewGuid().ToString("N") : _path + ".bak";
+                    File.Replace(temporary, _path, previous);
+                }
                 else File.Move(temporary, _path);
                 _recovered = false;
             }

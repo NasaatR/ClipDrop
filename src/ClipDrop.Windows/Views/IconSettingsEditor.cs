@@ -121,7 +121,10 @@ internal sealed class IconSettingsEditor
                 CheckFileExists = true
             };
             if (picker.ShowDialog(Window.GetWindow(Toolbar)) == true)
-                await Replace(() => IconAssets.PrepareFile(picker.FileName));
+            {
+                var file = picker.FileName;
+                await Replace(() => IconAssets.PrepareFile(file));
+            }
         };
         _reset.Click += (_, _) =>
         {
@@ -251,10 +254,11 @@ internal sealed class IconSettingsEditor
                 await Replace(() => frozen);
                 return;
             }
-            if (data.GetData(DataFormats.FileDrop) is string[] { Length: 1 } images &&
-                MediaFiles.IsImage(images[0]) && File.Exists(images[0]))
+            if (data.GetData(DataFormats.FileDrop) is string[] { Length: 1 } images && MediaFiles.IsImage(images[0]))
             {
-                await Replace(() => IconAssets.PrepareFile(images[0]));
+                // Leave file probing and decoding to the worker. Only the copied path leaves the STA.
+                var file = images[0];
+                await Replace(() => IconAssets.PrepareFile(file));
                 return;
             }
             throw new InvalidDataException("Copy an image or a single image file, then click Paste image.");

@@ -32,11 +32,14 @@ export function filterRecentItems(items, query = "") {
   const list = Array.isArray(items) ? items : [];
   const q = String(query ?? "").trim().toLowerCase();
   if (!q) return list;
-  return list.filter(item => {
-    const name = String(item?.name ?? "").toLowerCase();
-    const path = String(item?.path ?? "").toLowerCase();
-    return name.includes(q) || path.includes(q);
-  });
+  const normalized = q.normalize("NFC");
+  // Keep literal prefixes while a combining mark is still being typed.
+  // Only normalize comparisons, since distinct paths can share an NFC form.
+  function matches(value) {
+    const text = String(value ?? "").toLowerCase();
+    return text.includes(q) || text.normalize("NFC").includes(normalized);
+  }
+  return list.filter(item => matches(item?.name) || matches(item?.path));
 }
 
 // Preview filtering only covers the bounded local list, never the whole catalog.
@@ -184,7 +187,7 @@ export async function saveLocal(storage, values) {
 
 const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
 export const RETRY_ALARM = "retryDownloads";
-const keys = ["enabled", "maxItems", "siteSince", "profileId", "revision", "syncFailures"];
+const keys = ["enabled", "maxItems", "siteSince", "profileId", "revision", "lastSync"];
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const fault = (code, retryable = true) => Object.assign(new Error(code), {code, retryable});
 
@@ -232,6 +235,7 @@ const failureMessages = {
   io: "ClipDrop could not write the list",
   invalid: "Could not apply this list · update ClipDrop and its companion together",
   profiles: "Could not add another Chrome profile · check connected profiles",
+  profile: "Could not verify the profile ID. Restore the original ID",
   stale: "Newer desktop list detected",
   mismatch: "Could not verify the desktop reply",
   storage: "Could not save this profile · check local storage",
@@ -245,8 +249,9 @@ export function createSync(api, randomId = () => crypto.randomUUID(), clock = ()
   {sleep = wait, timeoutMs = 18000} = {}) {
   let active, pending = false;
   const local = api.storage.local;
-  async function current(prefs, consent) {
-    const state = await local.get(["enabled", "maxItems", "siteSince"]);
+  async function current(prefs, consent, profileId) {
+    const state = await local.get(["enabled", "maxItems", "siteSince", "profileId"]);
+    if (state.profileId !== profileId) throw fault("profile", false);
     const latest = normalizePrefs(state);
     if (latest.enabled === prefs.enabled && latest.maxItems === prefs.maxItems &&
         siteConsent(state) === consent) return true;
@@ -269,7 +274,11 @@ export function createSync(api, randomId = () => crypto.randomUUID(), clock = ()
     const state = await local.get(keys);
     const prefs = normalizePrefs(state);
     const consent = siteConsent(state);
-    const profileId = uuid.test(state.profileId) ? state.profileId : randomId();
+    // A replacement ID would clear a different catalog and strand the original.
+    // Only initialize profiles with no identity or evidence of earlier delivery.
+    const fresh = !Object.hasOwn(state, "profileId") && state.revision === undefined && state.lastSync === undefined;
+    const profileId = fresh ? randomId() : state.profileId;
+    if (typeof profileId !== "string" || !uuid.test(profileId)) throw fault("profile", false);
     const previous = Number.isSafeInteger(state.revision) ? state.revision : 0;
     let revision = Math.max(clock().getTime(), previous + 1);
     if (!Number.isSafeInteger(revision) || revision <= 0) throw fault("mismatch", false);
@@ -287,7 +296,7 @@ export function createSync(api, randomId = () => crypto.randomUUID(), clock = ()
     }
     let {message, preview, notice} = await readCatalog();
     for (let attempt = 0; ; attempt++) {
-      if (!await current(prefs, consent)) return;
+      if (!await current(prefs, consent, profileId)) return;
       try {
         checkReply(await send(api, message, timeoutMs), revision);
         break;
@@ -297,7 +306,7 @@ export function createSync(api, randomId = () => crypto.randomUUID(), clock = ()
           revision = error.head + 1;
         }
         // Never replay cached files following a download/erase or privacy edit.
-        if (!await current(prefs, consent)) return;
+        if (!await current(prefs, consent, profileId)) return;
         if (pending) {
           // A sustained download burst must not turn a busy host into a spin loop.
           if (error.retryable) await sleep(125);
@@ -313,7 +322,7 @@ export function createSync(api, randomId = () => crypto.randomUUID(), clock = ()
         }
       }
     }
-    if (!await current(prefs, consent)) return;
+    if (!await current(prefs, consent, profileId)) return;
     const count = message.files.length;
     await saveLocal(local, {
       status: prefs.enabled ? "Connected · " + count + (count === 1 ? " file" : " files") + " synced"
@@ -327,13 +336,13 @@ export function createSync(api, randomId = () => crypto.randomUUID(), clock = ()
     await badge(notice && prefs.enabled && notice.startsWith("Frame") ? "!" : "", "#a35b05");
   }
   async function report(error) {
-    const retry = error.retryable !== false;
+    const retry = error?.retryable !== false;
     let state = {};
     try { state = await local.get(["enabled", "syncFailures"]); } catch { /* Badge remains available. */ }
     const failures = 1 + (Number.isSafeInteger(state.syncFailures) ? Math.min(5, Math.max(0, state.syncFailures)) : 0);
     const scheduled = retry && await schedule(Math.min(15, 0.5 * 2 ** (failures - 1)));
     const paused = state.enabled === false;
-    const reason = failureMessages[error.code] ?? failureMessages.storage;
+    const reason = failureMessages[error?.code] ?? failureMessages.storage;
     const status = (paused ? "Paused · local list may remain. " : "") + reason +
       (scheduled ? " · retry queued" : " · use Sync now to retry");
     try {

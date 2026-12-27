@@ -5,6 +5,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading.Tasks;
 using System.Windows.Interop;
 using ClipDrop.Core;
 
@@ -14,6 +15,7 @@ namespace ClipDrop.Windows.Services;
 // Handle/process-bound formats are not persisted. Images use portable DIB/PNG alternatives.
 public sealed class NativeClipboard : IDisposable
 {
+    internal const int CannotOpen = unchecked((int)0x800401D0); // CLIPBRD_E_CANT_OPEN
     [DllImport("user32.dll")] private static extern bool OpenClipboard(IntPtr owner);
     [DllImport("user32.dll")] private static extern bool CloseClipboard();
     [DllImport("user32.dll")] private static extern bool EmptyClipboard();
@@ -92,6 +94,22 @@ public sealed class NativeClipboard : IDisposable
     }
     private const long Limit = 64L * 1024 * 1024;
     public NativeClipboard(AssetStore assets) { _assets = assets; }
+
+    // Retry only transient contention while preparing a settings export. Each
+    // attempt resumes on the dispatcher and must still own the user's intent.
+    internal static async Task<bool> CopyTextIfCurrent(uint sequence, Func<bool> active, Action<string> copy, string text)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            if (!active() || GetClipboardSequenceNumber() != sequence) return false;
+            try { copy(text); return true; }
+            catch (ExternalException ex) when (ex.HResult == CannotOpen && attempt < 3)
+            {
+                await Task.Delay(35 << attempt);
+            }
+        }
+    }
+
     private bool OpenWithRetry()
     {
         for (var attempt = 0; attempt < 6; attempt++)
@@ -133,7 +151,7 @@ public sealed class NativeClipboard : IDisposable
 
     public bool HasPrivacyRestriction(uint? expected = null)
     {
-        if (!OpenWithRetry()) return false;
+        if (!OpenWithRetry()) throw new ExternalException("Clipboard is busy.", CannotOpen);
         try
         {
             if (expected.HasValue && expected != GetClipboardSequenceNumber()) return false;
@@ -173,7 +191,7 @@ public sealed class NativeClipboard : IDisposable
     {
         // Automatic collection already has a dispatcher retry timer.
         if (!(expected.HasValue ? OpenClipboard(_owner.Handle) : OpenWithRetry()))
-            throw new ExternalException("Clipboard is busy.");
+            throw new ExternalException("Clipboard is busy.", CannotOpen);
         try { return (expected.HasValue && expected != GetClipboardSequenceNumber()) || ExcludedWhileOpen(); }
         finally { CloseClipboard(); }
     }
@@ -182,12 +200,13 @@ public sealed class NativeClipboard : IDisposable
     {
         var snapshot = new ClipboardSnapshot();
         var captured = new List<(ClipboardFormatBlob Format, byte[] Bytes)>();
-        if (!(automatic ? OpenClipboard(_owner.Handle) : OpenWithRetry())) throw new ExternalException("Clipboard is busy.");
+        if (!(automatic ? OpenClipboard(_owner.Handle) : OpenWithRetry())) throw new ExternalException("Clipboard is busy.", CannotOpen);
         try
         {
-            if ((expected.HasValue && expected != GetClipboardSequenceNumber()) || (automatic && ExcludedWhileOpen())) return null;
+            if (expected.HasValue && expected != GetClipboardSequenceNumber()) return null;
             // Record Windows privacy/history restrictions before payload size limits can truncate marker blobs.
             snapshot.PrivacyRestricted = ExcludedWhileOpen();
+            if (automatic && snapshot.PrivacyRestricted) return null;
             long total = 0; uint format = 0;
             var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (var count = 0; count < 128 && (format = EnumClipboardFormats(format)) != 0; count++)
@@ -305,7 +324,7 @@ public sealed class NativeClipboard : IDisposable
                     try { Marshal.Copy(markerBytes, 0, pointer, markerBytes.Length); } finally { GlobalUnlock(memory); }
                 }
             }
-            if (!OpenWithRetry()) throw new ExternalException("Clipboard is busy.");
+            if (!OpenWithRetry()) throw new ExternalException("Clipboard is busy.", CannotOpen);
             try
             {
                 if (!EmptyClipboard()) throw new ExternalException("Could not open clipboard for copy.");

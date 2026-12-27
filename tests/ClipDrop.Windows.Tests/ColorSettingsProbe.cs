@@ -63,33 +63,37 @@ internal static class ColorSettingsProbe
                 "A real pointer gesture selects saturation and brightness with the current hue");
             UiProbe.CaptureWindow(settings, Path.Combine(output, "settings21-shared-colors-dark.png"));
             CapturePopup((FrameworkElement)field.ColorPopup.Child, Path.Combine(output, "settings21-color-picker-dark.png"));
+            UiProbe.SetClipboardFixture("Before copying the latest color preview");
             view.HueSlider.Value = 60;
             var currentPreview = ColorValues.FromHsv(view.ColorArea.Value with { Hue = 60 }).Hex;
-            Clipboard.SetText("Before copying the latest color preview");
-            UiProbe.Find<Button>(settings, b => b.Content as string == "Copy appearance").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            check(UiProbe.Until(() => Clipboard.ContainsText() && Clipboard.GetText().Contains("ResolvedColors", StringComparison.Ordinal), 5000) &&
-                JsonSerializer.Deserialize<AppearancePackage>(Clipboard.GetText())!.Style.SharedBackgroundColor == currentPreview,
+            var copy = UiProbe.Find<Button>(settings, b => b.Content as string == "Copy appearance");
+            var json = UiProbe.CopyAppearance(copy);
+            check(json.Contains("ResolvedColors", StringComparison.Ordinal) &&
+                JsonSerializer.Deserialize<AppearancePackage>(json)!.Style.SharedBackgroundColor == currentPreview,
                 "Copy appearance flushes the latest coalesced color preview even before the pointer leaves its picker");
             var appTheme = UiProbe.Find<SegmentedControl>(settings, c => AutomationProperties.GetName(c) == "App theme");
             view.HueSlider.Value = 80; appTheme.SelectIndex(1); UiProbe.Pump(100);
             check(state.Theme == "Light" && state.SharedBackgroundColor == "" && !state.HasColorOverrides,
                 "A queued color gesture cannot overwrite a later app-theme change");
             field.ColorPopup.IsOpen = false; UiProbe.Pump();
-            Clipboard.SetText("#ABC");
-            UiProbe.Find<Button>(field, b => AutomationProperties.GetName(b) == "Paste Shared background color").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            void PasteColor(string text)
+            {
+                UiProbe.SetClipboardFixture(text);
+                UiProbe.Find<Button>(field, b => AutomationProperties.GetName(b) == "Paste Shared background color")
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            PasteColor("#ABC");
             check(state.SharedBackgroundColor == "#AABBCC", "The square paste button applies a clipboard color directly without activating the editor");
-            Clipboard.SetText("not a color");
-            UiProbe.Find<Button>(field, b => AutomationProperties.GetName(b) == "Paste Shared background color").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            PasteColor("not a color");
             check(state.SharedBackgroundColor == "#AABBCC", "Unrelated clipboard text preserves the current appearance");
-            Clipboard.SetText("#777777");
-            UiProbe.Find<Button>(field, b => AutomationProperties.GetName(b) == "Paste Shared background color").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            PasteColor("#777777");
+            check(state.SharedBackgroundColor == "#777777", "The contrast probe uses the newly pasted medium gray");
             var opacity = (double)settings.FindResource("DownloadsDimOpacity");
             var raised = ((SolidColorBrush)settings.FindResource("Raised")).Color;
             var muted = ((SolidColorBrush)settings.FindResource("Muted")).Color;
             check(Appearance.Contrast(Appearance.Mix(raised, muted, opacity), raised) >= 4.5,
                 "Inactive-row opacity adapts to a medium-gray custom palette instead of reducing text below the contrast floor");
-            Clipboard.SetText("#ABC");
-            UiProbe.Find<Button>(field, b => AutomationProperties.GetName(b) == "Paste Shared background color").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            PasteColor("#ABC");
             state.DockColor = "#224466"; state.LibraryPalette = "Midnight"; library.Session.ChangeSettings();
             var overrides = UiProbe.Find<Expander>(settings, e => (e.Header as string)?.StartsWith("Per-surface colors", StringComparison.Ordinal) == true);
             overrides.IsExpanded = true; UiProbe.Pump();
@@ -105,11 +109,16 @@ internal static class ColorSettingsProbe
             check(((SolidColorBrush)menu.FindResource("Surface")).Color == ((SolidColorBrush)settings.FindResource("Surface")).Color,
                 "An opened dock menu inherits the same shared base palette");
             CapturePopup(menu, Path.Combine(output, "settings21-shared-menu.png")); menu.IsOpen = false;
-            UiProbe.Find<Button>(settings, b => b.Content as string == "Copy appearance").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            check(UiProbe.Until(() => Clipboard.ContainsText() && Clipboard.GetText().Contains("ResolvedColors", StringComparison.Ordinal), 5000), "Copy appearance includes the effective shared colors");
-            var package = JsonSerializer.Deserialize<AppearancePackage>(Clipboard.GetText())!;
+            json = UiProbe.CopyAppearance(copy);
+            check(json.Contains("ResolvedColors", StringComparison.Ordinal), "Copy appearance includes the effective shared colors");
+            var package = JsonSerializer.Deserialize<AppearancePackage>(json)!;
             check(package.Style.SharedBackgroundColor == "#AABBCC" && package.ResolvedColors["SharedBackground"] == ThemeColors.Neutral("#AABBCC") && package.ResolvedColors["DownloadsBackground"] == ThemeColors.Neutral("#AABBCC") && package.Style.DockPalette == "Shared", "Copied appearance preserves both inheritance and actual surface colors");
-            UiProbe.Click(pick); UiProbe.Pump(); view = UiProbe.Find<ColorPickerView>(field.ColorPopup.Child, _ => true);
+            check(UiProbe.Until(() => !PopupDismiss.HasObserver), "The shared menu releases its observer before reopening the picker");
+            settings.Activate(); pick.BringIntoView(); UiProbe.Pump();
+            UiProbe.Click(pick);
+            check(UiProbe.Until(() => field.ColorPopup is { IsOpen: true, Child: not null }),
+                "The background picker reopens after switching settings sections");
+            view = UiProbe.Find<ColorPickerView>(field.ColorPopup.Child, _ => true);
             check(((SolidColorBrush)((Border)field.ColorPopup.Child).Background).Color == ((SolidColorBrush)settings.FindResource("Raised")).Color,
                 "The open visual picker follows the current light theme");
             CapturePopup((FrameworkElement)field.ColorPopup.Child, Path.Combine(output, "settings21-color-picker-light.png"));

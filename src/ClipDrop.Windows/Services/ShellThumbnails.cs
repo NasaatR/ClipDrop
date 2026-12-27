@@ -58,7 +58,9 @@ public static class ShellThumbnails
                     var scale = Math.Min(1d, Math.Min(160d / image.PixelWidth, 160d / image.PixelHeight));
                     if (scale < 1) image = new TransformedBitmap(image, new ScaleTransform(scale, scale));
                     image = new FormatConvertedBitmap(image, PixelFormats.Bgr32, null, 0);
-                    image.Freeze(); request.Completion.TrySetResult(image);
+                    // Freezing a transformed source alone keeps the provider's
+                    // full-resolution bitmap alive through the conversion chain.
+                    request.Completion.TrySetResult(ImageFiles.Detach(image));
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 { request.Completion.TrySetResult(null); }

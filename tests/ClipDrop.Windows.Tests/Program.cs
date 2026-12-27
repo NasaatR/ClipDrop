@@ -107,6 +107,12 @@ internal static class Program
                 finally { focusDock.DisposeView(); focusLibrary.Hide(); app.Shutdown(); }
                 Console.WriteLine($"{_passed} focused preference/intake checks passed."); return 0;
             }
+            if (args.Contains("--deep-pass-only"))
+            {
+                try { DeepPassProbe.Run(root, Check); }
+                finally { app.Shutdown(); }
+                Console.WriteLine($"{_passed} focused deep pass checks passed."); return 0;
+            }
             if (args.Contains("--audit-fixes-only"))
             {
                 try { AuditFixProbe.Run(root, Check); }
@@ -136,6 +142,7 @@ internal static class Program
             Round2Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
             Interaction24Probe.Run(root, output, Check);
             StabilityProbe.Run(root, output, Check, (element, path) => RenderElement(element, path));
+            DeepPassProbe.Run(root, Check);
             AuditFixProbe.Run(root, Check);
             var assets = new AssetStore(Path.Combine(root, "assets"));
             var transfers = new TransferService(assets);
@@ -169,7 +176,7 @@ internal static class Program
             catch (FileNotFoundException) { Check(true, "Missing originals fail explicitly before drag begins"); }
             // A real OLE clipboard roundtrip on the Windows runner; no external app automation is implied.
             Clipboard.SetDataObject(textData, true);
-            Check(Clipboard.GetText() == note.Content && !Clipboard.ContainsFileDropList(), "System clipboard roundtrip preserves plain text without file formats");
+            Check(UiProbe.ClipboardMatches(() => Clipboard.GetText() == note.Content && !Clipboard.ContainsFileDropList()), "System clipboard roundtrip preserves plain text without file formats");
             Check(transfers.Import(Clipboard.GetDataObject() ?? throw new Exception("Clipboard unavailable")).Single().Content == note.Content,
                 "Copying and pasting a ClipDrop text card keeps it a text card");
             Clipboard.Clear();

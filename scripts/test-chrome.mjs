@@ -111,6 +111,28 @@ try {
     "all burst files appear in popup");
   for (const item of completed) assert.deepEqual(await readFile(item.filename), webp);
   console.log("PASS All twelve concurrent Chrome downloads and the previous file are in the native catalog and popup.");
+  const sectionHeight = () => popup("document.querySelector('.recent-section').getBoundingClientRect().height");
+  const fullHeight = await sectionHeight();
+  await popup("document.querySelector('#recentFilter').focus();document.activeElement.value='no-such-file';document.activeElement.dispatchEvent(new Event('input'))");
+  assert.equal(await popup("document.querySelectorAll('.recent-item').length"), 0);
+  assert.ok(Math.abs(await sectionHeight() - fullHeight) < 1);
+  await popup("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+  assert.equal(await popup("document.activeElement.id"), "recentFilter");
+  assert.ok(Math.abs(await sectionHeight() - fullHeight) < 1);
+  const anchor = await popup(`(() => {
+    const list = document.querySelector('#recentList');
+    list.scrollTop = 90;
+    const first = [...list.children].find(row => row.getBoundingClientRect().bottom > list.getBoundingClientRect().top);
+    return {path: first.title, y: first.getBoundingClientRect().top};
+  })()`);
+  const rows = await evaluate("chrome.storage.local.get(['recentPreview']).then(s => s.recentPreview)");
+  rows.unshift(rows.pop());
+  await evaluate(`chrome.storage.local.set({recentPreview:${JSON.stringify(rows)}})`);
+  await until(() => popup(`document.querySelector('.recent-item').title === ${JSON.stringify(rows[0].path)}`), "background preview refresh");
+  const newTop = await popup(`[...document.querySelectorAll('.recent-item')].find(row => row.title === ${JSON.stringify(anchor.path)}).getBoundingClientRect().top`);
+  assert.ok(Math.abs(newTop - anchor.y) < 1);
+  assert.equal(await popup("document.activeElement.id"), "recentFilter");
+  console.log("PASS Empty results keep the popup height and a background reorder preserves the first visible file and filter focus.");
   await popup("document.querySelector('#enabled').click()");
   await until(() => popup("document.querySelector('.recent-item') === null && document.querySelector('#status').textContent.includes('cleared')"), "acknowledged pause from the actual switch");
   await until(async () => JSON.parse(await readFile(catalog, "utf8")).files.length === 0, "paused profile clears local list");
@@ -118,6 +140,27 @@ try {
     const {writeFile} = await import("node:fs/promises"); await mkdir("artifacts/qa", {recursive: true}); await writeFile("artifacts/qa/chrome-companion-popup.png", Buffer.from(data, "base64"));
   });
   console.log("PASS The real Chrome popup can pause sharing and its acknowledged snapshot clears only that profile's local list.");
+  // Corrupt only the disposable Chrome profile. A new ID would acknowledge
+  // an empty catalog while leaving the original downloads on disk.
+  await popup("document.querySelector('#enabled').click()");
+  await until(() => popup(`document.querySelectorAll('.recent-item').length === ${burst.length + 1}`), "resume the test profile");
+  const beforePause = await readFile(catalog);
+  assert.equal(JSON.parse(beforePause).files.length, burst.length + 1);
+  try {
+    await evaluate(`chrome.storage.local.set({profileId:[${JSON.stringify(state.profileId)}]})`);
+    await popup("document.querySelector('#enabled').click()");
+    await until(() => popup("/may remain.*profile ID/i.test(document.querySelector('#status').textContent)"),
+      "visible profile recovery warning");
+    assert.equal(await popup("document.querySelectorAll('.recent-item').length"), 0);
+    assert.deepEqual(await evaluate("chrome.storage.local.get('profileId').then(s => s.profileId)"), [state.profileId]);
+    assert.deepEqual(await readFile(catalog), beforePause);
+  } finally {
+    await evaluate(`chrome.storage.local.set({profileId:${JSON.stringify(state.profileId)}})`);
+  }
+  await popup("document.querySelector('#sync').click()");
+  await until(() => popup("document.querySelector('#status').textContent.includes('cleared')"), "retry after restoring the original ID");
+  assert.equal(JSON.parse(await readFile(catalog, "utf8")).files.length, 0);
+  console.log("PASS A corrupt profile ID warns on pause and preserves the catalog until retry with the original ID.");
 } finally {
   if (cdp) { try { await cdp.call("Browser.close"); } catch { } }
   socket?.close(); if (browser.exitCode === null) browser.kill();

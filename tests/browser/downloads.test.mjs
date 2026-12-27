@@ -42,6 +42,84 @@ function mock() {
     action: {setBadgeText: async value => badges.push(value), setBadgeBackgroundColor: async () => {}}};
   return {api, state, sent, badges, searchCalls: () => searchCalls};
 }
+test("canonical Cyrillic equivalents match in the filter without rewriting file paths", () => {
+  const paths = ["C:\\И\u0306ога\\Кадр.jpg", "C:\\Йога\\Кадр.jpg"];
+  const rows = paths.map(path => ({path}));
+  assert.deepEqual(filterRecentItems(rows, "йога").map(row => row.path), paths);
+  assert.deepEqual(filterRecentItems(rows, "И\u0306ОГА").map(row => row.path), paths);
+});
+test("typing a decomposed Cyrillic name or folder keeps literal matches between keystrokes", () => {
+  const rows = [{name: "И\u0306ога.jpg"}, {path: "C:\\И\u0306ога\\Кадр.jpg"}, {name: "Йога.jpg"}];
+  assert.deepEqual(filterRecentItems(rows, "и"), rows.slice(0, 2));
+  assert.deepEqual(filterRecentItems(rows, "\u0306О"), rows.slice(0, 2));
+  assert.deepEqual(filterRecentItems(rows, "и\u0306"), rows);
+  assert.deepEqual(filterRecentItems(rows, "ЙО"), rows);
+});
+test("a corrupt profile ID cannot orphan a catalog or acknowledge pause under a replacement ID", async () => {
+  const m = mock();
+  const replacement = "ecae94f9-3a1c-4694-964b-daec9cdb39f1";
+  const catalogs = new Map();
+  m.api.runtime.sendNativeMessage = async (_, message) => {
+    catalogs.set(message.profileId, message.files);
+    return {ok: true, changed: true, revision: message.revision};
+  };
+  m.state.siteSince = +now - 1000;
+  assert.equal((await createSync(m.api, () => id, () => now)()).ok, true);
+  assert.equal(catalogs.get(id)[0].site, "private.example");
+  const revision = m.state.revision;
+  let generated = 0;
+  const sync = createSync(m.api, () => { generated++; return replacement; }, () => now);
+  m.state.enabled = false;
+  m.state.profileId = [id];
+  assert.equal((await sync()).ok, false);
+  assert.equal(generated, 0);
+  assert.deepEqual(m.state.profileId, [id]);
+  assert.equal(m.state.revision, revision);
+  assert.equal(m.state.syncPending, false);
+  assert.deepEqual(m.state.recentPreview, []);
+  assert.match(m.state.status, /Paused.*may remain.*profile ID/i);
+  assert.doesNotMatch(m.state.status, /cleared|retry queued/i);
+  assert.equal(catalogs.size, 1);
+  assert.equal(catalogs.get(id).length, 1);
+  m.state.profileId = id;
+  assert.equal((await sync()).ok, true);
+  assert.match(m.state.status, /cleared/);
+  assert.deepEqual(catalogs.get(id), []);
+  assert.equal(generated, 0);
+});
+test("only a fresh profile can mint an ID, including after a worker restart", async () => {
+  for (const damaged of [{profileId: null}, {profileId: ""}, {profileId: "broken"}, {profileId: [id]},
+    {profileId: {}}, {revision: +now}, {lastSync: now.toISOString()}]) {
+    const m = mock();
+    Object.assign(m.state, damaged);
+    const sync = createSync(m.api, () => id, () => now);
+    assert.equal((await sync()).ok, false);
+    assert.equal(m.searchCalls(), 0);
+    assert.equal(m.sent.length, 0);
+    assert.match(m.state.status, /profile ID/i);
+    assert.equal(m.state.syncPending, false);
+    assert.deepEqual(m.state.profileId, damaged.profileId);
+  }
+});
+test("corruption during a download search stops the pending native publish", async () => {
+  const m = mock();
+  m.api.downloads.search = async () => { m.state.profileId = [id]; return [file("D:/image.png")]; };
+  assert.deepEqual(await createSync(m.api, () => id, () => now)(), {ok: false});
+  assert.equal(m.sent.length, 0);
+  assert.match(m.state.status, /profile ID/i);
+});
+test("a storage rejection without an Error still returns a recoverable acknowledgement", async () => {
+  const m = mock(), sync = createSync(m.api, () => id, () => now);
+  const get = m.api.storage.local.get;
+  m.api.storage.local.get = async () => { throw null; };
+  assert.deepEqual(await sync(), {ok: false});
+  assert.equal(m.state.syncPending, true);
+  assert.equal(m.state.syncFailures, 1);
+  assert.equal(m.sent.length, 0);
+  m.api.storage.local.get = get;
+  assert.deepEqual(await sync(), {ok: true});
+  assert.equal(m.state.syncPending, false);
+});
 test("completed-download snapshot is acknowledged and pause clears its own profile", async () => {
   const m = mock(), sync = createSync(m.api, () => id, () => now);
   await sync(); assert.equal(m.sent[0].message.files.length, 1); assert.match(m.state.status, /Connected/);
@@ -163,7 +241,7 @@ test("recentPreview retains up to 25 items with download id and filterRecentItem
   assert.deepEqual(diffs, ["Share: On → Off", "Interval: 5m → Manual", "Max entries: 200 → 25"]);
 });
 
-test("popup.mjs handles numeric commits, invalid/empty drafts, extended rail, dblclick reset, filtering, and Paste & set default", async () => {
+test("popup.mjs handles numeric commits, invalid/empty drafts, extended rail, dblclick reset, filtering, and Paste & set default", async t => {
   class FakeElement {
     constructor(tag, id = "") {
       this.tagName = tag.toUpperCase();
@@ -173,6 +251,7 @@ test("popup.mjs handles numeric commits, invalid/empty drafts, extended rail, db
       this.attributes = new Map();
       this.listeners = new Map();
       this.children = [];
+      this.scrollTop = 0;
       this.value = "";
       this.checked = false;
       this.disabled = false;
@@ -184,7 +263,7 @@ test("popup.mjs handles numeric commits, invalid/empty drafts, extended rail, db
     get textContent() { return this._textContent; }
     set textContent(v) {
       this._textContent = String(v ?? "");
-      if (v === "") this.children = [];
+      if (v === "") { this.children = []; this.scrollTop = 0; }
     }
     setAttribute(k, v) { this.attributes.set(k, String(v)); }
     getAttribute(k) { return this.attributes.get(k) ?? null; }
@@ -194,6 +273,10 @@ test("popup.mjs handles numeric commits, invalid/empty drafts, extended rail, db
       this.listeners.get(type).push(fn);
     }
     append(...nodes) { this.children.push(...nodes); }
+    getBoundingClientRect() {
+      const top = this === list ? 0 : list.children.indexOf(this) * 35 - list.scrollTop;
+      return {top, bottom: top + 34};
+    }
     focus() { fakeDoc.activeElement = this; }
     select() {}
     click() { return this.dispatch("click"); }
@@ -223,6 +306,10 @@ test("popup.mjs handles numeric commits, invalid/empty drafts, extended rail, db
     const el = k === "jsonBox" ? new FakeTextArea("textarea", k) : isInput ? new FakeInput("input", k) : new FakeElement("div", k);
     return [k, el];
   }));
+  const section = {style: {}, getBoundingClientRect: () => ({height: 254})};
+  const list = byId.get("recentList");
+  list.closest = selector => selector === ".recent-section" ? section : null;
+  let storageChanged;
   const cadenceBtns = [1, 5, 15, 0].map(interval => {
     const b = new FakeElement("button");
     b.className = "seg-btn";
@@ -287,7 +374,7 @@ test("popup.mjs handles numeric commits, invalid/empty drafts, extended rail, db
         },
         set: async patch => Object.assign(storageData, patch)
       },
-      onChanged: {addListener: () => {}}
+      onChanged: {addListener: listener => { storageChanged = listener; }}
     },
     runtime: {sendMessage: async () => ({ok: true})}
   };
@@ -451,6 +538,103 @@ test("popup.mjs handles numeric commits, invalid/empty drafts, extended rail, db
     fakeDoc.activeElement = editable;
     await dispatchDocKey({key: "/", code: "Slash", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false});
     assert.equal(fakeDoc.activeElement, editable);
+    await t.test("held shortcuts, IME processing and modified arrows do not re-run actions", async () => {
+      const sync = byId.get("sync");
+      sync.focus();
+      for (const flags of [{repeat: true}, {keyCode: 229}, {isComposing: true}]) {
+        await dispatchDocKey({key: "а", code: "KeyF", ctrlKey: true, ...flags});
+        assert.equal(fakeDoc.activeElement, sync);
+      }
+      const interval = storageData.syncIntervalMinutes;
+      for (const flags of [{repeat: true}, {keyCode: 229}, {ctrlKey: true}])
+        await cadenceBtns[1].dispatch("keydown", {key: "ArrowRight", ...flags});
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(storageData.syncIntervalMinutes, interval);
+      assert.equal(fakeDoc.activeElement, sync);
+      const row = list.children[0];
+      let blocked = false;
+      await row.dispatch("keydown", {key: "Enter", target: row.children[2].children[0],
+        repeat: true, preventDefault() { blocked = true; }});
+      assert.equal(blocked, true);
+      await byId.get("importPrefs").dispatch("click");
+      await byId.get("jsonBox").dispatch("keydown", {key: "Escape", repeat: true});
+      assert.equal(byId.get("jsonBoxWrap").hidden, false);
+      await byId.get("closeJson").dispatch("click");
+    });
+    await t.test("filtering to zero keeps the popup height and a background prepend preserves the reading position", async () => {
+      filterInput.focus();
+      filterInput.value = "missing";
+      await filterInput.dispatch("input");
+      assert.equal(list.children.length, 0);
+      assert.equal(section.style.minHeight, "254px");
+      await filterInput.dispatch("keydown", {key: "Escape", repeat: true});
+      assert.equal(filterInput.value, "missing");
+      await filterInput.dispatch("keydown", {key: "Escape"});
+      assert.equal(section.style.minHeight, "");
+      list.scrollTop = 35;
+      const original = list.children[1].title;
+      storageData.recentPreview.unshift({id: 3, name: "файл.zip", path: "D:\\файл.zip"});
+      storageChanged({recentPreview: {}}, "local");
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(list.children[2].title, original);
+      assert.equal(list.scrollTop, 70);
+      assert.equal(fakeDoc.activeElement, filterInput);
+    });
+    await t.test("a background clear releases the filter height even when the query did not change", async () => {
+      const items = storageData.recentPreview;
+      filterInput.focus();
+      filterInput.value = "missing";
+      await filterInput.dispatch("input");
+      assert.equal(section.style.minHeight, "254px");
+      storageData.recentPreview = [];
+      storageChanged({recentPreview: {}}, "local");
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(section.style.minHeight, "");
+      assert.equal(byId.get("recentFilterWrap").hidden, true);
+      assert.equal(fakeDoc.activeElement, byId.get("enabled"));
+      storageData.recentPreview = items;
+      filterInput.value = "";
+      storageChanged({recentPreview: {}}, "local");
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(list.children.length, items.length);
+    });
+    await t.test("a slow Apply cannot erase the next draft or steal its focus", async () => {
+      const editor = byId.get("jsonBox"), local = chrome.storage.local;
+      const set = local.set;
+      let finish;
+      const gate = new Promise(resolve => { finish = resolve; });
+      local.set = async patch => { await gate; return set(patch); };
+      await byId.get("importPrefs").dispatch("click");
+      editor.value = JSON.stringify(exportSettingsSnapshot({...DEFAULT_PREFS, maxItems: 8}));
+      await editor.dispatch("input");
+      const applying = byId.get("applyJson").dispatch("click");
+      await new Promise(resolve => setImmediate(resolve));
+      editor.focus();
+      editor.value = "next draft";
+      await editor.dispatch("input");
+      finish();
+      await applying;
+      local.set = set;
+      assert.equal(storageData.maxItems, 8);
+      assert.equal(byId.get("jsonBoxWrap").hidden, false);
+      assert.equal(editor.value, "next draft");
+      assert.equal(fakeDoc.activeElement, editor);
+      await byId.get("closeJson").dispatch("click");
+    });
+    await t.test("missing worker reply and damaged optional status do not break a later sync", async () => {
+      const sync = byId.get("sync");
+      Object.assign(storageData, {status: {}, syncNotice: {}, syncFailures: 1});
+      chrome.runtime.sendMessage = async () => undefined;
+      await sync.dispatch("click");
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(sync.getAttribute("aria-busy"), null);
+      assert.match(byId.get("status").textContent, /Connect Chrome/);
+      chrome.runtime.sendMessage = async () => ({ok: true});
+      Object.assign(storageData, {status: "Connected · 3 files synced", syncFailures: 0});
+      await sync.dispatch("click");
+      await new Promise(resolve => setImmediate(resolve));
+      assert.match(byId.get("status").textContent, /up to date/);
+    });
   } finally {
     globalThis.document = prevGlobals.document;
     globalThis.chrome = prevGlobals.chrome;

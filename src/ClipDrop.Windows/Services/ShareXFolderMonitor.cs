@@ -22,7 +22,8 @@ public sealed class ShareXFolderMonitor : IDisposable
     private Dictionary<string, (string Stamp, DateTimeOffset RetryUtc)> _failures = new(StringComparer.OrdinalIgnoreCase);
     private (bool Enabled, string Folder, DateTimeOffset? Since) _policy;
     private int _generation;
-    private bool _processing, _again, _disposed, _ready;
+    private readonly ShareXScan _scans = new();
+    private bool _disposed, _ready;
     private string _lastStatus = "";
     private string _lastError = "";
     public ShareXFolderMonitor(ShelfSession session, Action drain)
@@ -68,11 +69,11 @@ public sealed class ShareXFolderMonitor : IDisposable
         if (dispatcher is null || dispatcher.HasShutdownStarted) return;
         dispatcher.BeginInvoke(new Action(() => { if (!_disposed) { _debounce.Stop(); _debounce.Start(); } }));
     }
-    public async Task Scan()
+    public Task Scan() => _scans.Request(ScanOnce);
+    private async Task ScanOnce()
     {
         if (_disposed || !_policy.Enabled || _policy.Folder.Length == 0 || _policy.Since is null) return;
-        if (_processing) { _again = true; return; }
-        _processing = true; var generation = Volatile.Read(ref _generation); var policy = _policy;
+        var generation = Volatile.Read(ref _generation); var policy = _policy;
         bool Current() => generation == Volatile.Read(ref _generation) && !_disposed;
         try
         {
@@ -141,12 +142,6 @@ public sealed class ShareXFolderMonitor : IDisposable
             StatusChanged(status);
             var key = ex.GetType().FullName + ":" + ex.Message;
             if (_lastError != key) { _lastError = key; _session.Diagnostics.Record("ShareX folder", ex); }
-        }
-        finally
-        {
-            _processing = false;
-            if (!_disposed && _again && _policy.Enabled && _policy.Folder.Length > 0 && _policy.Since is not null)
-            { _again = false; Schedule(); }
         }
     }
     public void Dispose()

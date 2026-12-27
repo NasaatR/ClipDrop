@@ -82,6 +82,10 @@ internal static class DownloadsAnchorProbe
             UiProbe.DragTo(stack.StackButton, bottom); UiProbe.Hover(stack.StackButton);
             check(!stack.OpensDown && (stack.CapsuleCenterPixels() - bottom).Length <= 2 && ((DownloadsWindow.Row)stack.DownloadList.Items[^1]).File.Path == files[^1],
                 "Dragging the icon near the bottom opens up with the newest file at the bottom next to it");
+            var adjacent = bottom - new Vector(45, 37);
+            UiProbe.DragTo(stack.StackButton, adjacent); UiProbe.Hover(stack.StackButton);
+            check((stack.CapsuleCenterPixels() - adjacent).Length <= 1.5,
+                "A second drag keeps the rendered icon under the pointer without accumulating DPI rounding");
             var scroll = UiProbe.Find<ScrollViewer>(stack.DownloadList, _ => true); UiProbe.Pump();
             check(scroll.ScrollableHeight - scroll.VerticalOffset <= 2, "Opening an upward list starts at its newest end");
             state.Settings.DownloadsRows = 6; session.ChangeSettings(); UiProbe.Pump();
@@ -90,7 +94,11 @@ internal static class DownloadsAnchorProbe
             var added = FileAt("New arrival.txt", now.AddSeconds(-5));
             check(UiProbe.Until(() => stack.DownloadList.Items.Count == 25, 6000) && scroll.VerticalOffset <= 2,
                 "A new download does not yank the view away while the user browses older files");
-            scroll.ScrollToBottom(); UiProbe.Pump(); var latest = FileAt("Newest arrival.txt", now.AddSeconds(-3));
+            // Let the pending anchor restoration finish before simulating a new scroll.
+            UiProbe.Pump(); scroll.ScrollToBottom();
+            check(UiProbe.Until(() => scroll.ScrollableHeight - scroll.VerticalOffset <= 2),
+                "The user reaches the newest file before the next arrival");
+            var latest = FileAt("Newest arrival.txt", now.AddSeconds(-3));
             check(UiProbe.Until(() => stack.DownloadList.Items.Count == 26, 6000) && UiProbe.Until(() => scroll.ScrollableHeight - scroll.VerticalOffset <= 2),
                 "A user already at the recent end follows new downloads automatically");
             check(((DownloadsWindow.Row)stack.DownloadList.Items[^1]).File.Path == latest, "The newest arrival appends nearest the bottom icon");

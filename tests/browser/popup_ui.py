@@ -151,8 +151,19 @@ def exercise(browser, source, output, theme, width):
         page.evaluate("document.body.scrollTop = document.body.scrollHeight")
         capture("preferences")
         page.evaluate("document.querySelector('#prefsDetails').open=false;document.body.scrollTop=0")
+        section = page.locator(".recent-section")
+        full_height = section.bounding_box()["height"]
         page.fill("#recentFilter", "missing")
         assert page.locator(".recent-item").count() == 0 and page.is_visible("#recentEmpty")
+        assert abs(section.bounding_box()["height"] - full_height) < 1
+        catalog = page.evaluate("({recentPreview:profile.recentPreview, syncedCount:profile.syncedCount})")
+        page.evaluate("profile.recentPreview=[]; profile.syncedCount=0; update({recentPreview:{}},'local')")
+        page.wait_for_selector("#recentFilter", state="hidden")
+        assert section.evaluate("element => element.style.minHeight") == ""
+        assert section.bounding_box()["height"] < full_height
+        assert page.evaluate("document.activeElement.id") == "enabled"
+        page.evaluate("saved => { Object.assign(profile, saved); update({recentPreview:{}},'local'); }", catalog)
+        page.wait_for_selector("#recentFilter")
         page.locator(".switch-row").click()
         page.wait_for_function("document.querySelector('#status').textContent.includes('cleared')")
         assert page.input_value("#recentFilter") == "" and not page.is_visible("#recentFilter")

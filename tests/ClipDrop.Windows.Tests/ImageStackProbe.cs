@@ -105,7 +105,7 @@ internal static class ImageStackProbe
             check(dock.Pins.Items.Count == 1 && ((ItemRow)dock.Pins.Items[0]).Members.Length == 2 && state.Items.Count == 2 && state.Trash.Count == 0,
                 "A real center drop combines clips into one counted stack without duplicating payloads");
             check(first.KeepAfterUse && second.KeepAfterUse, "A native center drop onto a kept clip protects the complete new stack");
-            Clipboard.SetText("Opening a stack must not paste"); var card = Pin(dock, first.Id); UiProbe.Click(card);
+            UiProbe.SetClipboardFixture("Opening a stack must not paste"); var card = Pin(dock, first.Id); UiProbe.Click(card);
             check(card.ContextMenu?.IsOpen == true && card.ContextMenu.Items.OfType<MenuItem>().Count(m => (m.Tag as string)?.StartsWith("StackMember:") == true) == 2 && Clipboard.GetText() == "Opening a stack must not paste",
                 "Clicking a stack opens its captured member list without changing the clipboard or consuming clips");
             render(card.ContextMenu!, Path.Combine(output, "stack-open-menu.png"));

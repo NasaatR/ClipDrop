@@ -37,8 +37,9 @@ public static class IconAssets
 
     internal static BitmapSource PrepareFile(string file)
     {
-        using var input = File.OpenRead(file);
-        return PrepareBytes(ImageFiles.ReadStream(input));
+        if (!LocalPathGuard.TryCheckSafeLocalEntry(TransferService.ShellPath(file), allowDirectory: false, out var safe, out _))
+            throw new InvalidDataException("Choose an available local image file.");
+        return ImageFiles.LoadFile(safe, 512);
     }
 
     internal static BitmapSource PrepareBytes(byte[] bytes)

@@ -64,6 +64,7 @@ const recentFilterWrap = document.querySelector("#recentFilterWrap");
 const recentFilter = document.querySelector("#recentFilter");
 const clearFilter = document.querySelector("#clearFilter");
 const recentList = document.querySelector("#recentList");
+const recentSection = recentList.closest?.(".recent-section");
 const recentCount = document.querySelector("#recentCount");
 const recentEmpty = document.querySelector("#recentEmpty");
 const saveState = document.querySelector("#saveState");
@@ -94,6 +95,7 @@ let latestState = {};
 let writes = Promise.resolve();
 let rendering = 0, syncing = 0;
 let lastSaved = null, lastListKey = null;
+let lastQuery = "";
 let writing = false, sliding = false;
 let pasteRequest = 0, copyRequest = 0;
 const copyTimers = new WeakMap();
@@ -105,6 +107,7 @@ let syncInFlight = false;
 let jsonPromoteDefault = false;
 let jsonReturnTarget = pastePrefs;
 const timeFormatter = new Intl.DateTimeFormat([], {hour: "2-digit", minute: "2-digit"});
+const composing = e => e.isComposing || e.keyCode === 229;
 
 function formatTime(iso) {
   if (!iso) return "";
@@ -216,6 +219,18 @@ function renderRecent(state) {
   const action = previous && document.activeElement !== previous ? document.activeElement.className : "";
   const hadFilterFocus = document.activeElement === recentFilter || document.activeElement === clearFilter;
   const previousScroll = recentList.scrollTop;
+  const sameQuery = query === lastQuery;
+  if (recentSection) {
+    // Keep the popup's intrinsic height stable while a query narrows the list.
+    if (!allItems.length || !query) recentSection.style.minHeight = "";
+    else if (!lastQuery) recentSection.style.minHeight = recentSection.getBoundingClientRect().height + "px";
+  }
+  lastQuery = query;
+  // A background sync can prepend a row while the user is reading lower down.
+  const listTop = sameQuery && previousScroll > 0 && !focusPath ? recentList.getBoundingClientRect?.().top : undefined;
+  const anchor = listTop === undefined ? null : [...recentList.children].find(row => row.getBoundingClientRect().bottom > listTop);
+  const anchorTop = anchor?.getBoundingClientRect().top;
+  let newAnchor;
   let moveFocus;
 
   recentFilterWrap.hidden = allItems.length === 0;
@@ -283,7 +298,11 @@ function renderRecent(state) {
 
     li.addEventListener("click", () => void copyFilePath(item, copy));
     li.addEventListener("keydown", async e => {
-      if (e.isComposing || e.altKey || (e.repeat && (e.key === "Enter" || e.code === "KeyC"))) return;
+      if (composing(e) || e.altKey) return;
+      if (e.repeat && (e.key === "Enter" || (e.ctrlKey || e.metaKey) && e.code === "KeyC")) {
+        e.preventDefault();
+        return;
+      }
       const rows = [...recentList.querySelectorAll(".recent-item")];
       if (e.key === "ArrowDown") {
         e.preventDefault();
@@ -336,6 +355,7 @@ function renderRecent(state) {
 
     li.append(name, time, actions, fileIcon(item.path));
     recentList.append(li);
+    if (anchor?.title === li.title) newAnchor = li;
     if (focusPath && focusPath === li.title) moveFocus = action ? li.querySelector("." + action) ?? li : li;
   });
   if (focusPath) {
@@ -344,7 +364,8 @@ function renderRecent(state) {
     (moveFocus ?? fallback).focus({preventScroll: true});
     moveFocus?.scrollIntoView?.({block: "nearest"});
   } else {
-    recentList.scrollTop = 0;
+    if (newAnchor) recentList.scrollTop += newAnchor.getBoundingClientRect().top - anchorTop;
+    else recentList.scrollTop = sameQuery ? previousScroll : 0;
   }
 }
 
@@ -383,6 +404,8 @@ async function render() {
     const state = await chrome.storage.local.get(["enabled", "status", "lastSync", "maxItems", "syncIntervalMinutes",
       "syncedCount", "recentPreview", "siteSince", "syncPending", "syncFailures", "syncNotice"]);
     if (request !== rendering) return;
+    if (typeof state.status !== "string") state.status = "";
+    if (typeof state.syncNotice !== "string") state.syncNotice = "";
     latestState = state;
     if (siteOptIn && !savingConsent) {
       siteOptIn.checked = Boolean(siteConsent(state));
@@ -437,7 +460,7 @@ async function synchronize(type = "sync") {
     status.textContent = currentPrefs.enabled
       ? "Sync failed. Reconnect Chrome in ClipDrop Settings → Downloads, then retry."
       : "Paused. Reconnect and Sync now to clear the desktop list.";
-  } else if (response.alarmOk === false) {
+  } else if (response?.ok === true && response.alarmOk === false) {
     status.textContent = "Synced. Could not update the schedule. Try again.";
   }
 }
@@ -516,7 +539,8 @@ syncBtn.addEventListener("click", () => { if (!syncInFlight) void synchronize("s
 
 recentFilter.addEventListener("input", () => renderRecent(latestState));
 recentFilter.addEventListener("keydown", e => {
-  if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (composing(e) || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.repeat && e.key === "Escape") { e.preventDefault(); return; }
   if (e.key === "ArrowDown") {
     const first = recentList.querySelector(".recent-item");
     if (first) {
@@ -544,8 +568,10 @@ for (let i = 0; i < cadenceButtons.length; i++) {
     void persistPrefs({...currentPrefs, syncIntervalMinutes: interval}, "reconfigure");
   });
   btn.addEventListener("keydown", e => {
+    if (composing(e) || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return;
     e.preventDefault();
+    if (e.repeat) return;
     const target = e.key === "Home" ? 0
       : e.key === "End" ? cadenceButtons.length - 1
       : (i + (e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1) + cadenceButtons.length) % cadenceButtons.length;
@@ -614,10 +640,10 @@ function commitNumericInput() {
 }
 
 maxItemsInput.addEventListener("keydown", e => {
-  if (e.isComposing) return;
+  if (composing(e)) return;
   if (e.key === "Enter") {
     e.preventDefault();
-    commitNumericInput();
+    if (!e.repeat) commitNumericInput();
   } else if (e.key === "Escape") {
     e.preventDefault();
     e.stopPropagation();
@@ -640,6 +666,7 @@ resetMaxItems.addEventListener("click", () => {
 });
 
 async function applyParsedSnapshot(text, promoteDefault) {
+  const request = pasteRequest;
   const before = {...currentPrefs};
   const parsed = parseSettingsSnapshot(text);
   const diffs = formatSettingsDiff(before, parsed);
@@ -647,7 +674,9 @@ async function applyParsedSnapshot(text, promoteDefault) {
   maxItemsInput.removeAttribute("aria-invalid");
   maxItemsInput.value = String(parsed.maxItems);
   renderPrefsUI(parsed);
-  if (!await persistPrefs(parsed, "reconfigure", promoteDefault)) {
+  const saved = await persistPrefs(parsed, "reconfigure", promoteDefault);
+  if (request !== pasteRequest) return false;
+  if (!saved) {
     prefsFeedback.textContent = "Could not save companion settings.";
     return false;
   }
@@ -689,7 +718,7 @@ importPrefs?.addEventListener("click", () => {
   editJson(importPrefs);
   prefsFeedback.textContent = "Paste JSON to review changes before applying.";
 });
-jsonBox.addEventListener("input", previewImport);
+jsonBox.addEventListener("input", () => { pasteRequest++; previewImport(); });
 
 copyPrefs.addEventListener("click", async () => {
   const request = ++pasteRequest;
@@ -752,11 +781,11 @@ function closeJsonEditor() {
 closeJson.addEventListener("click", closeJsonEditor);
 
 jsonBox.addEventListener("keydown", e => {
-  if (e.isComposing) return;
+  if (composing(e)) return;
   if (e.key === "Escape") {
     e.preventDefault();
     e.stopPropagation();
-    closeJsonEditor();
+    if (!e.repeat) closeJsonEditor();
   }
 });
 
@@ -787,7 +816,7 @@ restoreDefault.addEventListener("click", async () => {
 });
 
 document.addEventListener("keydown", e => {
-  if (e.defaultPrevented || e.isComposing || e.altKey) return;
+  if (e.defaultPrevented || composing(e) || e.altKey) return;
   const isSelect = typeof HTMLSelectElement === "function" && e.target instanceof HTMLSelectElement;
   const inField = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || isSelect || Boolean(e.target?.isContentEditable);
   if (!inField && !e.repeat && e.ctrlKey && e.shiftKey && !e.metaKey &&
@@ -802,10 +831,12 @@ document.addEventListener("keydown", e => {
   if (isSlash || (isFind && (!inField || e.target === recentFilter))) {
     if (!recentFilterWrap.hidden) {
       e.preventDefault();
+      if (e.repeat) return;
       recentFilter.focus();
       recentFilter.select();
     }
   } else if (e.key === "Escape") {
+    if (e.repeat) { e.preventDefault(); return; }
     if (!jsonBoxWrap.hidden) {
       e.preventDefault();
       closeJsonEditor();

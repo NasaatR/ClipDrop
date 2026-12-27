@@ -656,6 +656,9 @@ public sealed partial class SettingsWindow : Window
             UpdatePreviewOpacity();
         }
         else if (SelectedSection == "Downloads") DownloadPreview.Apply(_settings);
+        // Icons and imported preferences also update shared resources when
+        // Library has never been shown and no dock preview is mounted.
+        else Appearance.Apply(_settings);
     }
     private void UpdateLibraryPreview()
     {

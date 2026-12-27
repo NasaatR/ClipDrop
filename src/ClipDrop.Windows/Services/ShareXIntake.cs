@@ -131,6 +131,28 @@ public static class ShareXIntake
     }
 }
 
+// Watcher callbacks and explicit requests meet on the UI dispatcher. Every
+// caller should observe completion of the work it requested, including a pass
+// requested while an earlier scan was awaiting disk or image validation.
+internal sealed class ShareXScan
+{
+    private Task? _active;
+    private bool _again;
+
+    public Task Request(Func<Task> scan)
+    {
+        if (_active is { IsCompleted: false }) { _again = true; return _active; }
+        return _active = Run(scan);
+    }
+
+    private async Task Run(Func<Task> scan)
+    {
+        // Publish the shared task before a scan can call back into the session.
+        await Task.Yield();
+        do { _again = false; await scan(); } while (_again);
+    }
+}
+
 public sealed class ShareXMonitor : IDisposable
 {
     private readonly ShelfSession _session;
@@ -139,7 +161,8 @@ public sealed class ShareXMonitor : IDisposable
     private readonly Action<byte[]> _validateImage;
     private readonly DispatcherTimer _retry = new() { Interval = TimeSpan.FromSeconds(15) };
     private readonly FileSystemWatcher _watch;
-    private bool _enabled, _processing, _again, _disposed;
+    private readonly ShareXScan _receipts = new();
+    private bool _enabled, _disposed;
     private readonly System.Collections.Generic.HashSet<string> _reported = new();
     public ShareXMonitor(ShelfSession session) : this(session, null) { }
     internal ShareXMonitor(ShelfSession session, Action<byte[]>? validateImage)
@@ -153,7 +176,7 @@ public sealed class ShareXMonitor : IDisposable
         _session.Changed += PolicyChanged;
         _retry.Tick += (_, _) => Schedule(); _retry.Start();
         _enabled = !session.State.Settings.ShareXEnabled; PolicyChanged();
-        _folder = new ShareXFolderMonitor(session, Schedule); Schedule();
+        _folder = new ShareXFolderMonitor(session, Schedule);
     }
     private void OnReceipt(object sender, FileSystemEventArgs e) => Schedule();
     private void Schedule()
@@ -176,11 +199,10 @@ public sealed class ShareXMonitor : IDisposable
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { _session.Error("ShareX policy", ex); }
     }
-    public async Task Drain()
+    public Task Drain() => _receipts.Request(DrainOnce);
+    private async Task DrainOnce()
     {
         if (_disposed || !_enabled) return;
-        if (_processing) { _again = true; return; }
-        _processing = true;
         try
         {
             var ids = await Task.Run(_inbox.PendingIds);
@@ -234,11 +256,6 @@ public sealed class ShareXMonitor : IDisposable
                 try { ShareXIntake.SetStatus(_session.Root, "Import pending · " + ex.GetType().Name + ". Receipt kept; see diagnostics and retry."); }
                 catch (Exception statusError) when (statusError is IOException or UnauthorizedAccessException) { _session.Diagnostics.Record("ShareX status", statusError); }
             }
-        }
-        finally
-        {
-            _processing = false;
-            if (!_disposed && _again && _enabled) { _again = false; Schedule(); }
         }
     }
     public Task ScanFolder() => _folder.Scan();

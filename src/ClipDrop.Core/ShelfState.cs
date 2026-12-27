@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 
 namespace ClipDrop.Core;
@@ -28,11 +29,13 @@ public sealed class ShelfItem
     public bool PrivacyRestricted { get; set; }
     public DateTimeOffset CreatedUtc { get; set; } = DateTimeOffset.UtcNow;
 
-    public static ShelfItem FromPath(string path)
+    public static ShelfItem FromPath(string path) => FromPath(path, allowDirectory: true);
+
+    public static ShelfItem FromPath(string path, bool allowDirectory)
     {
         if (string.IsNullOrWhiteSpace(path) || LocalPathGuard.HasForbiddenPathChars(path))
             throw new InvalidDataException("Invalid file or folder path.");
-        var status = LocalPathGuard.CheckSafeLocalEntry(path, allowDirectory: true, out var normalized, out var attrs);
+        var status = LocalPathGuard.CheckSafeLocalEntry(path, allowDirectory, out var normalized, out var attrs);
         if (status == LocalPathStatus.Missing)
             throw new FileNotFoundException("The original file or folder is unavailable.");
         if (status == LocalPathStatus.Unsafe)
@@ -52,9 +55,22 @@ public sealed class ShelfItem
         var trimmed = text.Trim();
         var link = !trimmed.Contains('\r') && !trimmed.Contains('\n') && Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
             && (uri.Scheme == "https" || uri.Scheme == "http");
-        var title = trimmed.Replace('\r', ' ').Replace('\n', ' ');
+        var title = trimmed;
+        if (title.Length > 90)
+        {
+            // Stop at a text-element boundary before flattening line breaks.
+            // Never copy an entire multi-megabyte clipboard just for the label.
+            var end = 0;
+            while (end < 90)
+            {
+                var next = end + StringInfo.GetNextTextElementLength(trimmed.AsSpan(end));
+                if (next > 90) break;
+                end = next;
+            }
+            title = trimmed[..end] + "…";
+        }
         return new ShelfItem { Kind = link ? ItemKind.Link : ItemKind.Text,
-            Content = text, Title = title.Length > 90 ? title[..90] + "…" : title };
+            Content = text, Title = title.Replace('\r', ' ').Replace('\n', ' ') };
     }
 
     public bool SameContent(ShelfItem other) => (SourceUrl is not null && SourceUrl == other.SourceUrl && Clipboard?.Identity == other.Clipboard?.Identity) || Kind == other.Kind &&

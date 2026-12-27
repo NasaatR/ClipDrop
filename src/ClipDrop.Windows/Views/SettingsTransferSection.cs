@@ -125,11 +125,10 @@ public sealed class SettingsTransferSection : StackPanel
                 ? SettingsBundle.Export(snapshot, _root)
                 : SettingsBundle.ExportDefaults(snapshot, _root)));
             if (!IsLoaded || !IsVisible) { _status.Text = ""; return; }
-            if (NativeClipboard.GetClipboardSequenceNumber() != sequence)
-            { _status.Text = "Clipboard changed · click Copy again"; return; }
             try
             {
-                _copyText(json);
+                if (!await NativeClipboard.CopyTextIfCurrent(sequence, () => IsLoaded && IsVisible, _copyText, json))
+                { _status.Text = "Clipboard changed · click Copy again"; return; }
                 _status.Text = fullBackup ? "Full settings backup copied · includes paths, site rules and positions" : "Portable settings copied · zero local paths or positions";
             }
             catch (ExternalException)

@@ -63,7 +63,7 @@ internal static class CollectProbe
             library.Hide();
             UiProbe.DoubleClickAt(dock.PointToScreen(new Point(16, dock.ActualHeight / 2)));
             check(library.IsVisible, "Double-clicking free dock space opens Library without invoking Save or paste");
-            Clipboard.SetText("Direct library clipboard capture");
+            UiProbe.SetClipboardFixture("Direct library clipboard capture");
             UiProbe.Click(UiProbe.Find<Button>(library, b => AutomationProperties.GetName(b) == "Save clipboard"));
             check(state.Items.Single(i => i.Content == "Direct library clipboard capture").IsPinned == false && dock.Pins.Items.Count == 1,
                 "Library clipboard capture preserves text while leaving the dock membership unchanged");

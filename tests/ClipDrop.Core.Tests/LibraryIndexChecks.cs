@@ -38,6 +38,16 @@ internal static class LibraryIndexChecks
         state.Items.Add(longItem);
         index = new LibraryIndex(state, []);
         check(index.Filter("All", "ПРИВЕТ").Items.Single() == longItem, "Full text after the title truncation remains searchable");
+        var files = new ShelfState();
+        var fileA = new ShelfItem { Kind = ItemKind.File, FilePath = "D:\\И\u0306ога\\Кадр.png" };
+        var fileB = new ShelfItem { Kind = ItemKind.File, FilePath = "D:\\Йога\\Кадр.png" };
+        files.Items.AddRange([fileA, fileB]);
+        var fileIndex = new LibraryIndex(files, []);
+        check(fileIndex.Filter("All", "йога").Items.Count == 2 && !fileA.SameContent(fileB),
+            "CD2 canonical Cyrillic folder matches preserve both distinct NTFS identities");
+        fileIndex.Filter("All", "И");
+        check(fileIndex.Filter("All", "И\u0306ОГА").Items.Count == 2 && fileA.FilePath == "D:\\И\u0306ога\\Кадр.png",
+            "CD2 adding a combining mark widens incremental candidates without rewriting paths");
         var large = new ShelfState();
         for (var i = 0; i < 5000; i++)
             large.Items.Add(new ShelfItem { Title = $"Draft {i}", Group = i % 2 == 0 ? "Even" : "Odd", Content = $"Note {i}", CreatedUtc = time.AddMinutes(i) });

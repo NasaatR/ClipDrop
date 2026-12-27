@@ -46,7 +46,7 @@ internal static class IndependentProbe
             check(coordinator.Views.Count == 3 && Ids(one).SequenceEqual(new[] { b.Id }) && Ids(two).SequenceEqual(new[] { c.Id }) && state.ActivePanelId == main,
                 "Two independent native dock HWNDs show different sets alongside the unchanged main dock");
             var initialWidth = WindowPlacement.PixelBounds(one).Width;
-            Clipboard.SetText("Saved into References"); UiProbe.Click(one.QuickSave); UiProbe.Pump();
+            UiProbe.SetClipboardFixture("Saved into References"); UiProbe.Click(one.QuickSave); UiProbe.Pump();
             var added = state.Items.Single(i => i.Content == "Saved into References");
             check(Ids(one).Contains(added.Id) && !Ids(two).Contains(added.Id) && !Ids(home).Contains(added.Id) && !added.IsPinned,
                 "Native Save in an independent window adds only to its own set");

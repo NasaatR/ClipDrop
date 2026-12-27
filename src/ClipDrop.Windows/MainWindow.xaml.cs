@@ -59,7 +59,7 @@ public partial class MainWindow : Window
         _searchDelay.Tick += (_, _) => FlushSearch();
         _dragLeaveReset.Tick += (_, _) => ClearDropCue();
         IsVisibleChanged += (_, _) => {
-            if (IsVisible) Refresh(false);
+            if (IsVisible) Refresh();
             else { _searchDelay.Stop(); ClearDropCue(); }
         };
         Session.Changed += OnSessionChanged;
@@ -86,7 +86,9 @@ public partial class MainWindow : Window
             if (point.X < 0 || point.Y < 0 || point.X > ActualWidth || point.Y > ActualHeight) ClearDropCue();
             else { _dragLeaveReset.Stop(); _dragLeaveReset.Start(); }
         };
-        ApplyAppearance(); Refresh(false);
+        // The dock can run for the whole session without opening Library.
+        // Build its index and rows only when the window first becomes visible.
+        ApplyAppearance();
     }
     private void OnSessionChanged()
     {
@@ -130,7 +132,7 @@ public partial class MainWindow : Window
     }
     public void ShowShelf()
     {
-        Session.Paster?.CaptureTarget(); var opening = !IsVisible; Show(); if (opening) ApplyAppearance(); else Refresh(); PositionNearDock(); Activate();
+        Session.Paster?.CaptureTarget(); var opening = !IsVisible; Show(); if (!opening) Refresh(); PositionNearDock(); Activate();
         if (opening) Motion.Reveal(LibrarySurface);
     }
     public void OpenSettings() => OpenSettings(null);
@@ -213,7 +215,7 @@ public partial class MainWindow : Window
     private void Refresh(bool applyAppearance = true)
     {
         _searchDelay.Stop();
-        if (ItemList is null || IsLoaded && !IsVisible) return;
+        if (ItemList is null || !IsVisible) return;
         if (applyAppearance) ApplyAppearance();
         var index = _index ??= BuildIndex();
         var isHistory = _filter == "History";
@@ -590,9 +592,23 @@ public partial class MainWindow : Window
     private void OnSaveEdit(object sender, RoutedEventArgs e)
     {
         if (_editing is null || string.IsNullOrWhiteSpace(NameEditor.Text)) return;
-        Session.Rename(_editing, NameEditor.Text, GroupEditor.Text); EditPanel.Visibility = Visibility.Collapsed; _editing = null;
+        Session.Rename(_editing, NameEditor.Text, GroupEditor.Text);
+        FinishEdit();
     }
-    private void OnCancelEdit(object sender, RoutedEventArgs e) { EditPanel.Visibility = Visibility.Collapsed; _editing = null; }
+    private void OnCancelEdit(object sender, RoutedEventArgs e) => FinishEdit();
+    private void FinishEdit()
+    {
+        var edited = _editing;
+        EditPanel.Visibility = Visibility.Collapsed;
+        _editing = null;
+        if (edited is null || !IsVisible) return;
+        if (ItemList.SelectedItem is ItemRow row && row.Item == edited)
+        {
+            if (ItemList.ItemContainerGenerator.ContainerFromItem(row) is not ListBoxItem container || !container.Focus())
+                ItemList.Focus();
+        }
+        else SearchBox.Focus();
+    }
     private void OnCopy(object sender, RoutedEventArgs e) => Session.Copy(Selected());
     private void OnCopyText(object sender, RoutedEventArgs e) => Session.Copy(Selected(), true);
     private void OnPin(object sender, RoutedEventArgs e) => ToggleSelectedPin();
@@ -690,15 +706,19 @@ public partial class MainWindow : Window
     private void OnKey(object sender, KeyEventArgs e)
     {
         var key = Shortcuts.Read(e);
+        if (key == Key.None) return;
+        if (e.IsRepeat && (key == Key.Escape || _editing is not null && key == Key.Enter))
+        { e.Handled = true; return; }
         if (_editing is not null && key is Key.Enter or Key.Escape)
         { if (key == Key.Enter) OnSaveEdit(this, e); else OnCancelEdit(this, e); e.Handled = true; return; }
         var modifiers = Keyboard.Modifiers;
         var quickSlot = Shortcuts.Control(modifiers) && _editing is null &&
             key is >= Key.D1 and <= Key.D9 or >= Key.NumPad1 and <= Key.NumPad9;
         // Search intentionally allows quick paste. A held key must still dispatch once.
-        if (e.IsRepeat && (quickSlot || (Keyboard.FocusedElement is not TextBox &&
+        if (e.IsRepeat && (quickSlot || (Shortcuts.Control(modifiers) && key is Key.O or Key.F) ||
+            (Keyboard.FocusedElement is not TextBox &&
             ((modifiers == ModifierKeys.None && key is Key.Enter or Key.Delete or Key.Space) ||
-             (Shortcuts.Control(modifiers) && key is Key.V or Key.P or Key.K or Key.O or Key.Z) ||
+             (Shortcuts.Control(modifiers) && key is Key.A or Key.C or Key.V or Key.P or Key.K or Key.Z) ||
              (Shortcuts.Control(modifiers, true) && key is Key.N or Key.F or Key.P or Key.C)))))
         { e.Handled = true; return; }
         if (HandleQuickActionKey(key, modifiers)) { e.Handled = true; return; }

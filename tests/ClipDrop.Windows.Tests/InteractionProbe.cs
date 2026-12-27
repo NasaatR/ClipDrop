@@ -57,6 +57,10 @@ internal static class InteractionProbe
             File.WriteAllText(Path.Combine(folder, "A long useful downloaded file name — reference.fig"), "original bytes");
             state.Settings.DownloadsSource = "Folder"; state.Settings.DownloadsFolder = folder; coordinator.OpenDownloads();
             var stack = coordinator.DownloadsView!;
+            // A native HWND has whole-pixel bounds. At 125% a 310 DIP request
+            // lands on a half pixel, while the stored setting must stay exact.
+            bool FitsWidth(double dips) => Math.Abs(WindowPlacement.PixelBounds(stack).Width - dips * WindowPlacement.Scale(stack)) <= .500001;
+            bool FitsHeight(double dips) => Math.Abs(WindowPlacement.PixelBounds(stack).Height - dips * WindowPlacement.Scale(stack)) <= .500001;
             check(UiProbe.Until(() => stack.DownloadList.Items.Count == 1, 5000), "The compact redesigned Downloads view receives the shared file catalog");
             UiProbe.Hover(stack.StackButton);
             var shell = (Border)stack.FindName("CapsuleShell");
@@ -85,21 +89,21 @@ internal static class InteractionProbe
                 check(state.Settings.DownloadsWidth == 248 && stack.Width == 248,
                     "Typing an exact width and pressing Enter updates the actual Downloads window");
                 UiProbe.PressKey(0x26);
-                check(state.Settings.DownloadsWidth == 258 && width.Input.Text == "258", "Exact entry retains keyboard adjustment alongside the smooth slider");
+                check(state.Settings.DownloadsWidth == 258 && width.Input.Text == "258" && FitsWidth(258), "Exact entry retains keyboard adjustment alongside the smooth slider");
                 UiProbe.Click(width.Input); width.Input.Text = "invalid"; UiProbe.PressKey(0x0D);
                 check(state.Settings.DownloadsWidth == 258 && ClipDrop.Windows.Views.FieldFeedback.IsInvalid(width.Input) && width.Input.BorderThickness.Left == 2,
                     "An invalid numeric draft stays visible without writing corrupt settings");
                 UiProbe.PressKey(0x1B);
                 check(width.Input.Text == "258", "Escape restores the stored number without closing Settings");
                 width.Input.Text = "300"; UiProbe.PressKey(0x26);
-                check(state.Settings.DownloadsWidth == 310 && stack.Width == 310, "Keyboard steps continue from a valid typed draft instead of discarding it");
+                check(state.Settings.DownloadsWidth == 310 && width.Input.Text == "310" && FitsWidth(310), "Keyboard steps continue from a valid typed draft instead of discarding it");
                 var rows = UiProbe.Find<NumberField>(settings, f => f.Label == "Visible rows"); rows.Input.Text = "6"; rows.Commit();
                 var height = UiProbe.Find<NumberField>(settings, f => f.Label == "Download row height"); height.Input.Text = "28"; height.Commit();
                 var icon = UiProbe.Find<NumberField>(settings, f => f.Label == "Downloads button size"); icon.Input.Text = "36"; icon.Commit(); UiProbe.Pump();
-                check(stack.StackButton.ActualWidth == 36 && UiProbe.Find<ListBoxItem>(stack.DownloadList, _ => true).ActualHeight == 28 && stack.Height == 294,
+                check(stack.StackButton.ActualWidth == 36 && UiProbe.Find<ListBoxItem>(stack.DownloadList, _ => true).ActualHeight == 28 && FitsHeight(294),
                     "Row density, row count and icon size update live with coherent native geometry");
                 var gap = UiProbe.Find<NumberField>(settings, f => f.Label == "Space between rows"); gap.Input.Text = "8"; gap.Commit(); UiProbe.Pump();
-                check(stack.Height == 342 && ((Thickness)settings.DownloadPreview.FindResource("DownloadsRowMargin")).Bottom == 8 && UiProbe.Find<ListBoxItem>(stack.DownloadList, _ => true).Margin.Bottom == 8,
+                check(FitsHeight(342) && ((Thickness)settings.DownloadPreview.FindResource("DownloadsRowMargin")).Bottom == 8 && UiProbe.Find<ListBoxItem>(stack.DownloadList, _ => true).Margin.Bottom == 8,
                     "Row spacing updates fitted native geometry and the persistent preview together");
                 UiProbe.CaptureWindow(settings, Path.Combine(output, "settings-downloads-precise.png"));
                 settings.Width = 560; settings.Height = 540; state.Settings.Theme = "Light"; session.Change(); UiProbe.Pump();

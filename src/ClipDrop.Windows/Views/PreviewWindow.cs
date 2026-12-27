@@ -45,9 +45,7 @@ public sealed class PreviewWindow : Window
                             throw new InvalidOperationException("Network or redirected file paths cannot be previewed.");
                         if (status == LocalPathStatus.Missing)
                             throw new FileNotFoundException("Image preview unavailable.", imagePath);
-                        if (new FileInfo(safeImagePath).Length > ImageFiles.MaximumBytes)
-                            throw new InvalidDataException("Image is too large for a preview; drag its original file instead.");
-                        return ImageFiles.Load(ClipDrop.Core.SettingsBundle.ReadBounded(safeImagePath, ImageFiles.MaximumBytes));
+                        return ImageFiles.LoadFile(safeImagePath);
                     });
                     if (!closed) Content = new Image { Source = bitmap, Margin = new Thickness(16), Stretch = System.Windows.Media.Stretch.Uniform };
                 }

@@ -91,13 +91,7 @@ public sealed class ThumbnailCache
                 try
                 {
                     if (!LocalPathGuard.TryCheckSafeLocalEntry(normalized, allowDirectory: false, out var safePath, out _)) return null;
-                    byte[] bytes;
-                    using (var input = new FileStream(safePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
-                    {
-                        if (input.Length > ImageFiles.MaximumBytes) return null;
-                        bytes = ImageFiles.ReadStream(input);
-                    }
-                    return ImageFiles.Load(bytes, 160);
+                    return ImageFiles.LoadFile(safePath, 160);
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 { return null; }

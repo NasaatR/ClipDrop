@@ -569,7 +569,7 @@ internal static class AuditFixProbe
         privSession.Add(new[] { otherNote }, pin: false);
         var privItem = privState.Items[0];
 
-        Clipboard.SetText("Cleared");
+        UiProbe.SetClipboardFixture("Cleared");
         var copied = privSession.Copy(new[] { privItem });
         var restoredData = Clipboard.GetDataObject();
         var dragData = privSession.Transfer.Build(new[] { privItem });
@@ -578,7 +578,7 @@ internal static class AuditFixProbe
               !dragData.GetDataPresent("ExcludeClipboardContentFromMonitorProcessing", false),
             "CD-10: Manual Save->Copy preserves ExcludeClipboardContentFromMonitorProcessing while drag-out omits it");
 
-        Clipboard.SetText("Cleared");
+        UiProbe.SetClipboardFixture("Cleared");
         var batchCopied = privSession.Copy(new[] { privItem, otherNote });
         var batchData = Clipboard.GetDataObject();
         check(batchCopied && batchData is not null &&
@@ -587,7 +587,7 @@ internal static class AuditFixProbe
               batchData.GetDataPresent("CanUploadToCloudClipboard", false),
             "CD-10: Batch Copy containing a private clip preserves Windows history and cloud clipboard exclusions");
 
-        Clipboard.SetText("Cleared");
+        UiProbe.SetClipboardFixture("Cleared");
         var plainCopied = privSession.Copy(new[] { privItem }, plainText: true);
         var plainData = Clipboard.GetDataObject();
         check(plainCopied && plainData is not null &&
@@ -656,12 +656,15 @@ internal static class AuditFixProbe
 
         var drainTask = monitor.Drain();
         check(UiProbe.Until(() => entered.IsSet, 5000), "CD-11: ShareXMonitor entered off-thread ValidateImage at 4999 items");
+        var joined = monitor.Drain();
+        check(!joined.IsCompleted, "CD2 a concurrent ShareX drain waits for pending validation and its follow-up scan");
         // Fill slot 5000 while ValidateImage is in flight
         var blocker = ShelfItem.FromText("Slot 5000 blocker");
         session.Add(new[] { blocker }, pin: false);
         check(state.Items.Count == 5000, "CD-11: Slot 5000 filled during ValidateImage");
         release.Set();
         AwaitTask(drainTask);
+        AwaitTask(joined);
 
         check(inbox.PendingIds().Contains(receipt.Id) &&
               state.Items.Count == 5000 &&
@@ -1024,9 +1027,11 @@ internal static class AuditFixProbe
             var state = store.Load();
             state.Settings.AutoSaveClipboard = true;
             using var session = new ShelfSession(store, state);
-            Clipboard.SetText("Already trashed text");
-            var initialCaptured = session.CaptureClipboard(pin: false, panelId: null, append: false, automatic: true);
-            check(initialCaptured && state.Items.Count == 1, "R3-13: Initial automatic clipboard capture succeeded");
+            UiProbe.SetClipboardFixture("Already trashed text");
+            // Let the real listener handle initial clipboard contention. Only the
+            // second capture below must complete in a single call against Trash.
+            check(UiProbe.Until(() => state.Items.Count == 1 && state.Items[0].HistoryOnly &&
+                state.Items[0].Content == "Already trashed text"), "R3-13: Initial automatic clipboard capture succeeded");
             session.Remove(state.Items.ToList());
             check(state.Items.Count == 0 && state.Trash.Count == 1, "R3-13: Fixture clip moved to Trash");
             var result = session.CaptureClipboard(pin: false, panelId: null, append: false, automatic: true);

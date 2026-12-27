@@ -87,7 +87,8 @@ public sealed class DesktopIntegration : IDisposable
             menu.Items.Add("Quit ClipDrop", null, (_, _) => quit());
             _tray.ContextMenuStrip = menu;
             _tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) (trayToggle ?? toggle)(); };
-            _shake = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+            // Mouse movement can starve Background work for longer than an entire shake stroke.
+            _shake = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(20) };
             _shake.Tick += (_, _) => Tick();
         }
         catch

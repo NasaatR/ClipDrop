@@ -36,6 +36,54 @@ internal static class UiProbe
         while (!condition() && watch.ElapsedMilliseconds < timeoutMs) Pump(20);
         return condition();
     }
+    public static bool ClipboardMatches(Func<bool> read, int timeoutMs = 3000)
+    {
+        // Until evaluates its predicate again before returning. Do not reopen
+        // a shared clipboard after already observing the expected data.
+        var watch = Stopwatch.StartNew();
+        while (true)
+        {
+            try { if (read()) return true; }
+            catch (ExternalException ex) when (ex.HResult == NativeClipboard.CannotOpen) { }
+            if (watch.ElapsedMilliseconds >= timeoutMs) return false;
+            Pump(20);
+        }
+    }
+
+    public static void SetClipboardFixture(string text)
+    {
+        // Other Windows clipboard listeners can briefly hold the clipboard
+        // during setup. Retry only CLIPBRD_E_CANT_OPEN, never the action under test.
+        var written = false;
+        if (!ClipboardMatches(() =>
+        {
+            if (!written)
+            {
+                Clipboard.SetText(text);
+                written = true;
+                Pump();
+            }
+            return Clipboard.GetText() == text;
+        }))
+            throw new TimeoutException("The clipboard did not contain the expected fixture.");
+    }
+
+    // At fractional DPI the requested height can land between physical pixels.
+    public static bool MatchesHeight(FrameworkElement element, double dips) =>
+        Math.Abs(element.ActualHeight - dips) * VisualTreeHelper.GetDpi(element).DpiScaleY <= .500001;
+
+    public static string CopyAppearance(Button button, int timeoutMs = 5000)
+    {
+        // A previous run may already have an appearance pack on the clipboard.
+        // Trigger one export, wait for that write, and check a single stable read.
+        var oldSequence = NativeClipboard.GetClipboardSequenceNumber();
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var json = "";
+        if (!ClipboardMatches(() => button.IsEnabled && NativeClipboard.GetClipboardSequenceNumber() != oldSequence &&
+            (json = Clipboard.GetText()).Contains("ClipDrop.Appearance", StringComparison.Ordinal), timeoutMs))
+            throw new TimeoutException("The new appearance did not reach the clipboard.");
+        return json;
+    }
     public static T Find<T>(DependencyObject node, Func<T, bool> predicate) where T : DependencyObject
     {
         T? Search(DependencyObject current)
@@ -148,12 +196,13 @@ internal static class UiProbe
         var other = list.Items.Cast<ItemRow>().First(r => r.Item.Id != row.Item.Id);
         list.SelectedItem = other;
         ((MenuItem)menu.Items.Cast<object>().OfType<MenuItem>().Single(i => i.Tag as string == "Copy")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-        Pump();
-        check(Clipboard.GetText() == row.Item.Content, "Context Copy stays bound to the clicked clip even if selection changes");
-        var pin = Find<Button>(dock.Pins, b => b.DataContext is ItemRow r && r.Item.Id == row.Item.Id);
+        check(ClipboardMatches(() => !menu.IsOpen && !PopupDismiss.HasObserver && Clipboard.GetText() == row.Item.Content),
+            "Context Copy stays bound to the clicked clip even if selection changes");
+        var pin = Find<Button>(dock.Pins, b => b.Name == "ClipButton" && b.DataContext is ItemRow r && r.Item.Id == row.Item.Id);
+        Hover(pin);
         RightClick(pin);
-        var pinMenu = pin.ContextMenu ?? throw new Exception("Dock clip menu missing");
-        check(pinMenu.IsOpen, "Dock pins expose their own context menu");
+        check(Until(() => pin.ContextMenu?.IsOpen == true), "Dock pins expose their own context menu");
+        var pinMenu = pin.ContextMenu!;
         pinMenu.Items.OfType<MenuItem>().Single(i => i.Tag as string == "Trash").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump();
         check(library.Session.State.Trash.Single().Item.Id == row.Item.Id && library.Session.State.Items.Any(i => i.Id == other.Item.Id),
             "Dock context removal moves only the targeted clip to persistent Trash");
