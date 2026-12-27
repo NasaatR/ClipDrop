@@ -25,20 +25,25 @@ public sealed class ShelfItem
     public string? SourceUrl { get; set; }
     public string CaptureOrigin { get; set; } = "";
     public string CaptureReceiptId { get; set; } = "";
+    public bool PrivacyRestricted { get; set; }
     public DateTimeOffset CreatedUtc { get; set; } = DateTimeOffset.UtcNow;
 
     public static ShelfItem FromPath(string path)
     {
-        path = Path.GetFullPath(path);
-        if (!File.Exists(path) && !Directory.Exists(path))
+        if (string.IsNullOrWhiteSpace(path) || LocalPathGuard.HasForbiddenPathChars(path))
+            throw new InvalidDataException("Invalid file or folder path.");
+        var status = LocalPathGuard.CheckSafeLocalEntry(path, allowDirectory: true, out var normalized, out var attrs);
+        if (status == LocalPathStatus.Missing)
             throw new FileNotFoundException("The original file or folder is unavailable.");
-        var folder = Directory.Exists(path);
-        var image = MediaFiles.IsImage(path);
-        var trimmed = Path.TrimEndingDirectorySeparator(path);
+        if (status == LocalPathStatus.Unsafe)
+            throw new InvalidDataException("Network or redirected file paths are not supported.");
+        var folder = (attrs & FileAttributes.Directory) != 0;
+        var image = !folder && MediaFiles.IsImage(normalized);
+        var trimmed = Path.TrimEndingDirectorySeparator(normalized);
         var title = Path.GetFileName(trimmed);
         return new ShelfItem {
             Kind = folder ? ItemKind.Folder : image ? ItemKind.Image : ItemKind.File,
-            Title = string.IsNullOrEmpty(title) ? path : title, FilePath = path
+            Title = string.IsNullOrEmpty(title) ? normalized : title, FilePath = normalized
         };
     }
 
@@ -70,6 +75,8 @@ public sealed partial class ShelfSettings : AppearanceStyle
     public double Height { get; set; } = 500;
     public double? Left { get; set; }
     public double? Top { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DockLayout? LibraryLayout { get; set; }
     public double? DockLeft { get; set; }
     public double? DockTop { get; set; }
     public bool LibraryFollowsDock { get; set; } = true;
@@ -162,6 +169,7 @@ public sealed class ClipboardSnapshot
     public string Identity { get; set; } = "";
     public List<ClipboardFormatBlob> Formats { get; set; } = new();
     public bool Partial { get; set; }
+    public bool PrivacyRestricted { get; set; }
 }
 
 public sealed class ClipboardFormatBlob

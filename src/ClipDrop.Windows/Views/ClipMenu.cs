@@ -48,7 +48,7 @@ public static class ClipMenu
             delete = Add(selected.Length > 1 ? $"Delete {selected.Length} clips" : "Delete", "Trash", "Trash", () => session.Remove(selected.ToList()), "Del");
             delete.ToolTip = "Move to Trash · restore in Library" + (session.State.Settings.MiddleClickDeletes ? " · middle-click for quick removal" : "");
         }
-        more.Click += (_, e) => {
+        more.Click += (sender, e) => {
             e.Handled = true; menu.Items.Remove(more);
             if (delete is not null) menu.Items.Insert(menu.Items.IndexOf(delete), new Separator()); else menu.Items.Add(new Separator());
             if (!trash && selected.Length > 0) Add("Paste", "Paste", "Paste", () => session.Paste(selected));
@@ -57,15 +57,24 @@ public static class ClipMenu
                 var files = selected.All(i => i.FilePath is not null);
                 Add(files ? (single ? "Copy path" : "Copy paths") : "Copy as text", "CopyText", "Text", () => session.Copy(selected, true), "Ctrl+Shift+C");
                 if (files) Add(single ? "Copy file name" : "Copy file names", "CopyName", "Copy", () =>
-                    session.Copy(new[] { ShelfItem.FromText(string.Join(Environment.NewLine, selected.Select(i => Path.GetFileName(i.FilePath!)))) }, true));
+                {
+                    var nameItem = ShelfItem.FromText(string.Join(Environment.NewLine, selected.Select(i => Path.GetFileName(i.FilePath!))));
+                    nameItem.PrivacyRestricted = selected.Any(session.HasPrivacyRestriction);
+                    session.Copy(new[] { nameItem }, true);
+                });
             }
             if (single)
             {
                 Add("Preview", "Preview", "Image", () => new PreviewWindow(selected[0], owner).Show(), "Space");
                 var item = selected[0];
-                var available = item.FilePath is not string filePath || File.Exists(filePath) || Directory.Exists(filePath);
-                if (available && item.Kind is not (ItemKind.Text or ItemKind.Clipboard)) Add("Open in app", "Open", "Reveal", () => Open(item, session));
-                if (item.FilePath is not null && available) Add("Show in Explorer", "Reveal", "Folder", () => Reveal(item, session));
+                var localAvailable = LocalPathGuard.TryCheckSafeLocalEntry(item.FilePath, allowDirectory: true, out _, out var attrs);
+                var openAvailable = item.Kind == ItemKind.Link
+                    ? FileNavigation.TryPrepareOpen(item, out _, out _)
+                    : localAvailable && (item.Kind == ItemKind.Folder
+                        ? (attrs & FileAttributes.Directory) != 0
+                        : item.Kind is not (ItemKind.Text or ItemKind.Clipboard) && (attrs & FileAttributes.Directory) == 0);
+                if (openAvailable) Add("Open in app", "Open", "Reveal", () => Open(item, session, owner));
+                if (item.FilePath is not null && localAvailable) Add("Show in Explorer", "Reveal", "Folder", () => Reveal(item, session));
             }
             if (!trash && selected.Length > 0)
             {
@@ -97,23 +106,18 @@ public static class ClipMenu
             menu.PlacementRectangle = new Rect(target.PointFromScreen(cursor), new Size(0, 0));
         menu.IsOpen = true;
     }
-    private static void Open(ShelfItem item, ShelfSession session)
+    private static void Open(ShelfItem item, ShelfSession session, Window owner)
     {
-        try
-        {
-            var target = item.FilePath ?? item.Content.Trim();
-            if (item.Kind == ItemKind.Link && (!Uri.TryCreate(target, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))) return;
-            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
-        }
+        try { FileNavigation.OpenSafe(item, owner); }
         catch (Exception ex) { session.Error("Open", ex); }
     }
     private static void Reveal(ShelfItem item, ShelfSession session)
     {
         try
         {
-            if (item.FilePath is not string path || (!File.Exists(path) && !Directory.Exists(path))) return;
-            var info = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
-            info.ArgumentList.Add("/select,"); info.ArgumentList.Add(path); Process.Start(info);
+            if (item.FilePath is not string path) return;
+            var info = FileNavigation.ContainingFolder(path, session.State.Settings.DownloadsRevealMode == "WindowsExplorer");
+            using var _ = Process.Start(info);
         }
         catch (Exception ex) { session.Error("Show in Explorer", ex); }
     }

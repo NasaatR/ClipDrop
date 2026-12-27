@@ -250,10 +250,13 @@ public static class BrowserDownloads
     {
         profiles = 0; damaged = false;
         cancellation.ThrowIfCancellationRequested();
-        if (!RestorePaths.Exists(folder)) return [];
+        var folderStatus = LocalPathGuard.CheckSafeLocalEntry(folder, allowDirectory: true, out var safeFolder, out var folderAttrs);
+        if (folderStatus == LocalPathStatus.Missing) return [];
+        if (folderStatus == LocalPathStatus.Unsafe || (folderAttrs & FileAttributes.Directory) == 0)
+            throw new InvalidDataException("Chrome catalog folder is redirected or invalid.");
         var candidates = new Dictionary<string, BrowserDownload>(StringComparer.OrdinalIgnoreCase);
-        RestorePaths.Check(folder);
-        foreach (var path in Directory.EnumerateFiles(folder, "*.json").Take(MaximumProfiles))
+        RestorePaths.Check(safeFolder);
+        foreach (var path in Directory.EnumerateFiles(safeFolder, "*.json").Take(MaximumProfiles))
         {
             cancellation.ThrowIfCancellationRequested();
             try
@@ -291,17 +294,17 @@ public static class BrowserDownloads
                 cancellation.ThrowIfCancellationRequested();
                 if (ready.Count == RecentDownloads.Maximum) break;
                 remaining--;
-                if (!System.IO.Path.IsPathFullyQualified(file.Path) || file.Path.StartsWith(@"\\", StringComparison.Ordinal) ||
-                    file.Path.StartsWith("//", StringComparison.Ordinal) || HasReservedDeviceSegment(file.Path) ||
-                    RecentDownloads.IsTemporary(System.IO.Path.GetFileName(file.Path))) continue;
+                if (!LocalPathGuard.TryCheckSafeLocalEntry(file.Path, allowDirectory: false, out var safePath, out var attrs) ||
+                    HasReservedDeviceSegment(safePath) ||
+                    RecentDownloads.IsTemporary(System.IO.Path.GetFileName(safePath)) ||
+                    (attrs & (FileAttributes.Directory | FileAttributes.System | FileAttributes.Device | FileAttributes.ReparsePoint)) != 0) continue;
                 try
                 {
-                    var info = new FileInfo(file.Path);
-                    if (!info.Exists || (info.Attributes & (FileAttributes.Directory | FileAttributes.System | FileAttributes.Device | FileAttributes.ReparsePoint)) != 0) continue;
+                    var name = System.IO.Path.GetFileName(safePath);
                     // Chrome says completed; verify availability now, including a
                     // zero-byte completed file, without reading its contents.
-                    using var stream = new FileStream(file.Path, FileMode.Open, FileAccess.Read, FileShare.Read);
-                    ready.Add(new(file.Path, info.Name, stream.Length, file.CompletedUtc) { Site = file.Site });
+                    using var stream = new FileStream(safePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                    ready.Add(new(safePath, name, stream.Length, file.CompletedUtc) { Site = file.Site });
                 }
                 catch (IOException) { settling = true; } // another process may still be closing the finished download
                 catch (Exception ex) when (ex is UnauthorizedAccessException or ArgumentException or NotSupportedException) { }

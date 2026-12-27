@@ -62,6 +62,8 @@ public partial class DockWindow : Window
     private bool _suppressClick;
     private readonly ToolTip _feedback = new() { Placement = PlacementMode.Top, StaysOpen = true };
     private readonly DispatcherTimer _feedbackTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+    private readonly DispatcherTimer _dragLeaveReset = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(35) };
+    internal bool IsDropHoverActive => _dropHover;
     public DockWindow(ShelfSession session, Action library, Action settings, Action<ClipDrop.Core.ShelfItem>? edit = null, bool managed = false, string? panelId = null)
     {
         _managed = managed; PanelId = panelId; Session = session; _library = library; _settings = settings; _edit = edit;
@@ -111,11 +113,15 @@ public partial class DockWindow : Window
                 Dispatcher.BeginInvoke(() => { if (!_disposing) CloseWindowRequested?.Invoke(this); }, DispatcherPriority.Background);
             else HideDock();
         };
+        _dragLeaveReset.Tick += (_, _) => ClearDropHover();
+        PreviewDragEnter += (_, _) => _dragLeaveReset.Stop();
+        PreviewDragOver += (_, _) => _dragLeaveReset.Stop();
         DragLeave += (_, e) => {
             var point = e.GetPosition(this);
-            if (point.X < 0 || point.Y < 0 || point.X > ActualWidth || point.Y > ActualHeight) { _dropHover = false; UpdatePresence(); ApplySurface(false); Strip.ShowInsertion(null); }
+            if (point.X < 0 || point.Y < 0 || point.X > ActualWidth || point.Y > ActualHeight) ClearDropHover();
+            else { _dragLeaveReset.Stop(); _dragLeaveReset.Start(); }
         };
-        IsVisibleChanged += (_, _) => { if (!IsVisible) { _feedback.IsOpen = false; _feedbackTimer.Stop(); } };
+        IsVisibleChanged += (_, _) => { if (!IsVisible) { _feedback.IsOpen = false; _feedbackTimer.Stop(); ClearDropHover(); } };
         Session.Changed += Refresh; Session.Notification += ShowFeedback;
         _feedback.PlacementTarget = DockBody;
         _feedbackTimer.Tick += (_, _) => { _feedback.IsOpen = false; _feedbackTimer.Stop(); };
@@ -135,8 +141,14 @@ public partial class DockWindow : Window
     public void RefreshDock() => Refresh();
     public void DisposeView()
     {
-        _disposing = true; PopupDismiss.CloseFor(this); _presence.Dispose(); Session.Changed -= Refresh; Session.Notification -= ShowFeedback;
+        _disposing = true; _dragLeaveReset.Stop(); PopupDismiss.CloseFor(this); _presence.Dispose(); Session.Changed -= Refresh; Session.Notification -= ShowFeedback;
         _feedbackTimer.Stop(); _feedback.IsOpen = false; Close();
+    }
+    private void ClearDropHover()
+    {
+        _dragLeaveReset.Stop();
+        if (!_dropHover) { ApplySurface(false); Strip.ShowInsertion(null); return; }
+        _dropHover = false; UpdatePresence(); ApplySurface(false); Strip.ShowInsertion(null);
     }
     private void Refresh()
     {
@@ -285,12 +297,13 @@ public partial class DockWindow : Window
             Session.CompleteDrag(transfer, result);
         }
         catch (Exception ex) { Session.Error("Drag", ex); }
-        finally { _suppressClick = false; _transferring = false; _dropHover = false; UpdatePresence(); ApplySurface(false); Strip.ShowInsertion(null); if (implicitSelection) { _selection.Clear(); Refresh(); } }
+        finally { _suppressClick = false; _transferring = false; ClearDropHover(); if (implicitSelection) { _selection.Clear(); Refresh(); } }
     }
     private string[] PinIds() => Session.DockTiles(PanelId).Select(i => i.Key).ToArray();
     private ShelfItem[] SelectedClips() => Session.DockTiles(PanelId).Where(i => _selection.Ids.Contains(i.Key)).SelectMany(i => i.Items).ToArray();
     private void OnDragOver(object sender, DragEventArgs e)
     {
+        _dragLeaveReset.Stop();
         try
         {
             if (Session.OwnDrag(e.Data) is not null)
@@ -325,7 +338,7 @@ public partial class DockWindow : Window
     }
     private void OnDrop(object sender, DragEventArgs e)
     {
-        _dropHover = false; UpdatePresence(); ApplySurface(false); Strip.ShowInsertion(null); e.Handled = true; e.Effects = DragDropEffects.None;
+        ClearDropHover(); e.Handled = true; e.Effects = DragDropEffects.None;
         try
         {
             if (Session.OwnDrag(e.Data) is { } own)

@@ -79,9 +79,13 @@ public sealed class ShareXFolderMonitor : IDisposable
             if (!_ready)
             {
                 if (!_session.TrySave()) { StatusChanged("Folder connection waiting · settings could not be saved"); return; }
-                var folder = Path.GetFullPath(policy.Folder);
-                if (!Path.IsPathFullyQualified(policy.Folder) || folder.StartsWith(@"\\", StringComparison.Ordinal) || folder.Length > 32767)
+                if (!LocalPathGuard.TryNormalizeLocalPath(policy.Folder, out _) || policy.Folder.Length > 32767)
                     throw new InvalidDataException("Choose a local screenshots folder.");
+                var folderStatus = LocalPathGuard.CheckSafeLocalEntry(policy.Folder, allowDirectory: true, out var folder, out var folderAttrs);
+                if (folderStatus == LocalPathStatus.Unsafe)
+                    throw new InvalidDataException("Choose the actual local screenshots folder, not a redirected link.");
+                if (folderStatus != LocalPathStatus.Safe || (folderAttrs & FileAttributes.Directory) == 0)
+                    throw new DirectoryNotFoundException("Screenshots folder is unavailable.");
                 var relative = Path.GetRelativePath(folder, _session.Root);
                 if (relative == "." || (!Path.IsPathRooted(relative) && relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)))
                     throw new InvalidDataException("Choose the ShareX screenshots folder, outside ClipDrop data.");

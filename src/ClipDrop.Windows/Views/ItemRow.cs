@@ -84,7 +84,7 @@ public sealed class ItemRow : System.ComponentModel.INotifyPropertyChanged
         {
             await FileChecks.WaitAsync();
             bool missing;
-            try { missing = await Task.Run(() => !File.Exists(path) && !Directory.Exists(path)); }
+            try { missing = await Task.Run(() => !LocalPathGuard.TryCheckSafeLocalEntry(path, allowDirectory: true, out _, out _)); }
             finally { FileChecks.Release(); }
             if (Item.FilePath == path)
             {

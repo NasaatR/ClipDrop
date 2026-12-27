@@ -107,6 +107,12 @@ internal static class Program
                 finally { focusDock.DisposeView(); focusLibrary.Hide(); app.Shutdown(); }
                 Console.WriteLine($"{_passed} focused preference/intake checks passed."); return 0;
             }
+            if (args.Contains("--audit-fixes-only"))
+            {
+                try { AuditFixProbe.Run(root, Check); }
+                finally { app.Shutdown(); }
+                Console.WriteLine($"{_passed} focused audit-fix checks passed."); return 0;
+            }
             if (args.Contains("--downloads-only"))
             {
                 var focusedStore = new StateStore(root); using var focusedSession = new ShelfSession(focusedStore, focusedStore.Load());
@@ -130,6 +136,7 @@ internal static class Program
             Round2Probe.Run(root, output, Check, (element, path) => RenderElement(element, path));
             Interaction24Probe.Run(root, output, Check);
             StabilityProbe.Run(root, output, Check, (element, path) => RenderElement(element, path));
+            AuditFixProbe.Run(root, Check);
             var assets = new AssetStore(Path.Combine(root, "assets"));
             var transfers = new TransferService(assets);
             var note = ShelfItem.FromText("Hello\r\nПривет — Bonjour 👋");

@@ -77,7 +77,7 @@ public sealed partial class StateStore
             RecoveryNotice = "Recovered the previous saved shelf. The damaged file will be kept for recovery.";
             return state;
         }
-        catch (Exception ex) when (ex is IOException or JsonException)
+        catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException)
         {
             throw new InvalidDataException("The shelf could not be read. Its files have been preserved. Back up the data folder before attempting recovery.", ex);
         }
@@ -151,11 +151,36 @@ public sealed partial class StateStore
             .Any(i => i.ValueKind != JsonValueKind.Object || !i.TryGetProperty("InHistory", out _) || !i.TryGetProperty("HistoryOnly", out _) || !i.TryGetProperty("LastSavedUtc", out _)))
             throw new InvalidDataException("The saved history structure is incomplete.");
         if (originalVersion is 1 or 2) PinOrdering.Migrate(state);
-        if (all.Select(i => i.Id).Distinct().Count() != all.Length) throw new InvalidDataException("Duplicate shelf identities.");
+        if (all.Select(i => i.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count() != all.Length) throw new InvalidDataException("Duplicate shelf identities.");
         if (originalVersion >= 9 && document.RootElement.GetProperty("Items").EnumerateArray()
             .Concat(rawTrashItems)
             .Any(i => i.ValueKind != JsonValueKind.Object || !i.TryGetProperty("CaptureOrigin", out _) || !i.TryGetProperty("CaptureReceiptId", out _)))
             throw new InvalidDataException("The screenshot origin structure is incomplete.");
+        if (originalVersion < 5) PanelSets.Migrate(state);
+        else if (!document.RootElement.TryGetProperty("Panels", out _) || !document.RootElement.TryGetProperty("ActivePanelId", out _))
+            throw new InvalidDataException("The saved panel structure is incomplete.");
+        if (originalVersion >= 7 && document.RootElement.GetProperty("Panels").EnumerateArray().Any(p => !p.TryGetProperty("Stacks", out _)))
+            throw new InvalidDataException("The saved clip stacks are incomplete.");
+        ValidateState(state, normalizeImageKind: true, applyActivePanel: true);
+        return state;
+    }
+
+    private static void ValidateState(ShelfState state, bool normalizeImageKind, bool applyActivePanel)
+    {
+        if (state.SchemaVersion != ShelfState.CurrentSchema || state.Settings is null || state.Items is null || state.Trash is null)
+            throw new InvalidDataException("Invalid shelf structure.");
+        if (state.Settings.DockDirection is not ("Auto" or "Left" or "Right")) throw new InvalidDataException("Invalid clip panel direction.");
+        InteractionSettings.Validate(state.Settings);
+        SiteRouting.Validate(state.Settings.SiteRoutes);
+        if (state.Settings.RoutingSinceUtc is { } armed &&
+            (armed < DateTimeOffset.UnixEpoch || state.Settings.SiteRoutes.Count == 0))
+            throw new InvalidDataException("Invalid site routing activation.");
+        if (state.Trash.Any(t => t is null || t.Item is null || !Guid.TryParse(t.Batch, out _))) throw new InvalidDataException("Invalid trash entry.");
+        var all = state.Items.Concat(state.Trash.Select(t => t.Item)).ToArray();
+        if (all.Any(i => i is null || !Guid.TryParse(i.Id, out _) || i.Title is null || i.Group is null || i.Group.Length > 40 || i.Content is null || !Enum.IsDefined(i.Kind)))
+            throw new InvalidDataException("Invalid shelf item.");
+        if (all.Select(i => i.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count() != all.Length)
+            throw new InvalidDataException("Duplicate shelf identities.");
         foreach (var item in all)
         {
             if (item.CaptureOrigin is not ("" or "ShareX") || item.CaptureReceiptId is null ||
@@ -163,22 +188,23 @@ public sealed partial class StateStore
                 throw new InvalidDataException("Invalid screenshot origin.");
             if (item.SourceUrl is not null && (item.SourceUrl.Length > 8192 || !Uri.TryCreate(item.SourceUrl, UriKind.Absolute, out var source) || source.Scheme is not ("http" or "https")))
                 throw new InvalidDataException("Invalid image source URL.");
-            if (item.Kind == ItemKind.File && MediaFiles.IsImage(item.FilePath)) item.Kind = ItemKind.Image;
+            if (item.FilePath is not null && LocalPathGuard.HasForbiddenPathChars(item.FilePath))
+                throw new InvalidDataException("Invalid shelf file path.");
+            if (item.Kind is ItemKind.File or ItemKind.Folder or ItemKind.Image && string.IsNullOrWhiteSpace(item.FilePath))
+                throw new InvalidDataException("Invalid shelf file path.");
+            if (item.OwnedAsset && !LocalPathGuard.TryNormalizeLocalPath(item.FilePath, out _))
+                throw new InvalidDataException("Invalid owned asset path.");
+            if (normalizeImageKind && item.Kind == ItemKind.File && MediaFiles.IsImage(item.FilePath)) item.Kind = ItemKind.Image;
         }
         var receiptIds = all.Where(i => i.CaptureOrigin == "ShareX").Select(i => i.CaptureReceiptId).ToArray();
         if (receiptIds.Distinct(StringComparer.OrdinalIgnoreCase).Count() != receiptIds.Length)
             throw new InvalidDataException("Duplicate screenshot receipt identities.");
-        if (originalVersion < 5) PanelSets.Migrate(state);
-        else if (!document.RootElement.TryGetProperty("Panels", out _) || !document.RootElement.TryGetProperty("ActivePanelId", out _))
-            throw new InvalidDataException("The saved panel structure is incomplete.");
         var identities = all.Select(i => i.Id).ToHashSet();
         if (state.Panels is null || state.Panels.Count is < 1 or > PanelSets.Maximum ||
             state.Panels.Any(p => p is null || !Guid.TryParse(p.Id, out _) || string.IsNullOrWhiteSpace(p.Name) || p.Name.Length > 60 || p.ClipIds is null ||
                 p.ClipIds.Count > identities.Count || p.ClipIds.Distinct().Count() != p.ClipIds.Count || p.ClipIds.Any(id => !identities.Contains(id))) ||
             state.Panels.Select(p => p.Id).Distinct().Count() != state.Panels.Count || !state.Panels.Any(p => p.Id == state.ActivePanelId && p.ClosedUtc is null))
             throw new InvalidDataException("Invalid saved panels.");
-        if (originalVersion >= 7 && document.RootElement.GetProperty("Panels").EnumerateArray().Any(p => !p.TryGetProperty("Stacks", out _)))
-            throw new InvalidDataException("The saved clip stacks are incomplete.");
         if (state.Panels.Any(p => {
             if (p.Stacks is null || p.Stacks.Count > p.ClipIds.Count / 2) return true;
             var panelClips = p.ClipIds.ToHashSet();
@@ -195,7 +221,7 @@ public sealed partial class StateStore
                 w.Layout.AnchorX is double ax && (!double.IsFinite(ax) || Math.Abs(ax) > 100000) ||
                 w.Layout.AnchorY is double ay && (!double.IsFinite(ay) || Math.Abs(ay) > 100000))))
             throw new InvalidDataException("Invalid independent panel windows.");
-        PanelSets.ApplyActive(state);
+        if (applyActivePanel) PanelSets.ApplyActive(state);
         var downloads = state.Settings.DownloadsLayout;
         if (state.Settings.DownloadsSource is not ("Auto" or "Chrome" or "Folder") || state.Settings.DownloadsFolder is null || state.Settings.DownloadsFolder.Length > 32767 ||
             downloads is null || downloads.DisplayId is null || downloads.DisplayId.Length > 1024 ||
@@ -208,9 +234,16 @@ public sealed partial class StateStore
         {
             var snapshot = item.Clipboard!;
             if (snapshot.Identity is null || snapshot.Formats is null || snapshot.Formats.Count is < 1 or > 128 || snapshot.Formats.Sum(f => f is null ? 0L : f.Length) > 64L * 1024 * 1024 ||
-                snapshot.Formats.Any(f => f is null || f.Hash is null || f.Hash.Length != 64 || !f.Hash.All(Uri.IsHexDigit) || f.Length is < 1 or > 64 * 1024 * 1024 || f.Name is null || f.Name.Length > 255))
+                snapshot.Formats.Any(f => f is null || f.Hash is null || f.Hash.Length != 64 || !f.Hash.All(Uri.IsHexDigit) || f.Length is < 1 or > 64 * 1024 * 1024 || !ClipboardFormats.IsValidStoredFormat(f)))
                 throw new InvalidDataException("Invalid clipboard snapshot.");
         }
+        if (state.Settings.LibraryLayout is { } libraryLayout &&
+            (libraryLayout.DisplayId is null || libraryLayout.DisplayId.Length > 1024 ||
+             libraryLayout.OffsetX is double lx && (!double.IsFinite(lx) || Math.Abs(lx) > 100000) ||
+             libraryLayout.OffsetY is double ly && (!double.IsFinite(ly) || Math.Abs(ly) > 100000) ||
+             libraryLayout.AnchorX is double lax && (!double.IsFinite(lax) || Math.Abs(lax) > 100000) ||
+             libraryLayout.AnchorY is double lay && (!double.IsFinite(lay) || Math.Abs(lay) > 100000)))
+            throw new InvalidDataException("Invalid library display layout.");
         if (state.Settings.SavedStyles is null || state.Settings.SavedStyles.Count > 20 ||
             state.Settings.SavedStyles.Any(s => s is null || !Guid.TryParse(s.Id, out _) || string.IsNullOrWhiteSpace(s.Name) || s.Name.Length > 40 || s.Style is null) ||
             state.Settings.SavedStyles.Select(s => s.Id).Distinct().Count() != state.Settings.SavedStyles.Count ||
@@ -244,7 +277,6 @@ public sealed partial class StateStore
             if (style.PngIcons is null || style.PngIcons.Count > 64 || style.PngIcons.Any(p => p.Key.Length is < 1 or > 40 || p.Value is null || p.Value.Length != 64 || !p.Value.All(Uri.IsHexDigit)))
                 throw new InvalidDataException("Invalid icon preferences.");
         }
-        return state;
     }
 
     public void Save(ShelfState state) => SaveAsync(state).GetAwaiter().GetResult();
@@ -267,7 +299,16 @@ public sealed partial class StateStore
     }
     internal static byte[] EncodeSnapshot(ShelfState state)
     {
+        if (state is null || state.Items is null || state.Trash is null || state.Settings is null)
+            throw new InvalidDataException("Invalid shelf structure.");
+        var ids = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in state.Items.Concat(state.Trash.Select(t => t?.Item)))
+        {
+            if (item is null || !Guid.TryParse(item.Id, out _) || !ids.Add(item.Id))
+                throw new InvalidDataException("Duplicate shelf identities.");
+        }
         PanelSets.CaptureActive(state);
+        ValidateState(state, normalizeImageKind: false, applyActivePanel: false);
         return JsonSerializer.SerializeToUtf8Bytes(state, Json);
     }
     private void SaveBytes(byte[] bytes)

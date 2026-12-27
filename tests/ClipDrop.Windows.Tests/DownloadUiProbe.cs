@@ -30,8 +30,11 @@ internal static class DownloadUiProbe
             check(start.UseShellExecute && start.FileName == folder && start.Verb.Length == 0 && start.ArgumentList.Count == 0,
                 "Show in Explorer delegates only the parent folder to the default shell handler instead of launching explorer.exe or the download");
             var explicitExplorer = FileNavigation.ContainingFolder(path, true);
-            check(!explicitExplorer.UseShellExecute && Path.GetFileName(explicitExplorer.FileName) == "explorer.exe" && explicitExplorer.ArgumentList.SequenceEqual(new[] { "/select,", path }),
-                "Explicit Windows Explorer selection is a separate opt-in route with one intact Unicode path argument");
+            var expectedExplorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            check(!explicitExplorer.UseShellExecute &&
+                string.Equals(explicitExplorer.FileName, expectedExplorer, StringComparison.OrdinalIgnoreCase) &&
+                explicitExplorer.Arguments == $"/select,\"{path}\"" && explicitExplorer.ArgumentList.Count == 0,
+                "Explicit Windows Explorer selection uses absolute %WINDIR%\\explorer.exe with an explicitly quoted Unicode path argument");
             var missing = false; try { FileNavigation.ContainingFolder(Path.Combine(folder, "gone.fig")); } catch (FileNotFoundException) { missing = true; }
             check(missing, "Reveal refuses a missing download rather than opening or executing a different target");
             stack.ShowStack(); check(UiProbe.Until(() => stack.DownloadList.Items.Count == 1, 6000), "The row-action fixture receives one real ready download");

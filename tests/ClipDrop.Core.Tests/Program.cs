@@ -58,6 +58,7 @@ try
     PanelSizeChecks.Run(root, Check);
     ClipboardImageChecks.Run(root, Check);
     await AuditRegressionChecks.Run(root, Check);
+    AuditFixChecks.Run(root, Check);
     await AstraChecks.Run(root, Check);
     Wave2Checks.Run(root, Check);
     Wave4Checks.Run(root, Check);

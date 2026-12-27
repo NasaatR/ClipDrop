@@ -70,6 +70,7 @@ public sealed class NativePastePlatform : IPastePlatform, IDisposable
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint count, Input[] input, int size);
+    [DllImport("user32.dll")] private static extern uint MapVirtualKeyW(uint code, uint mapType);
     [DllImport("user32.dll")] private static extern IntPtr SetWinEventHook(uint minimum, uint maximum, IntPtr module, WinEvent callback, uint process, uint thread, uint flags);
     [DllImport("user32.dll")] private static extern bool UnhookWinEvent(IntPtr hook);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr64(IntPtr window, int index);
@@ -88,7 +89,27 @@ public sealed class NativePastePlatform : IPastePlatform, IDisposable
     [StructLayout(LayoutKind.Explicit)] private struct InputUnion { [FieldOffset(0)] public Keyboard Keyboard; [FieldOffset(0)] public Mouse Mouse; }
     [StructLayout(LayoutKind.Sequential)] private struct Keyboard { public ushort Key, Scan; public uint Flags, Time; public UIntPtr Extra; }
     [StructLayout(LayoutKind.Sequential)] private struct Mouse { public int X, Y; public uint Data, Flags, Time; public UIntPtr Extra; }
-    private static Input Key(ushort code, bool up = false) => new() { Type = 1, Data = new InputUnion { Keyboard = new Keyboard { Key = code, Flags = up ? 2u : 0 } } };
+    // Hardware Set-1 scan codes ensure Chromium/Electron apps (e.g. Figma) receive
+    // layout-independent KeyboardEvent.code values even under Russian/non-Latin layouts.
+    internal static ushort ScanCode(ushort code) => code switch
+    {
+        0x11 => 0x1D, // VK_CONTROL -> LCtrl
+        0x10 => 0x2A, // VK_SHIFT   -> LShift
+        0x43 => 0x2E, // VK_C       -> KeyC
+        0x56 => 0x2F, // VK_V       -> KeyV
+        _ => (ushort)(MapVirtualKeyW(code, 0) & 0xFF)
+    };
+    private static Input Key(ushort code, bool up = false) => new()
+    {
+        Type = 1,
+        Data = new InputUnion { Keyboard = new Keyboard { Key = code, Scan = ScanCode(code), Flags = up ? 2u : 0 } }
+    };
+    internal static (ushort Key, ushort Scan, uint Flags)[] PasteInputs() =>
+        Array.ConvertAll(new[] { Key(0x11), Key(0x56), Key(0x56, true), Key(0x11, true) },
+            k => (k.Data.Keyboard.Key, k.Data.Keyboard.Scan, k.Data.Keyboard.Flags));
+    internal static (ushort Key, ushort Scan, uint Flags)[] FigmaPngInputs() =>
+        Array.ConvertAll(new[] { Key(0x11), Key(0x10), Key(0x43), Key(0x43, true), Key(0x10, true), Key(0x11, true) },
+            k => (k.Data.Keyboard.Key, k.Data.Keyboard.Scan, k.Data.Keyboard.Flags));
 
     public NativePastePlatform()
     {
@@ -123,11 +144,12 @@ public sealed class NativePastePlatform : IPastePlatform, IDisposable
         if (Foreground != target.Window || !Valid(target) || KeysHeld) return 0;
         return SendInput(4, new[] { Key(0x11), Key(0x56), Key(0x56, true), Key(0x11, true) }, Marshal.SizeOf<Input>());
     }
+    internal static bool IsFigmaInputBlocked() => (GetAsyncKeyState(0x43) & 0x8000) != 0 || BlockedInput();
     internal static bool RequestFigmaPng(PasteTarget target)
     {
         if (GetForegroundWindow() != target.Window ||
             GetWindowThreadProcessId(target.Window, out var process) != target.Thread || process != target.Process ||
-            (GetAsyncKeyState(0x43) & 0x8000) != 0 || BlockedInput()) return false;
+            IsFigmaInputBlocked()) return false;
 
         const ushort Control = 0x11, Shift = 0x10, C = 0x43;
         var keys = new[] { Key(Control), Key(Shift), Key(C), Key(C, true), Key(Shift, true), Key(Control, true) };

@@ -22,17 +22,23 @@ public sealed partial class ShelfSession
         {
             var image = await _browserImages.Load(uri, _imageStop.Token);
             if (_disposed || !State.Items.Contains(pending) || pending.Kind != ItemKind.Link || pending.Content != source) return;
-            var assets = new AssetStore(Path.Combine(Root, "assets"));
-            var path = await Task.Run(() => assets.WriteImage(image.Bytes, image.Extension), _imageStop.Token);
-            if (_disposed || !State.Items.Contains(pending) || pending.Kind != ItemKind.Link || pending.Content != source) return;
-            var originalTitle = ShelfItem.FromText(source).Title;
-            if (pending.Title == originalTitle)
+            var lease = await Task.Run(() => _assets.WriteImageLeased(image.Bytes, image.Extension), _imageStop.Token);
+            try
             {
-                var name = Uri.UnescapeDataString(Path.GetFileName(uri.AbsolutePath));
-                pending.Title = name.Length is > 0 and <= 120 ? name : "Dropped image";
+                if (_disposed || !State.Items.Contains(pending) || pending.Kind != ItemKind.Link || pending.Content != source) return;
+                var originalTitle = ShelfItem.FromText(source).Title;
+                if (pending.Title == originalTitle)
+                {
+                    var name = Uri.UnescapeDataString(Path.GetFileName(uri.AbsolutePath));
+                    pending.Title = name.Length is > 0 and <= 120 ? name : "Dropped image";
+                }
+                pending.Kind = ItemKind.Image; pending.Content = ""; pending.FilePath = lease.Path; pending.OwnedAsset = true; pending.Clipboard = null;
+                Change(); Notify("Image ready · original encoding kept");
             }
-            pending.Kind = ItemKind.Image; pending.Content = ""; pending.FilePath = path; pending.OwnedAsset = true; pending.Clipboard = null;
-            Change(); Notify("Image ready · original encoding kept");
+            finally
+            {
+                ReleaseAssetLease(lease);
+            }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

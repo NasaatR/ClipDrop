@@ -21,13 +21,13 @@ public sealed class PreviewWindow : Window
         SetResourceReference(BackgroundProperty, "Surface");
         SetResourceReference(ForegroundProperty, "Ink");
         DwmWindowChrome.Attach(this);
-        if (MediaFiles.IsVideo(item.FilePath) && item.FilePath is string video)
+        if (item.Kind is ItemKind.File or ItemKind.Image && MediaFiles.IsVideo(item.FilePath) && item.FilePath is string video)
         {
             MinWidth = 520;
             var preview = new VideoPreview(video); Content = preview;
             Closed += (_, _) => preview.Dispose();
         }
-        else if ((item.Kind == ItemKind.Image || MediaFiles.IsImage(item.FilePath)) && item.FilePath is string imagePath)
+        else if (item.Kind is ItemKind.Image or ItemKind.File && (item.Kind == ItemKind.Image || MediaFiles.IsImage(item.FilePath)) && item.FilePath is string imagePath)
         {
             var loading = new TextBlock { Text = "Loading preview…", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(20) };
             loading.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
@@ -40,9 +40,14 @@ public sealed class PreviewWindow : Window
                 {
                     var bitmap = await Task.Run(() =>
                     {
-                        if (new FileInfo(imagePath).Length > ImageFiles.MaximumBytes)
+                        var status = LocalPathGuard.CheckSafeLocalEntry(imagePath, allowDirectory: false, out var safeImagePath, out _);
+                        if (status == LocalPathStatus.Unsafe)
+                            throw new InvalidOperationException("Network or redirected file paths cannot be previewed.");
+                        if (status == LocalPathStatus.Missing)
+                            throw new FileNotFoundException("Image preview unavailable.", imagePath);
+                        if (new FileInfo(safeImagePath).Length > ImageFiles.MaximumBytes)
                             throw new InvalidDataException("Image is too large for a preview; drag its original file instead.");
-                        return ImageFiles.Load(ClipDrop.Core.SettingsBundle.ReadBounded(imagePath, ImageFiles.MaximumBytes));
+                        return ImageFiles.Load(ClipDrop.Core.SettingsBundle.ReadBounded(safeImagePath, ImageFiles.MaximumBytes));
                     });
                     if (!closed) Content = new Image { Source = bitmap, Margin = new Thickness(16), Stretch = System.Windows.Media.Stretch.Uniform };
                 }

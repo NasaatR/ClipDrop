@@ -59,7 +59,7 @@ public partial class DownloadsWindow : Window
     public DownloadsWindow(ShelfSession session, DownloadsFeed feed, Action settings, Action close, Action<ProcessStartInfo>? reveal = null)
     {
         _session = session; _feed = feed; _settings = settings; _close = close;
-        _reveal = reveal ?? (start => Process.Start(start));
+        _reveal = reveal ?? (start => { using var _ = Process.Start(start); });
         InitializeComponent(); Files.ItemsSource = _rows;
         _presence = new DockPresence(this, () => session.State.Settings, compact => {
             IsCompact = compact; Details.IsHitTestVisible = !compact;
@@ -186,8 +186,10 @@ public partial class DownloadsWindow : Window
     private void OnSource(object sender, RoutedEventArgs e) => Run(() => {
         Dismiss();
         if (_feed.IsChrome) { ChromeConnection.Connect(); return; }
-        if (!Path.IsPathFullyQualified(_feed.Folder) || !Directory.Exists(_feed.Folder)) throw new DirectoryNotFoundException();
-        Process.Start(new ProcessStartInfo(_feed.Folder) { UseShellExecute = true });
+        if (!LocalPathGuard.TryCheckSafeLocalEntry(_feed.Folder, allowDirectory: true, out var safeFolder, out var attrs) ||
+            (attrs & FileAttributes.Directory) == 0)
+            throw new DirectoryNotFoundException();
+        using var _ = Process.Start(new ProcessStartInfo(safeFolder) { UseShellExecute = true });
     });
     private void Run(Action action)
     {
@@ -199,12 +201,30 @@ public partial class DownloadsWindow : Window
     {
         if (items.Length == 0) return;
         Run(() => {
-            foreach (var item in items) if (!File.Exists(item.FilePath)) throw new FileNotFoundException();
-            var added = _session.Add(items, pin: false);
-            if (_session.TrySave()) { _session.Notify(added > 0 ? $"Saved {added} to Library" : "Already in Library"); Dismiss(); }
+            var fresh = new ShelfItem[items.Length];
+            for (var i = 0; i < items.Length; i++)
+            {
+                var path = items[i].FilePath;
+                if (string.IsNullOrEmpty(path)) throw new FileNotFoundException();
+                var status = LocalPathGuard.CheckSafeLocalEntry(path, allowDirectory: false, out var safePath, out _);
+                if (status == LocalPathStatus.Missing) throw new FileNotFoundException();
+                if (status == LocalPathStatus.Unsafe) throw new InvalidOperationException("Network or redirected file paths cannot be saved.");
+                fresh[i] = ShelfItem.FromPath(safePath);
+            }
+            var added = _session.Add(fresh, pin: false);
+            var accepted = fresh.Count(source => _session.State.Items.Any(i => i.SameContent(source)));
+            if (accepted == 0) return;
+            if (_session.TrySave())
+            {
+                if (accepted < fresh.Length)
+                    _session.Notify($"Library full · {accepted} of {fresh.Length} accepted. Free space and retry.");
+                else
+                    _session.Notify(added > 0 ? $"Saved {added} to Library" : "Already in Library");
+                Dismiss();
+            }
         });
     }
-    private void Open(ShelfItem item) => Run(() => { if (!File.Exists(item.FilePath)) throw new FileNotFoundException(); Dismiss(); Process.Start(new ProcessStartInfo(item.FilePath!) { UseShellExecute = true }); });
+    private void Open(ShelfItem item) => Run(() => FileNavigation.OpenSafe(item, null, beforePromptOrLaunch: Dismiss));
     private void OnRowDown(object sender, MouseButtonEventArgs e)
     {
         if (IsRowAction(e.OriginalSource as DependencyObject)) return;

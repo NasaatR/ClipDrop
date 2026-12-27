@@ -34,11 +34,12 @@ public static class RecentDownloads
         var settling = false; var visited = 0; var limited = false;
         try
         {
-            if (!System.IO.Path.IsPathFullyQualified(folder) || !Directory.Exists(folder))
+            if (LocalPathGuard.CheckSafeLocalEntry(folder, allowDirectory: true, out var safeFolder, out var folderAttrs) != LocalPathStatus.Safe ||
+                (folderAttrs & FileAttributes.Directory) == 0)
                 return new(Array.Empty<DownloadFile>(), "Folder unavailable · choose a folder in Settings");
             var options = new EnumerationOptions { RecurseSubdirectories = false, IgnoreInaccessible = true,
                 AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint };
-            foreach (var path in Directory.EnumerateFiles(folder, "*", options))
+            foreach (var path in Directory.EnumerateFiles(safeFolder, "*", options))
             {
                 cancellation.ThrowIfCancellationRequested();
                 if (++visited > 50000) { limited = true; break; }
@@ -60,7 +61,8 @@ public static class RecentDownloads
             // writers without reading the payload or locking it after this scan.
             var files = ready.Reverse().Where(file => {
                 cancellation.ThrowIfCancellationRequested();
-                try { using var input = new FileStream(file.Path, FileMode.Open, FileAccess.Read, FileShare.Read); return input.Length == file.Length; }
+                if (!LocalPathGuard.TryCheckSafeLocalEntry(file.Path, allowDirectory: false, out var safePath, out _)) return false;
+                try { using var input = new FileStream(safePath, FileMode.Open, FileAccess.Read, FileShare.Read); return input.Length == file.Length; }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
             }).ToArray();
             return new(files, limited ? "Large folder · showing recent files from the scanned entries" : null, settling);

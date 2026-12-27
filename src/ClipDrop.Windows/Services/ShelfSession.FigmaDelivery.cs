@@ -115,9 +115,12 @@ public sealed partial class ShelfSession
         }
     }
 
-    private static FigmaDelivery.Image PrepareFigmaImage(string path)
+    internal static FigmaDelivery.Image PrepareFigmaImage(string path)
     {
-        using var stream = File.OpenRead(path);
+        var status = LocalPathGuard.CheckSafeLocalEntry(path, allowDirectory: false, out var safePath, out _);
+        if (status == LocalPathStatus.Unsafe) throw new InvalidOperationException("Network or redirected file paths cannot be sent to Figma.");
+        if (status == LocalPathStatus.Missing) throw new FileNotFoundException("The image file is no longer available.", path);
+        using var stream = File.OpenRead(safePath);
         if (stream.Length is < 1 or > ImageFiles.MaximumBytes) throw new InvalidDataException("Unsupported image size.");
         var bytes = new byte[(int)stream.Length];
         stream.ReadExactly(bytes);

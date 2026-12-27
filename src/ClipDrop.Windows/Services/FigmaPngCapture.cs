@@ -44,6 +44,12 @@ internal static class FigmaPngCapture
         clipboard.StartImageWatch();
         try
         {
+            for (var attempt = 0; attempt < 8; attempt++)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (GetForegroundWindow() != target.Window || !NativePastePlatform.IsFigmaInputBlocked()) break;
+                await Task.Delay(20, cancellation);
+            }
             var before = clipboard.ImageStamp();
             if (before.Sequence == 0 || !NativePastePlatform.RequestFigmaPng(target))
                 throw new InvalidOperationException("Figma did not receive Copy as PNG. Release modifier keys and click Save again.");

@@ -53,9 +53,23 @@ public sealed class DownloadsFeed : IDisposable
         FileSystemWatcher? watcher = null;
         try
         {
-            if (IsChrome) Directory.CreateDirectory(Folder);
-            if (!Directory.Exists(Folder)) return null;
-            watcher = new FileSystemWatcher(Folder) { IncludeSubdirectories = false,
+            var status = LocalPathGuard.CheckSafeLocalEntry(Folder, allowDirectory: true, out var safeFolder, out var attrs);
+            if (status == LocalPathStatus.Unsafe) return null;
+            if (status == LocalPathStatus.Missing && IsChrome)
+            {
+                if (!LocalPathGuard.TryNormalizeLocalPath(Folder, out var normalized)) return null;
+                var ancestor = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(normalized));
+                while (!string.IsNullOrEmpty(ancestor) && !Directory.Exists(ancestor))
+                    ancestor = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(ancestor));
+                if (string.IsNullOrEmpty(ancestor) ||
+                    LocalPathGuard.CheckSafeLocalEntry(ancestor, allowDirectory: true, out _, out var ancestorAttrs) != LocalPathStatus.Safe ||
+                    (ancestorAttrs & FileAttributes.Directory) == 0)
+                    return null;
+                Directory.CreateDirectory(normalized);
+                status = LocalPathGuard.CheckSafeLocalEntry(normalized, allowDirectory: true, out safeFolder, out attrs);
+            }
+            if (status != LocalPathStatus.Safe || (attrs & FileAttributes.Directory) == 0) return null;
+            watcher = new FileSystemWatcher(safeFolder) { IncludeSubdirectories = false,
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size };
             watcher.Changed += OnFile; watcher.Created += OnFile; watcher.Deleted += OnFile; watcher.Renamed += OnFile;
             watcher.Error += (_, _) => Queue(reconnect: true);

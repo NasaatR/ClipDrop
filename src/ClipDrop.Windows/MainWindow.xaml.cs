@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     private bool _refreshing;
     private double _rowSpacing = double.NaN;
     private readonly System.Windows.Threading.DispatcherTimer _searchDelay = new() { Interval = TimeSpan.FromMilliseconds(65) };
+    private readonly System.Windows.Threading.DispatcherTimer _dragLeaveReset = new(System.Windows.Threading.DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(35) };
     private readonly ThumbnailCache _thumbnails = ThumbnailCache.Shared;
     private Point? _origin;
     private ItemRow? _pendingSingle;
@@ -52,30 +53,38 @@ public partial class MainWindow : Window
                 ClearOption.IsEnabled = Session.State.Items.Any(i => !i.HistoryOnly && !i.IsPinned && !saved.Contains(i.Id));
             };
         }
-        _ = new WindowDrag(this, () => { Session.State.Settings.LibraryFollowsDock = false; UpdateAttachment(); }, QueueGeometrySave);
+        var detachedOnDrag = false;
+        _ = new WindowDrag(this, () => { detachedOnDrag = Session.State.Settings.LibraryFollowsDock; Session.State.Settings.LibraryFollowsDock = false; UpdateAttachment(); }, () => { var wasDetached = detachedOnDrag; detachedOnDrag = false; QueueGeometrySave(wasDetached); });
         ItemList.ItemsSource = _rows;
         _searchDelay.Tick += (_, _) => FlushSearch();
+        _dragLeaveReset.Tick += (_, _) => ClearDropCue();
         IsVisibleChanged += (_, _) => {
             if (IsVisible) Refresh(false);
-            else _searchDelay.Stop();
+            else { _searchDelay.Stop(); ClearDropCue(); }
         };
         Session.Changed += OnSessionChanged;
         Session.StatusChanged += SetStatus;
         Session.PanelsRequested += OpenPanels;
         Loaded += (_, _) => {
-            WindowPlacement.Restore(this, Session.State.Settings.Left, Session.State.Settings.Top,
-                Session.State.Settings.Width, Session.State.Settings.Height);
+            RestoreGeometry();
             if (_geometryHooked) return;
             _geometryHooked = true;
             LocationChanged += (_, _) => QueueGeometrySave();
             SizeChanged += (_, _) => { PositionNearDock(); QueueGeometrySave(); };
         };
-        WindowPlacement.OnScaleChanged(this, () => { WindowPlacement.FitToMonitor(this); PositionNearDock(); });
+        WindowPlacement.OnScaleChanged(this, () => {
+            _placing = true;
+            try { WindowPlacement.FitToMonitor(this); }
+            finally { _placing = false; }
+            PositionNearDock();
+        });
         Closing += OnClosing;
+        PreviewDragEnter += (_, _) => _dragLeaveReset.Stop();
+        PreviewDragOver += (_, _) => _dragLeaveReset.Stop();
         DragLeave += (_, e) => {
             var point = e.GetPosition(this);
-            if (point.X < 0 || point.Y < 0 || point.X > ActualWidth || point.Y > ActualHeight)
-                DropCue.Visibility = Visibility.Collapsed;
+            if (point.X < 0 || point.Y < 0 || point.X > ActualWidth || point.Y > ActualHeight) ClearDropCue();
+            else { _dragLeaveReset.Stop(); _dragLeaveReset.Start(); }
         };
         ApplyAppearance(); Refresh(false);
     }
@@ -296,12 +305,71 @@ public partial class MainWindow : Window
         SearchBox.Clear();
         SearchBox.Focus();
     }
-    private void QueueGeometrySave()
+    private void ClearDropCue()
     {
-        if (WindowState != WindowState.Normal) return;
+        _dragLeaveReset.Stop();
+        DropCue.Visibility = Visibility.Collapsed;
+    }
+    private void RestoreGeometry()
+    {
+        _placing = true;
+        try
+        {
+            var settings = Session.State.Settings;
+            var width = Appearance.Bound(settings.Width, 320, 900, 376);
+            var height = Appearance.Bound(settings.Height, 300, 1000, 500);
+            var layout = settings.LibraryLayout;
+            if (!settings.LibraryFollowsDock && layout is not null && !string.IsNullOrWhiteSpace(layout.DisplayId) &&
+                layout.OffsetX is double ox && layout.OffsetY is double oy && double.IsFinite(ox) && double.IsFinite(oy))
+            {
+                var displays = Docks?.Displays is { Count: > 0 } known ? known : new DisplayService().GetDisplays();
+                var display = displays.FirstOrDefault(d => DockPlanning.Same(d.Id, layout.DisplayId));
+                if (display is not null)
+                {
+                    WindowPlacement.RestoreOnDisplay(this, display, ox, oy, width, height);
+                    return;
+                }
+            }
+            WindowPlacement.Restore(this, settings.Left, settings.Top, width, height);
+        }
+        finally { _placing = false; }
+    }
+    private void QueueGeometrySave(bool forceDetached = false)
+    {
+        if (_placing || !IsVisible || WindowState != WindowState.Normal) return;
+        if (!double.IsFinite(Width) || !double.IsFinite(Height) || !double.IsFinite(Left) || !double.IsFinite(Top)) return;
         var settings = Session.State.Settings;
-        settings.Width = Width; settings.Height = Height; settings.Left = Left; settings.Top = Top;
-        Session.Change(false);
+        var changed = forceDetached;
+        if (Math.Abs(settings.Width - Width) > 0.5 || Math.Abs(settings.Height - Height) > 0.5)
+        {
+            settings.Width = Width; settings.Height = Height; changed = true;
+        }
+        if (!settings.LibraryFollowsDock)
+        {
+            var displays = Docks?.Displays is { Count: > 0 } known ? known : new DisplayService().GetDisplays();
+            var bounds = WindowPlacement.PixelBounds(this);
+            var scale = WindowPlacement.Scale(this);
+            var display = DockPlanning.DisplayForBounds(displays, settings.LibraryLayout?.DisplayId ?? "", bounds.Left, bounds.Top, bounds.Width, bounds.Height);
+            if (display is not null)
+            {
+                var offsetX = (bounds.Left - display.Left) / scale;
+                var offsetY = (bounds.Top - display.Top) / scale;
+                var current = settings.LibraryLayout;
+                if (current is null || !DockPlanning.Same(current.DisplayId, display.Id) ||
+                    current.OffsetX is not double oldOx || current.OffsetY is not double oldOy ||
+                    Math.Abs(oldOx - offsetX) > 0.5 || Math.Abs(oldOy - offsetY) > 0.5)
+                {
+                    settings.LibraryLayout = new DockLayout { DisplayId = display.Id, Enabled = true, Visible = true, OffsetX = offsetX, OffsetY = offsetY };
+                    changed = true;
+                }
+            }
+            if (settings.Left is not double oldLeft || settings.Top is not double oldTop ||
+                Math.Abs(oldLeft - Left) > 0.5 || Math.Abs(oldTop - Top) > 0.5)
+            {
+                settings.Left = Left; settings.Top = Top; changed = true;
+            }
+        }
+        if (changed) Session.Change(false);
     }
     public bool TrySave() => Session.TrySave();
     private void SetStatus(string text) => StatusLabel.Text = text;
@@ -332,6 +400,7 @@ public partial class MainWindow : Window
     }
     private void OnDragOver(object sender, DragEventArgs e)
     {
+        _dragLeaveReset.Stop();
         try
         {
             var supported = Session.OwnDrag(e.Data) is not null || TransferService.Supports(e.Data);
@@ -347,7 +416,7 @@ public partial class MainWindow : Window
     }
     private void OnDrop(object sender, DragEventArgs e)
     {
-        DropCue.Visibility = Visibility.Collapsed; e.Handled = true; e.Effects = DragDropEffects.None;
+        ClearDropCue(); e.Handled = true; e.Effects = DragDropEffects.None;
         try
         {
             if (Session.OwnDrag(e.Data) is { } own)
@@ -408,7 +477,7 @@ public partial class MainWindow : Window
             Session.CompleteDrag(transfer, result);
         }
         catch (Exception ex) { Session.Error("Drag", ex); }
-        finally { _dragging = false; DropCue.Visibility = Visibility.Collapsed; }
+        finally { _dragging = false; ClearDropCue(); }
     }
     private static bool IsSelector(DependencyObject? source)
     {
@@ -568,9 +637,7 @@ public partial class MainWindow : Window
         try
         {
             if (item.Kind is ItemKind.Text or ItemKind.Clipboard || MediaFiles.IsVideo(item.FilePath)) { new PreviewWindow(item, this).Show(); return; }
-            var target = item.FilePath ?? item.Content.Trim();
-            if (item.Kind == ItemKind.Link && (!Uri.TryCreate(target, UriKind.Absolute, out var uri) || (uri.Scheme != "https" && uri.Scheme != "http"))) return;
-            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+            FileNavigation.OpenSafe(item, this);
         }
         catch (Exception ex) { Session.Error("Open", ex); }
     }

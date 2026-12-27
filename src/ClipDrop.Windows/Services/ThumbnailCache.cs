@@ -32,8 +32,9 @@ public sealed class ThumbnailCache
         try
         {
             return await Task.Run(() => {
-                var file = new FileInfo(path);
-                return file.Exists ? $"{path}|{file.Length}|{file.LastWriteTimeUtc.Ticks}" : null;
+                if (!LocalPathGuard.TryCheckSafeLocalEntry(path, allowDirectory: false, out var normalized, out _)) return null;
+                var file = new FileInfo(normalized);
+                return file.Exists ? $"{normalized}|{file.Length}|{file.LastWriteTimeUtc.Ticks}" : null;
             }).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
@@ -81,16 +82,22 @@ public sealed class ThumbnailCache
     }
     private async Task<BitmapSource?> Load(string path)
     {
-        if (MediaFiles.IsVideo(path)) return await ShellThumbnails.Get(path);
+        if (!LocalPathGuard.TryCheckSafeLocalEntry(path, allowDirectory: false, out var normalized, out _)) return null;
+        if (MediaFiles.IsVideo(normalized)) return await ShellThumbnails.Get(normalized);
         await _images.WaitAsync().ConfigureAwait(false);
         try
         {
             return await Task.Run(() => {
                 try
                 {
-                    if (new FileInfo(path).Length > ImageFiles.MaximumBytes) return null;
-                    using var input = File.OpenRead(path);
-                    return ImageFiles.Load(ImageFiles.ReadStream(input), 160);
+                    if (!LocalPathGuard.TryCheckSafeLocalEntry(normalized, allowDirectory: false, out var safePath, out _)) return null;
+                    byte[] bytes;
+                    using (var input = new FileStream(safePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+                    {
+                        if (input.Length > ImageFiles.MaximumBytes) return null;
+                        bytes = ImageFiles.ReadStream(input);
+                    }
+                    return ImageFiles.Load(bytes, 160);
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 { return null; }

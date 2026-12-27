@@ -25,14 +25,28 @@ public sealed class TransferService
 
     public DataObject BuildDrag(IReadOnlyList<ShelfItem> items, bool internalSource = true)
     {
+        if (internalSource && items.Count > 1 && items.Any(i => i.Kind == ItemKind.Clipboard))
+        {
+            // Allow internal dock reorder/stack of mixed app-only clipboard selections
+            // without exposing external formats that would silently omit those clips.
+            var internalOnly = new DataObject();
+            internalOnly.SetData("NasaatR.ClipDrop.Internal", "1");
+            return internalOnly;
+        }
         var data = Build(items);
-        var paths = items.Where(i => i.FilePath is not null).Select(i => i.FilePath!).ToArray();
-        foreach (var path in paths) if (!File.Exists(path) && !Directory.Exists(path)) throw new FileNotFoundException("An original file is unavailable.");
-        if (paths.Length > 0) { var files = new StringCollection(); files.AddRange(paths); data.SetFileDropList(files); }
+        var paths = new List<string>();
+        foreach (var item in items.Where(i => i.FilePath is not null))
+        {
+            var status = LocalPathGuard.CheckSafeLocalEntry(item.FilePath, allowDirectory: true, out var normalized, out _);
+            if (status == LocalPathStatus.Missing) throw new FileNotFoundException("An original file is unavailable.");
+            if (status == LocalPathStatus.Unsafe) throw new InvalidOperationException("Network or redirected file paths cannot be transferred.");
+            paths.Add(normalized);
+        }
+        if (paths.Count > 0) { var files = new StringCollection(); files.AddRange(paths.ToArray()); data.SetFileDropList(files); }
         if (internalSource) data.SetData("NasaatR.ClipDrop.Internal", "1"); return data;
     }
 
-    public List<ShelfItem> Import(IDataObject data, bool browserDrop = false)
+    public List<ShelfItem> Import(IDataObject data, bool browserDrop = false, List<AssetLease>? createdOwnedAssets = null)
     {
         var result = new List<ShelfItem>();
         if (data.GetDataPresent("NasaatR.ClipDrop.TextCard", false) &&
@@ -45,14 +59,26 @@ public sealed class TransferService
                 return new() { imageSource };
             return result;
         }
-        if (ImportClipboardImage(data) is { } image) return new() { image };
+        if (ImportClipboardImage(data, createdOwnedAssets) is { } image) return new() { image };
 
         var sourceImage = BrowserImageData.Read(data);
         try
         {
             var virtualFiles = VirtualFileReader.Read(data, _assets.Root);
             if (virtualFiles.Count > 0)
-                return browserDrop && virtualFiles.All(IsShortcut) && sourceImage is not null ? new() { sourceImage } : virtualFiles;
+            {
+                if (createdOwnedAssets is not null)
+                    foreach (var vf in virtualFiles)
+                        if (vf.OwnedAsset && !string.IsNullOrEmpty(vf.FilePath)) createdOwnedAssets.Add(_assets.AcquireLease(vf.FilePath, created: true));
+                if (browserDrop && virtualFiles.All(IsShortcut) && sourceImage is not null)
+                {
+                    if (createdOwnedAssets is null)
+                        foreach (var vf in virtualFiles)
+                            if (vf.OwnedAsset && !string.IsNullOrEmpty(vf.FilePath)) _assets.TryDeleteIfUnreferenced(vf.FilePath, _ => false);
+                    return new() { sourceImage };
+                }
+                return virtualFiles;
+            }
         }
         catch (Exception ex) when (browserDrop && sourceImage is not null && ex is IOException or System.Runtime.InteropServices.COMException or NotSupportedException)
         { return new() { sourceImage }; }
@@ -63,7 +89,7 @@ public sealed class TransferService
         return result;
     }
 
-    internal ShelfItem? ImportClipboardImage(IDataObject data)
+    internal ShelfItem? ImportClipboardImage(IDataObject data, List<AssetLease>? createdOwnedAssets = null)
     {
         // Prefer original encoded PNG bytes; the Bitmap fallback can lose alpha in some source apps.
         foreach (var format in new[] { "PNG", "image/png" })
@@ -77,20 +103,42 @@ public sealed class TransferService
                 if (bytes is not null)
                 {
                     ImageFiles.Load(bytes, 160);
-                    return CacheImage(bytes);
+                    return CacheImage(bytes, createdOwnedAssets);
                 }
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or ArgumentException or FormatException or System.Runtime.InteropServices.ExternalException or OverflowException) { }
         }
         if (data.GetDataPresent(DataFormats.Bitmap))
         {
-            try { if (data.GetData(DataFormats.Bitmap) is BitmapSource bitmap) return CacheImage(ImageFiles.Encode(bitmap)); }
+            try { if (data.GetData(DataFormats.Bitmap) is BitmapSource bitmap) return CacheImage(ImageFiles.Encode(bitmap), createdOwnedAssets); }
             catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or ArgumentException or FormatException or System.Runtime.InteropServices.ExternalException or OverflowException) { }
         }
         return null;
     }
 
     internal ShelfItem CacheFigmaPng(byte[] bytes)
+    {
+        ValidateFigmaPng(bytes);
+        return new ShelfItem
+        {
+            Kind = ItemKind.Image, Title = "Figma · " + DateTime.Now.ToString("HH-mm-ss"),
+            FilePath = _assets.WriteFigmaPng(bytes), OwnedAsset = true, KeepAfterUse = true
+        };
+    }
+
+    internal (ShelfItem Item, AssetLease Lease) CacheFigmaPngLeased(byte[] bytes)
+    {
+        ValidateFigmaPng(bytes);
+        var lease = _assets.WriteFigmaPngLeased(bytes);
+        var item = new ShelfItem
+        {
+            Kind = ItemKind.Image, Title = "Figma · " + DateTime.Now.ToString("HH-mm-ss"),
+            FilePath = lease.Path, OwnedAsset = true, KeepAfterUse = true
+        };
+        return (item, lease);
+    }
+
+    private static void ValidateFigmaPng(byte[] bytes)
     {
         if (bytes.Length > ImageFiles.MaximumBytes)
             throw new InvalidDataException("The Figma image exceeds the 64 MB import limit.");
@@ -100,31 +148,40 @@ public sealed class TransferService
             throw new InvalidDataException("Figma did not provide a valid PNG.");
         if ((long)codec.Info.Width * codec.Info.Height > 64_000_000)
             throw new InvalidDataException("The Figma image exceeds the 64 megapixel limit.");
-        return new ShelfItem
-        {
-            Kind = ItemKind.Image, Title = "Figma · " + DateTime.Now.ToString("HH-mm-ss"),
-            FilePath = _assets.WriteFigmaPng(bytes), OwnedAsset = true, KeepAfterUse = true
-        };
     }
 
     private static bool IsShortcut(ShelfItem item) => item.Kind == ItemKind.File &&
         Path.GetExtension(item.FilePath)?.ToLowerInvariant() is ".url" or ".webloc";
 
-    private ShelfItem CacheImage(byte[] bytes) => new() {
-        Kind = ItemKind.Image, Title = "Image " + DateTime.Now.ToString("HH-mm-ss"),
-        FilePath = _assets.WriteImage(bytes, ImageFiles.Extension(bytes)), OwnedAsset = true
-    };
+    private ShelfItem CacheImage(byte[] bytes, List<AssetLease>? createdOwnedAssets = null)
+    {
+        string path;
+        if (createdOwnedAssets is not null)
+        {
+            var lease = _assets.WriteImageLeased(bytes, ImageFiles.Extension(bytes));
+            createdOwnedAssets.Add(lease);
+            path = lease.Path;
+        }
+        else path = _assets.WriteImage(bytes, ImageFiles.Extension(bytes));
+        return new() {
+            Kind = ItemKind.Image, Title = "Image " + DateTime.Now.ToString("HH-mm-ss"),
+            FilePath = path, OwnedAsset = true
+        };
+    }
 
     public DataObject Build(IReadOnlyList<ShelfItem> items)
     {
         if (items.Count == 0) throw new InvalidOperationException("Select an item first.");
+        if (items.Count > 1 && items.Any(i => i.Kind == ItemKind.Clipboard))
+            throw new InvalidOperationException("App-only clipboard items must be transferred one at a time.");
         var data = new DataObject();
         var files = new StringCollection();
         foreach (var item in items.Where(i => i.FilePath is not null && (!i.OwnedAsset || i.Kind != ItemKind.Image || items.Count > 1)))
         {
-            var path = item.FilePath!;
-            if (!File.Exists(path) && !Directory.Exists(path)) throw new FileNotFoundException("An original file is unavailable. Restore it or remove its card.");
-            files.Add(path);
+            var status = LocalPathGuard.CheckSafeLocalEntry(item.FilePath, allowDirectory: true, out var normalized, out _);
+            if (status == LocalPathStatus.Missing) throw new FileNotFoundException("An original file is unavailable. Restore it or remove its card.");
+            if (status == LocalPathStatus.Unsafe) throw new InvalidOperationException("Network or redirected file paths cannot be transferred.");
+            files.Add(normalized);
         }
         if (files.Count > 0)
         {
@@ -145,16 +202,19 @@ public sealed class TransferService
             }
             if (item.Kind == ItemKind.Image && item.OwnedAsset && item.FilePath is not null)
             {
-                var info = new FileInfo(item.FilePath);
+                var status = LocalPathGuard.CheckSafeLocalEntry(item.FilePath, allowDirectory: false, out var safeImagePath, out _);
+                if (status == LocalPathStatus.Missing) throw new FileNotFoundException("An original file is unavailable. Restore it or remove its card.");
+                if (status == LocalPathStatus.Unsafe) throw new InvalidOperationException("Network or redirected file paths cannot be transferred.");
+                var info = new FileInfo(safeImagePath);
                 var rendered = false;
                 // Large files still transfer by path without loading their full contents.
                 if (info.Length <= ImageFiles.MaximumBytes)
                 {
                     try
                     {
-                        var bytes = SettingsBundle.ReadBounded(item.FilePath, ImageFiles.MaximumBytes);
+                        var bytes = SettingsBundle.ReadBounded(safeImagePath, ImageFiles.MaximumBytes);
                         var image = ImageFiles.Load(bytes);
-                        var png = Path.GetExtension(item.FilePath).Equals(".png", StringComparison.OrdinalIgnoreCase)
+                        var png = Path.GetExtension(safeImagePath).Equals(".png", StringComparison.OrdinalIgnoreCase)
                             ? bytes : ImageFiles.Encode(image);
                         data.SetData("PNG", new MemoryStream(png, false), false);
                         data.SetImage(image);
@@ -167,7 +227,7 @@ public sealed class TransferService
                 }
                 if (!rendered)
                 {
-                    var originals = new StringCollection { item.FilePath };
+                    var originals = new StringCollection { safeImagePath };
                     data.SetFileDropList(originals);
                     data.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes(1)), false);
                 }
@@ -177,7 +237,12 @@ public sealed class TransferService
             data.SetText(string.Join(Environment.NewLine, items.Where(i => i.Kind is ItemKind.Text or ItemKind.Link).Select(i => i.Content)));
         if (items.Count == 1 && items[0].Clipboard is { } snapshot)
             foreach (var format in snapshot.Formats.Where(f => f.StandardId == 0))
+            {
+                if (!ClipboardFormats.IsValidStoredCustomName(format.Name))
+                    throw new InvalidDataException("Invalid clipboard format.");
+                if (!ClipboardFormats.IsReplayableFormat(format) || ClipboardFormats.IsPrivacyMarker(format.Name)) continue;
                 data.SetData(format.Name, new MemoryStream(_assets.ReadBlob(format), false), false);
+            }
         if (data.GetFormats(false).Length == 0) throw new InvalidOperationException("Select one clipboard item to preserve its source formats.");
         return data;
     }

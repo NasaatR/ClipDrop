@@ -13,10 +13,13 @@ public sealed class ClipDrag : IDisposable
     private readonly ShelfSession _session;
     public ShelfItem[] Items { get; }
     public DataObject Data { get; }
+    public bool CanTransferExternally { get; }
     public bool InternalHandled { get; set; }
     internal ClipDrag(ShelfSession session, IReadOnlyList<ShelfItem> items)
     {
-        _session = session; Items = items.ToArray(); Data = session.Transfer.BuildDrag(Items);
+        _session = session; Items = items.ToArray();
+        CanTransferExternally = !(Items.Length > 1 && Items.Any(i => i.Kind == ItemKind.Clipboard));
+        Data = session.Transfer.BuildDrag(Items);
         Data.SetData(TokenFormat, Token, false);
     }
     public void Dispose() => _session.EndDrag(this);

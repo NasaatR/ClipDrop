@@ -41,8 +41,32 @@ public static class ImageFiles
         image.EndInit();
         if ((long)image.PixelWidth * image.PixelHeight > 64_000_000)
             throw new InvalidDataException("Image exceeds the 64 megapixel limit.");
-        image.Freeze();
-        return image;
+        return Detach(image);
+    }
+
+    private static BitmapSource Detach(BitmapSource source)
+    {
+        // BitmapImage retains a strong DependencyProperty reference to StreamSource
+        // (and thus the full source byte[]) even after CacheOption.OnLoad and Freeze.
+        // Copy decoded pixels into a standalone frozen BitmapSource with zero stream refs.
+        var format = source.Format;
+        BitmapSource normalized = source;
+        if (format != PixelFormats.Bgra32 && format != PixelFormats.Pbgra32 &&
+            format != PixelFormats.Bgr32 && format != PixelFormats.Bgr24)
+        {
+            normalized = new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+            format = PixelFormats.Bgra32;
+        }
+        var width = normalized.PixelWidth;
+        var height = normalized.PixelHeight;
+        var stride = checked((width * format.BitsPerPixel + 7) / 8);
+        var pixels = GC.AllocateUninitializedArray<byte>(checked(stride * height));
+        normalized.CopyPixels(pixels, stride, 0);
+        var dpiX = double.IsFinite(normalized.DpiX) && normalized.DpiX > 0 ? normalized.DpiX : 96;
+        var dpiY = double.IsFinite(normalized.DpiY) && normalized.DpiY > 0 ? normalized.DpiY : 96;
+        var detached = BitmapSource.Create(width, height, dpiX, dpiY, format, null, pixels, stride);
+        detached.Freeze();
+        return detached;
     }
 
     private static BitmapSource LoadSkia(byte[] bytes, int maxSide)

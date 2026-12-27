@@ -10,13 +10,13 @@ namespace ClipDrop.Windows.Views;
 // Theme-matched R=G=B modal dialogs replacing unstyled OS white MessageBox chrome.
 public static class ThemedDialog
 {
-    public static bool Confirm(Window? owner, string title, string message, string confirmLabel = "Apply", string cancelLabel = "Cancel")
+    public static bool Confirm(Window? owner, string title, string message, string confirmLabel = "Apply", string cancelLabel = "Cancel", bool defaultCancel = false)
     {
         var unused = false;
-        return Confirm(owner, title, message, confirmLabel, cancelLabel, null, ref unused);
+        return Confirm(owner, title, message, confirmLabel, cancelLabel, null, ref unused, defaultCancel);
     }
 
-    public static bool Confirm(Window? owner, string title, string message, string confirmLabel, string cancelLabel, string? optionLabel, ref bool optionChecked)
+    public static bool Confirm(Window? owner, string title, string message, string confirmLabel, string cancelLabel, string? optionLabel, ref bool optionChecked, bool defaultCancel = false)
     {
         var accepted = false;
         var dialog = CreateWindow(owner, title, 460, 0);
@@ -48,8 +48,8 @@ public static class ThemedDialog
         }
 
         var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
-        var cancel = new Button { Content = cancelLabel, MinWidth = 84, Margin = new Thickness(0, 0, 8, 0), IsCancel = true };
-        var confirm = new Button { Content = confirmLabel, MinWidth = 96, Tag = "primary", IsDefault = true };
+        var cancel = new Button { Content = cancelLabel, MinWidth = 84, Margin = new Thickness(0, 0, 8, 0), IsCancel = true, IsDefault = defaultCancel };
+        var confirm = new Button { Content = confirmLabel, MinWidth = 96, Tag = "primary", IsDefault = !defaultCancel };
         confirm.SetResourceReference(Control.BackgroundProperty, "Accent");
         confirm.Click += (_, _) => { accepted = true; dialog.DialogResult = true; dialog.Close(); };
         cancel.Click += (_, _) => { dialog.DialogResult = false; dialog.Close(); };
@@ -59,7 +59,7 @@ public static class ThemedDialog
 
         dialog.SizeToContent = SizeToContent.Height;
         dialog.Content = layout;
-        dialog.Loaded += (_, _) => confirm.Focus();
+        dialog.Loaded += (_, _) => (defaultCancel ? cancel : confirm).Focus();
         dialog.ShowDialog();
         if (accepted && option is not null) optionChecked = option.IsChecked == true;
         return accepted;

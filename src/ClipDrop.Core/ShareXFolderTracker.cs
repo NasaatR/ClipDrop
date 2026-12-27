@@ -12,8 +12,10 @@ public sealed record ShareXFileStamp(string Path, long Length, long ModifiedTick
     public string SourceIdentity => System.IO.Path.GetFullPath(Path).ToUpperInvariant() + "\n" + ModifiedTicks;
     public static ShareXFileStamp Read(string path)
     {
-        var file = new FileInfo(path);
-        if ((file.Attributes & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException("Redirected screenshot files are unsupported.");
+        var status = LocalPathGuard.CheckSafeLocalEntry(path, allowDirectory: false, out var normalized, out _);
+        if (status == LocalPathStatus.Unsafe) throw new InvalidDataException("Redirected screenshot files are unsupported.");
+        if (status == LocalPathStatus.Missing) throw new FileNotFoundException("Screenshot is unavailable.", path);
+        var file = new FileInfo(normalized);
         return new(file.FullName, file.Length, file.LastWriteTimeUtc.Ticks);
     }
 }
@@ -60,9 +62,12 @@ public sealed class ShareXFolderTracker
     {
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true,
             AttributesToSkip = FileAttributes.ReparsePoint, MaxRecursionDepth = 32 };
-        if ((File.GetAttributes(Folder) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException("Choose the actual local screenshots folder, not a redirected link.");
+        var folderStatus = LocalPathGuard.CheckSafeLocalEntry(Folder, allowDirectory: true, out var safeFolder, out var folderAttrs);
+        if (folderStatus == LocalPathStatus.Unsafe) throw new InvalidDataException("Choose the actual local screenshots folder, not a redirected link.");
+        if (folderStatus != LocalPathStatus.Safe || (folderAttrs & FileAttributes.Directory) == 0)
+            throw new DirectoryNotFoundException("Screenshots folder is unavailable.");
         var result = new List<ShareXFileStamp>(); var count = 0;
-        foreach (var path in Directory.EnumerateFiles(Folder, "*", options))
+        foreach (var path in Directory.EnumerateFiles(safeFolder, "*", options))
         {
             if (cancelled?.Invoke() == true) return Array.Empty<ShareXFileStamp>();
             if (++count > 50000) throw new IOException("Screenshots folder exceeds 50,000 files. Select a smaller capture folder or use the direct ShareX Action.");

@@ -22,6 +22,18 @@ public sealed class DesktopIntegration : IDisposable
     [DllImport("Shcore.dll")] private static extern int GetScaleFactorForMonitor(IntPtr monitor, out int scale);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(PointNative point, uint flags);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out RectNative rect);
+    [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr hwnd);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr64(IntPtr hwnd, int index);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong32(IntPtr hwnd, int index);
+    private static long GetWindowStyle(IntPtr hwnd) => (IntPtr.Size == 8 ? GetWindowLongPtr64(hwnd, -16) : new IntPtr(GetWindowLong32(hwnd, -16))).ToInt64();
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out RectNative rect, int size);
+    [DllImport("shell32.dll")] private static extern int SHQueryUserNotificationState(out int state);
+    private const long WsCaption = 0x00C00000L;
+    private const long WsThickFrame = 0x00040000L;
+    private const int DwmwaExtendedFrameBounds = 9;
+    internal const int QunsBusy = 2;
+    internal const int QunsRunningD3dFullScreen = 3;
+    internal const int QunsAcceptsNotifications = 5;
     [StructLayout(LayoutKind.Sequential)] private struct PointNative { public int X; public int Y; }
     [StructLayout(LayoutKind.Sequential)] private struct RectNative { public int Left; public int Top; public int Right; public int Bottom; }
     private readonly HwndSource? _source;
@@ -154,13 +166,35 @@ public sealed class DesktopIntegration : IDisposable
         else _show();
     }
 
+    internal static bool IsFullscreenState(bool isZoomed, long style, int left, int top, int right, int bottom, System.Drawing.Rectangle screenBounds, int notificationState)
+    {
+        if (notificationState == QunsRunningD3dFullScreen) return true;
+        // Normal desktop windows (including Chromium/Electron/Figma maximized windows)
+        // retain WS_CAPTION (WS_BORDER | WS_DLGFRAME) and/or WS_THICKFRAME. On a
+        // secondary monitor without a taskbar (or auto-hide taskbar), their bounds equal
+        // Screen.Bounds even though they are normal maximized windows, not fullscreen.
+        var hasWindowChrome = (style & WsCaption) == WsCaption || (style & WsThickFrame) != 0;
+        if (hasWindowChrome && isZoomed) return false;
+        if (!hasWindowChrome && notificationState == QunsBusy) return true;
+        return !hasWindowChrome &&
+            left <= screenBounds.Left && top <= screenBounds.Top &&
+            right >= screenBounds.Right && bottom >= screenBounds.Bottom;
+    }
+
+    internal static bool IsFullscreenHandle(IntPtr hwnd) => ForegroundIsFullscreen(hwnd);
+
     private static bool ForegroundIsFullscreen(IntPtr hwnd)
     {
-        if (hwnd == IntPtr.Zero || hwnd == GetShellWindow() || hwnd == GetDesktopWindow() || !GetWindowRect(hwnd, out var rect)) return false;
+        if (hwnd == IntPtr.Zero || hwnd == GetShellWindow() || hwnd == GetDesktopWindow()) return false;
         var name = new System.Text.StringBuilder(32);
-        if (GetClassNameW(hwnd, name, name.Capacity) > 0 && name.ToString() is "Progman" or "WorkerW") return false;
+        if (GetClassNameW(hwnd, name, name.Capacity) > 0 && name.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return false;
+        if (DwmGetWindowAttribute(hwnd, DwmwaExtendedFrameBounds, out var rect, Marshal.SizeOf<RectNative>()) != 0 && !GetWindowRect(hwnd, out rect))
+            return false;
+        var style = GetWindowStyle(hwnd);
+        var zoomed = IsZoomed(hwnd);
+        var notificationState = SHQueryUserNotificationState(out var quns) == 0 ? quns : QunsAcceptsNotifications;
         var screen = Forms.Screen.FromHandle(hwnd).Bounds;
-        return rect.Left <= screen.Left && rect.Top <= screen.Top && rect.Right >= screen.Right && rect.Bottom >= screen.Bottom;
+        return IsFullscreenState(zoomed, style, rect.Left, rect.Top, rect.Right, rect.Bottom, screen, notificationState);
     }
 
     public void Dispose()

@@ -52,6 +52,7 @@ public static class SettingsBundle
     public static void ApplyDefaults(ShelfSettings source, ShelfSettings target)
     {
         var left = target.Left; var top = target.Top;
+        var libraryLayout = target.LibraryLayout is null ? null : CloneLayout(target.LibraryLayout);
         var dockLeft = target.DockLeft; var dockTop = target.DockTop;
         var homeDisplayId = target.HomeDisplayId;
         var docks = target.Docks.Select(CloneLayout).ToList();
@@ -64,6 +65,7 @@ public static class SettingsBundle
         var since = target.RoutingSinceUtc;
         Apply(source, target);
         target.Left = left; target.Top = top;
+        target.LibraryLayout = libraryLayout;
         target.DockLeft = dockLeft; target.DockTop = dockTop;
         target.HomeDisplayId = homeDisplayId;
         target.Docks = docks;
@@ -290,6 +292,7 @@ public static class SettingsBundle
         ValidateFinite(snapshot);
         var portable = Clone(snapshot);
         portable.Left = portable.Top = portable.DockLeft = portable.DockTop = null;
+        portable.LibraryLayout = null;
         portable.HomeDisplayId = "";
         portable.Docks.Clear();
         portable.DownloadsLayout = new DockLayout();
@@ -308,7 +311,11 @@ public static class SettingsBundle
     private static byte[] Export(ShelfSettings snapshot, string dataRoot, bool shareDefaults)
     {
         ValidateFinite(snapshot);
-        var package = new SettingsPackage { Settings = Clone(snapshot) };
+        var exported = Clone(snapshot);
+        // Keep v1 settings packages strictly compatible with prior ClipDrop builds that
+        // deserialize ShelfSettings with UnmappedMemberHandling.Disallow.
+        exported.LibraryLayout = null;
+        var package = new SettingsPackage { Settings = exported };
         if (shareDefaults) package.Format = "ClipDrop.SettingsDefaults";
         ValidateSettings(package.Settings);
         package.Icons = CollectIconPayloads(IconHashes(package.Settings), dataRoot);
@@ -331,7 +338,7 @@ public static class SettingsBundle
         if (formatName is not ("ClipDrop.Settings" or "ClipDrop.SettingsDefaults") || versionNumber != 1)
             throw new NotSupportedException("Unsupported settings file. Use a matching ClipDrop version.");
         if (preferences.ValueKind != JsonValueKind.Object || typeof(ShelfSettings).GetProperties()
-            .Where(p => p.CanWrite && !InteractionSettings.AdditiveFields.Contains(p.Name) && p.Name is not (nameof(ShelfSettings.SiteRoutes) or nameof(ShelfSettings.RoutingSinceUtc) or nameof(ShelfSettings.ShareXWatchFolder) or nameof(ShelfSettings.ShareXWatchSinceUtc) or nameof(ShelfSettings.DockDirection) or nameof(ShelfSettings.MatchDownloadsDockSize) or nameof(ShelfSettings.UseDownloadsFolderIcon) or nameof(ShelfSettings.UseSaveBookmarkIcon) or nameof(ShelfSettings.UseMonochromeIcons)))
+            .Where(p => p.CanWrite && !InteractionSettings.AdditiveFields.Contains(p.Name) && p.Name is not (nameof(ShelfSettings.SiteRoutes) or nameof(ShelfSettings.RoutingSinceUtc) or nameof(ShelfSettings.ShareXWatchFolder) or nameof(ShelfSettings.ShareXWatchSinceUtc) or nameof(ShelfSettings.DockDirection) or nameof(ShelfSettings.MatchDownloadsDockSize) or nameof(ShelfSettings.UseDownloadsFolderIcon) or nameof(ShelfSettings.UseSaveBookmarkIcon) or nameof(ShelfSettings.UseMonochromeIcons) or nameof(ShelfSettings.LibraryLayout)))
             .Any(p => !preferences.TryGetProperty(p.Name, out _)))
             throw new InvalidDataException("The settings snapshot is incomplete. Export it again from ClipDrop.");
         var package = document.RootElement.Deserialize<SettingsPackage>(Json)

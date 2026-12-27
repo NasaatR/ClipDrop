@@ -89,11 +89,26 @@ public static class WindowPlacement
         window.UpdateLayout();
         Clamp(window);
     }
-    public static void Restore(Window window, double? left, double? top, double width, double height)
+    public static void RestoreOnDisplay(Window window, DisplayArea display, double offsetX, double offsetY, double width, double height)
     {
+        // Move onto the target display first so WPF receives WM_DPICHANGED before sizing.
+        MovePixels(window, display.Left + 16, display.Top + 16);
         window.Width = Appearance.Bound(width, 320, 900, 376);
         window.Height = Appearance.Bound(height, 300, 1000, 500);
-        if (left is double x && top is double y && double.IsFinite(x) && double.IsFinite(y)) { window.Left = x; window.Top = y; }
+        window.UpdateLayout();
+        var scale = Scale(window);
+        var bounds = PixelBounds(window);
+        var x = Math.Clamp(display.Left + offsetX * scale, display.Left, display.Left + Math.Max(0, display.Width - bounds.Width));
+        var y = Math.Clamp(display.Top + offsetY * scale, display.Top, display.Top + Math.Max(0, display.Height - bounds.Height));
+        MovePixels(window, x, y);
+        FitToMonitor(window);
+    }
+    public static void Restore(Window window, double? left, double? top, double width, double height)
+    {
+        if (left is double x && top is double y && double.IsFinite(x) && double.IsFinite(y))
+        { window.Left = x; window.Top = y; window.UpdateLayout(); }
+        window.Width = Appearance.Bound(width, 320, 900, 376);
+        window.Height = Appearance.Bound(height, 300, 1000, 500);
         FitToMonitor(window);
     }
     public static void Clamp(Window window)

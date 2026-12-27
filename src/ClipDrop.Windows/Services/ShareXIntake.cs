@@ -44,29 +44,34 @@ public static class ShareXIntake
     }
     public static ShareXReceipt QueueFile(string path, string root, Func<bool> enabled, ShareXFileStamp? expected = null)
     {
-        if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal) || path.Length > 32767)
+        if (!LocalPathGuard.TryNormalizeLocalPath(path, out _) || path.Length > 32767)
             throw new InvalidDataException("ShareX requires a fully qualified local image path.");
         var inbox = new ShareXInbox(root);
         if (inbox.IsPaused || !enabled()) throw new InvalidOperationException("ShareX imports are paused.");
+        var status = LocalPathGuard.CheckSafeLocalEntry(path, allowDirectory: false, out var safePath, out _);
+        if (status == LocalPathStatus.Unsafe)
+            throw new InvalidDataException("ShareX requires a direct local image path without network shares or links.");
+        if (status == LocalPathStatus.Missing)
+            throw new FileNotFoundException("Screenshot is unavailable.", path);
         byte[]? bytes = null; ShareXFileStamp? before = null;
         for (var attempt = 0; attempt < 3; attempt++)
         {
             if (inbox.IsPaused || !enabled()) throw new InvalidOperationException("ShareX imports are paused.");
             try
             {
-                before = ShareXFileStamp.Read(path);
+                before = ShareXFileStamp.Read(safePath);
                 if (expected is not null && before != expected) throw new IOException("Screenshot is still changing; retrying its new version.");
-                using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                using var input = new FileStream(safePath, FileMode.Open, FileAccess.Read, FileShare.Read);
                 if (input.Length is < 1 or > ShareXInbox.MaximumImageBytes) throw new InvalidDataException("Screenshot must be between 1 byte and 64 MB.");
                 bytes = new byte[checked((int)input.Length)]; input.ReadExactly(bytes);
-                if (ShareXFileStamp.Read(path) != before) { bytes = null; throw new IOException("Screenshot changed during intake; original preserved."); }
+                if (ShareXFileStamp.Read(safePath) != before) { bytes = null; throw new IOException("Screenshot changed during intake; original preserved."); }
                 break;
             }
             catch (IOException) when (attempt < 2) { Thread.Sleep(100 * (attempt + 1)); }
         }
         if (bytes is null || before is null) throw new IOException("Screenshot is unavailable.");
         ValidateImage(bytes);
-        return inbox.Enqueue(bytes, ImageFiles.Extension(bytes), Path.GetFileName(path), before.SourceIdentity, enabled);
+        return inbox.Enqueue(bytes, ImageFiles.Extension(bytes), Path.GetFileName(safePath), before.SourceIdentity, enabled);
     }
     public static int Receive(string[] args, string? rootOverride = null, Action? launch = null)
     {
@@ -75,7 +80,7 @@ public static class ShareXIntake
         {
             if (args.Length != 2 || args[0] != "--import-sharex") throw new ArgumentException("Use --import-sharex followed by one saved image path.");
             var path = args[1];
-            if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal) || path.Length > 32767)
+            if (!LocalPathGuard.TryNormalizeLocalPath(path, out _) || path.Length > 32767)
                 throw new InvalidDataException("ShareX requires a fully qualified local image path.");
             bool Enabled()
             {
@@ -131,13 +136,15 @@ public sealed class ShareXMonitor : IDisposable
     private readonly ShelfSession _session;
     private readonly ShareXInbox _inbox;
     private readonly ShareXFolderMonitor _folder;
+    private readonly Action<byte[]> _validateImage;
     private readonly DispatcherTimer _retry = new() { Interval = TimeSpan.FromSeconds(15) };
     private readonly FileSystemWatcher _watch;
     private bool _enabled, _processing, _again, _disposed;
     private readonly System.Collections.Generic.HashSet<string> _reported = new();
-    public ShareXMonitor(ShelfSession session)
+    public ShareXMonitor(ShelfSession session) : this(session, null) { }
+    internal ShareXMonitor(ShelfSession session, Action<byte[]>? validateImage)
     {
-        _session = session; _inbox = new ShareXInbox(session.Root);
+        _session = session; _inbox = new ShareXInbox(session.Root); _validateImage = validateImage ?? ShareXIntake.ValidateImage;
         if (_inbox.IsPaused && session.State.Settings.ShareXEnabled)
         { session.State.Settings.ShareXEnabled = false; session.ChangeSettings(); }
         Directory.CreateDirectory(_inbox.DirectoryPath);
@@ -185,18 +192,25 @@ public sealed class ShareXMonitor : IDisposable
                 {
                     var incoming = await Task.Run(() => _inbox.Read(id));
                     if (_disposed || !_enabled) break;
-                    var existing = _session.State.Items.Concat(_session.State.Trash.Select(t => t.Item))
-                        .Any(i => i.CaptureReceiptId == id || i.Id == id);
-                    if (!existing)
+                    bool ReceiptPresent(string receiptId) => _session.State.Items.Concat(_session.State.Trash.Select(t => t.Item))
+                        .Any(i => string.Equals(i.CaptureReceiptId, receiptId, StringComparison.OrdinalIgnoreCase) ||
+                                  string.Equals(i.Id, receiptId, StringComparison.OrdinalIgnoreCase));
+                    if (!ReceiptPresent(id))
                     {
                         if (_session.State.Items.Count >= 5000) throw new InvalidOperationException("Library full. Screenshot receipt kept; clear unused clips and retry.");
-                        await Task.Run(() => ShareXIntake.ValidateImage(incoming.Bytes));
+                        await Task.Run(() => _validateImage(incoming.Bytes));
                         if (_disposed || !_enabled) break;
-                        var receipt = incoming.Receipt;
-                        var clip = new ShelfItem { Id = id, Kind = ItemKind.Image, FilePath = incoming.Path, OwnedAsset = true,
-                            Title = receipt.Title, CaptureOrigin = "ShareX", CaptureReceiptId = id, CreatedUtc = receipt.ReceivedUtc };
-                        _session.Add(new[] { clip }, !_session.State.Settings.ShareXHistoryOnly, historyOnly: _session.State.Settings.ShareXHistoryOnly);
+                        // Re-check both receipt presence and capacity after off-thread validation.
+                        if (!ReceiptPresent(id))
+                        {
+                            if (_session.State.Items.Count >= 5000) throw new InvalidOperationException("Library full. Screenshot receipt kept; clear unused clips and retry.");
+                            var receipt = incoming.Receipt;
+                            var clip = new ShelfItem { Id = id, Kind = ItemKind.Image, FilePath = incoming.Path, OwnedAsset = true,
+                                Title = receipt.Title, CaptureOrigin = "ShareX", CaptureReceiptId = id, CreatedUtc = receipt.ReceivedUtc };
+                            _session.Add(new[] { clip }, !_session.State.Settings.ShareXHistoryOnly, historyOnly: _session.State.Settings.ShareXHistoryOnly);
+                        }
                     }
+                    if (!ReceiptPresent(id)) throw new InvalidOperationException("Library full. Screenshot receipt kept; clear unused clips and retry.");
                     if (!_session.TrySave()) throw new IOException("Screenshot is queued; library save failed.");
                     await Task.Run(() => _inbox.Acknowledge(id));
                     if (_disposed) break;

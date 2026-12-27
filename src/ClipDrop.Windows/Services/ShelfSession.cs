@@ -14,6 +14,7 @@ namespace ClipDrop.Windows.Services;
 public sealed partial class ShelfSession : IDisposable
 {
     private readonly StateStore _store;
+    private readonly AssetStore _assets;
     private readonly DispatcherTimer _save;
     private readonly NativeClipboard _clipboard;
     private bool _dirty;
@@ -47,8 +48,8 @@ public sealed partial class ShelfSession : IDisposable
     {
         _store = store; State = state; IconAssets.Initialize(Root);
         _browserImages = browserImages ?? new BrowserImageLoader();
-        var assets = new AssetStore(Path.Combine(Root, "assets"));
-        Transfer = new TransferService(assets); _clipboard = new NativeClipboard(assets);
+        _assets = new AssetStore(Path.Combine(Root, "assets"));
+        Transfer = new TransferService(_assets); _clipboard = new NativeClipboard(_assets);
         _save = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         _save.Tick += async (_, _) => await AutoSave();
         if (store.RecoveryNotice is not null) Status = store.RecoveryNotice;
@@ -142,19 +143,51 @@ public sealed partial class ShelfSession : IDisposable
         if (scoped && !State.Panels.Any(p => p.Id == panelId && p.ClosedUtc is null)) throw new InvalidOperationException("Panel unavailable.");
         var members = new List<string>();
         var nextOrder = PinOrdering.Next(State);
+        var usedIds = State.Items.Select(i => i.Id).Concat(State.Trash.Select(t => t.Item.Id))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var usedReceipts = State.Items.Concat(State.Trash.Select(t => t.Item))
+            .Where(i => i.CaptureOrigin == "ShareX")
+            .Select(i => i.CaptureReceiptId)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var item in incoming)
         {
             var existing = State.Items.FirstOrDefault(i => i.SameContent(item)) ?? (historyOnly ? State.Trash.Select(t => t.Item).FirstOrDefault(i => i.SameContent(item)) : null);
             if (existing is not null)
             {
+                if (item.PrivacyRestricted && !existing.PrivacyRestricted) existing.PrivacyRestricted = true;
                 ClipHistory.Record(existing, historyOnly); promoted = true;
                 if (scoped) members.Add(existing.Id);
                 else if (pin && !existing.IsPinned) { existing.IsPinned = true; existing.PinOrder = nextOrder++; promoted = true; }
                 continue;
             }
+            if (item.CaptureOrigin == "ShareX" && !usedReceipts.Add(item.CaptureReceiptId)) continue;
             if (State.Items.Count >= 5000) { full = true; break; }
-            item.IsPinned = pin && !scoped; item.PinOrder = nextOrder++; item.HistoryOnly = historyOnly; ClipHistory.Record(item, historyOnly); State.Items.Add(item); added++;
-            if (scoped) members.Add(item.Id);
+            var candidate = item;
+            if (!Guid.TryParse(candidate.Id, out _) || !usedIds.Add(candidate.Id))
+            {
+                // Clone instead of mutating a caller-owned or Trash-aliased ShelfItem instance.
+                var freshId = Guid.NewGuid().ToString("N");
+                while (!usedIds.Add(freshId)) freshId = Guid.NewGuid().ToString("N");
+                candidate = new ShelfItem
+                {
+                    Id = freshId,
+                    Kind = item.Kind,
+                    Title = item.Title,
+                    Content = item.Content,
+                    FilePath = item.FilePath,
+                    OwnedAsset = item.OwnedAsset,
+                    KeepAfterUse = item.KeepAfterUse,
+                    Group = item.Group,
+                    Clipboard = item.Clipboard,
+                    SourceUrl = item.SourceUrl,
+                    CaptureOrigin = item.CaptureOrigin,
+                    CaptureReceiptId = item.CaptureReceiptId,
+                    PrivacyRestricted = item.PrivacyRestricted,
+                    CreatedUtc = item.CreatedUtc
+                };
+            }
+            candidate.IsPinned = pin && !scoped; candidate.PinOrder = nextOrder++; candidate.HistoryOnly = historyOnly; ClipHistory.Record(candidate, historyOnly); State.Items.Add(candidate); added++;
+            if (scoped) members.Add(candidate.Id);
         }
         if (scoped) promoted |= PanelSets.SetMembership(State, panelId!, members, true);
         if (added > 0 || promoted) Change();
@@ -189,19 +222,26 @@ public sealed partial class ShelfSession : IDisposable
                 Notify("No PNG received from Figma in 45 seconds · check the selection and retry");
                 return;
             }
-            var image = await Task.Run(() => Transfer.CacheFigmaPng(png.Bytes), capture.Token);
-            capture.Token.ThrowIfCancellationRequested();
-            if (_disposed) return;
-            if (!State.Panels.Any(panel => panel.Id == destination && panel.ClosedUtc is null))
-            { Notify("Destination dock is closed"); return; }
-
-            var existing = State.Items.FirstOrDefault(item => item.SameContent(image));
-            if (existing is not null) existing.KeepAfterUse = true;
-            Add(new[] { image }, true, destination);
-            if (Pins(destination).Any(item => ReferenceEquals(item, existing ?? image)))
+            var (image, lease) = await Task.Run(() => Transfer.CacheFigmaPngLeased(png.Bytes), capture.Token);
+            try
             {
-                _ownClipboardSequence = png.Sequence;
-                Notify("Figma PNG pinned · kept after use");
+                capture.Token.ThrowIfCancellationRequested();
+                if (_disposed) return;
+                if (!State.Panels.Any(panel => panel.Id == destination && panel.ClosedUtc is null))
+                { Notify("Destination dock is closed"); return; }
+
+                var existing = State.Items.FirstOrDefault(item => item.SameContent(image));
+                if (existing is not null) existing.KeepAfterUse = true;
+                Add(new[] { image }, true, destination);
+                if (Pins(destination).Any(item => ReferenceEquals(item, existing ?? image)))
+                {
+                    _ownClipboardSequence = png.Sequence;
+                    Notify("Figma PNG pinned · kept after use");
+                }
+            }
+            finally
+            {
+                ReleaseAssetLease(lease);
             }
         }
         catch (OperationCanceledException) when (capture.IsCancellationRequested) { }
@@ -215,8 +255,70 @@ public sealed partial class ShelfSession : IDisposable
     }
 
     public void AppendClipboard(string? panelId = null) => CaptureClipboard(true, panelId, true, false);
-    private bool CaptureClipboard(bool pin, string? panelId, bool append, bool automatic)
+    private HashSet<string> ReferencedAssetPaths()
     {
+        var referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in State.Items.Concat(State.Trash.Select(t => t?.Item)))
+        {
+            if (item is null) continue;
+            if (item.OwnedAsset && LocalPathGuard.TryNormalizeLocalPath(item.FilePath, out var normalized))
+                referenced.Add(normalized);
+            if (item.Clipboard is { } snapshot)
+                foreach (var blob in snapshot.Formats)
+                    if (!string.IsNullOrEmpty(blob.Hash) && blob.Hash.Length == 64 && blob.Hash.All(Uri.IsHexDigit))
+                        referenced.Add(Path.GetFullPath(Path.Combine(_assets.Root, "clipboard", blob.Hash + ".bin")));
+        }
+        return referenced;
+    }
+
+    private void CleanupUncommittedAssets(List<AssetLease> leasedAssets)
+    {
+        HashSet<string>? referenced = null;
+        try { referenced = ReferencedAssetPaths(); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { Diagnostics.Record("Asset cleanup", ex); }
+        try
+        {
+            if (referenced is not null)
+            {
+                foreach (var lease in leasedAssets)
+                    _assets.ReleaseAndCleanupIfUnreferenced(lease, referenced.Contains);
+                _assets.CleanupPendingUncommitted(referenced.Contains);
+            }
+            else
+            {
+                foreach (var lease in leasedAssets) lease.Dispose();
+            }
+        }
+        finally
+        {
+            foreach (var lease in leasedAssets) lease.Dispose();
+            leasedAssets.Clear();
+        }
+    }
+
+    private void ReleaseAssetLease(AssetLease lease)
+    {
+        HashSet<string>? referenced = null;
+        try { referenced = ReferencedAssetPaths(); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { Diagnostics.Record("Asset cleanup", ex); }
+        try
+        {
+            if (referenced is not null)
+            {
+                _assets.ReleaseAndCleanupIfUnreferenced(lease, referenced.Contains);
+                _assets.CleanupPendingUncommitted(referenced.Contains);
+            }
+            else lease.Dispose();
+        }
+        finally { lease.Dispose(); }
+    }
+
+    internal bool HasPrivacyRestriction(ShelfItem item) =>
+        item.PrivacyRestricted || NativeClipboard.SnapshotHasPrivacyRestriction(item.Clipboard, _assets);
+
+    internal bool CaptureClipboard(bool pin, string? panelId, bool append, bool automatic)
+    {
+        var createdAssets = new List<AssetLease>();
         try
         {
             var monitor = _historyMonitor;
@@ -231,26 +333,51 @@ public sealed partial class ShelfSession : IDisposable
             if (data is null) { if (!automatic) Notify("Clipboard is empty"); return !automatic; }
             if (NativeClipboard.GetClipboardSequenceNumber() != sequence)
             { if (!automatic) Notify("Clipboard changed · save again"); return false; }
+            // Capture native formats and verify sequence/expiry before materializing owned files on disk.
+            var hasFileDrop = data.GetDataPresent(DataFormats.FileDrop) || data.GetDataPresent("FileGroupDescriptorW", false);
+            var snapshot = hasFileDrop ? null : _clipboard.Capture(sequence, automatic, createdAssets);
+            var clipboardPrivacyRestricted = !automatic && (snapshot?.PrivacyRestricted == true || _clipboard.HasPrivacyRestriction(sequence));
+            if (Expired()) return true;
+            if (NativeClipboard.GetClipboardSequenceNumber() != sequence)
+            { if (!automatic) Notify("Clipboard changed · save again"); return false; }
             List<ShelfItem> items;
-            try { items = Transfer.Import(data); }
+            try { items = Transfer.Import(data, createdOwnedAssets: createdAssets); }
             catch (Exception ex) when (ex is NotSupportedException or FileFormatException or InvalidDataException)
             { items = new(); Diagnostics.Record("Clipboard preview", ex); }
             if (Expired()) return true;
-            var snapshot = data.GetDataPresent(DataFormats.FileDrop) || data.GetDataPresent("FileGroupDescriptorW", false) || items.Any(i => i.Kind is ItemKind.File or ItemKind.Folder) ? null : _clipboard.Capture(sequence, automatic);
-            if (Expired()) return true;
-            if (NativeClipboard.GetClipboardSequenceNumber() != sequence) { if (!automatic) Notify("Clipboard changed · save again"); return false; }
+            if (NativeClipboard.GetClipboardSequenceNumber() != sequence)
+            { if (!automatic) Notify("Clipboard changed · save again"); return false; }
+            if (items.Any(i => i.Kind is ItemKind.File or ItemKind.Folder))
+            {
+                if (!automatic && snapshot is not null && NativeClipboard.SnapshotHasPrivacyRestriction(snapshot, _assets))
+                    clipboardPrivacyRestricted = true;
+                snapshot = null;
+            }
             if (items.Count == 0 && snapshot is not null) items.Add(new ShelfItem { Kind = ItemKind.Clipboard, Title = "Clipboard item" });
             if (items.Count == 1) items[0].Clipboard = snapshot;
             if (items.Count == 0) { if (!automatic) Notify("No supported clipboard content"); return true; }
+            var privacyRestricted = clipboardPrivacyRestricted || NativeClipboard.SnapshotHasPrivacyRestriction(snapshot, _assets);
+            if (privacyRestricted)
+                foreach (var item in items) item.PrivacyRestricted = true;
             Add(items, pin, panelId, automatic);
-            if (append)
+            var accepted = items.Select(source => State.Items.FirstOrDefault(i => i.SameContent(source))).OfType<ShelfItem>().Distinct().ToArray();
+            var matchedTrash = automatic
+                ? items.Select(source => State.Trash.Select(t => t.Item).FirstOrDefault(i => i.SameContent(source))).OfType<ShelfItem>().Distinct().ToArray()
+                : Array.Empty<ShelfItem>();
+            if (accepted.Length == 0 && matchedTrash.Length == 0) return !automatic;
+            if (append && accepted.Length > 0)
             {
-                var accepted = items.Select(source => State.Items.FirstOrDefault(i => i.SameContent(source))).OfType<ShelfItem>().ToArray();
                 target ??= accepted.FirstOrDefault()?.Id;
-                if (target is not null && accepted.Length > 0) Stack(accepted, target, panelId);
+                if (target is not null) Stack(accepted, target, panelId);
             }
             if (automatic) return true;
-            if (TrySave()) Notify(snapshot?.Partial == true ? "Saved · some app-only formats unavailable" : (append ? "Added to last collection" : pin ? "Saved to dock" : "Saved to Library") + " · original clipboard formats kept");
+            if (TrySave())
+            {
+                if (accepted.Length < items.Count)
+                    Notify($"Library full · {accepted.Length} of {items.Count} accepted. Free space and retry.");
+                else
+                    Notify(snapshot?.Partial == true ? "Saved · some app-only formats unavailable" : (append ? "Added to last collection" : pin ? "Saved to dock" : "Saved to Library") + " · original clipboard formats kept");
+            }
             return true;
         }
         catch (Exception ex)
@@ -259,24 +386,36 @@ public sealed partial class ShelfSession : IDisposable
             else if (ex is not System.Runtime.InteropServices.ExternalException) Diagnostics.Record("Clipboard history", ex);
             return false;
         }
+        finally
+        {
+            CleanupUncommittedAssets(createdAssets);
+        }
     }
 
     public bool Capture(IDataObject data, bool pin = true, string? panelId = null, int? insertion = null, string? mergeTarget = null)
     {
-        var items = Transfer.Import(data, browserDrop: true);
-        if (items.Count == 0) { Notify("No supported files, image or text"); return false; }
-        var count = Add(items, pin, panelId);
-        var accepted = items.Select(source => State.Items.FirstOrDefault(i => i.SameContent(source))).OfType<ShelfItem>().Distinct().ToArray();
-        if (pin && accepted.Length > 0)
+        var createdAssets = new List<AssetLease>();
+        try
         {
-            if (mergeTarget is not null) Stack(accepted, mergeTarget, panelId);
-            else if (insertion is int index) Reorder(accepted, index, panelId);
+            var items = Transfer.Import(data, browserDrop: true, createdOwnedAssets: createdAssets);
+            if (items.Count == 0) { Notify("No supported files, image or text"); return false; }
+            var count = Add(items, pin, panelId);
+            var accepted = items.Select(source => State.Items.FirstOrDefault(i => i.SameContent(source))).OfType<ShelfItem>().Distinct().ToArray();
+            if (pin && accepted.Length > 0)
+            {
+                if (mergeTarget is not null) Stack(accepted, mergeTarget, panelId);
+                else if (insertion is int index) Reorder(accepted, index, panelId);
+            }
+            if (TrySave()) Notify(State.Items.Count >= 5000 && items.Any(source => !accepted.Any(i => i.SameContent(source)))
+                ? $"Library full · {accepted.Length} of {items.Count} accepted. Free space and retry." : count > 0 ? $"Saved {count} {(count == 1 ? "item" : "items")} · " + (pin ? "pinned to dock" : "in Library") : "Already in your library");
+            if (State.Settings.FetchDroppedImages)
+                foreach (var pending in accepted.Where(i => i.SourceUrl is not null && i.Kind == ItemKind.Link)) FetchImage(pending);
+            return accepted.Length > 0;
         }
-        if (TrySave()) Notify(State.Items.Count >= 5000 && items.Any(source => !accepted.Any(i => i.SameContent(source)))
-            ? $"Library full · {accepted.Length} of {items.Count} accepted. Free space and retry." : count > 0 ? $"Saved {count} {(count == 1 ? "item" : "items")} · " + (pin ? "pinned to dock" : "in Library") : "Already in your library");
-        if (State.Settings.FetchDroppedImages)
-            foreach (var pending in accepted.Where(i => i.SourceUrl is not null && i.Kind == ItemKind.Link)) FetchImage(pending);
-        return accepted.Length > 0;
+        finally
+        {
+            CleanupUncommittedAssets(createdAssets);
+        }
     }
 
     public void ToggleKeep(IReadOnlyList<ShelfItem> items)
@@ -307,6 +446,7 @@ public sealed partial class ShelfSession : IDisposable
     {
         if (!ReferenceEquals(_activeDrag, drag)) return;
         if (drag.InternalHandled) return;
+        if (!drag.CanTransferExternally) { Notify("App-only clipboard items must be transferred one at a time · clips kept"); return; }
         if ((effect & DragDropEffects.Copy) != 0) ArchiveUsed(drag.Items, "Transfer finished");
         else Notify("Transfer cancelled · clips kept");
     }
@@ -382,8 +522,13 @@ public sealed partial class ShelfSession : IDisposable
     }
     private void WriteClipboard(IReadOnlyList<ShelfItem> items)
     {
-        if (items.Count == 1 && items[0].Clipboard is { } original) _clipboard.Restore(original);
-        else Clipboard.SetDataObject(Transfer.Build(items), true);
+        if (items.Count == 1 && items[0].Clipboard is { } original) _clipboard.Restore(original, forcePrivacyRestrictions: items[0].PrivacyRestricted);
+        else
+        {
+            var data = Transfer.Build(items);
+            if (items.Any(HasPrivacyRestriction)) NativeClipboard.ApplyPrivacyRestrictions(data);
+            Clipboard.SetDataObject(data, true);
+        }
         _ownClipboardSequence = NativeClipboard.GetClipboardSequenceNumber();
     }
 
@@ -392,7 +537,18 @@ public sealed partial class ShelfSession : IDisposable
         if (items.Count == 0) return false;
         try
         {
-            if (plainText) Clipboard.SetText(string.Join(Environment.NewLine, items.Select(i => i.FilePath ?? i.Content)));
+            if (plainText)
+            {
+                var text = string.Join(Environment.NewLine, items.Select(i => i.FilePath ?? i.Content));
+                if (items.Any(HasPrivacyRestriction))
+                {
+                    var data = new DataObject();
+                    data.SetText(text, TextDataFormat.UnicodeText);
+                    NativeClipboard.ApplyPrivacyRestrictions(data);
+                    Clipboard.SetDataObject(data, true);
+                }
+                else Clipboard.SetText(text);
+            }
             else WriteClipboard(items);
             _ownClipboardSequence = NativeClipboard.GetClipboardSequenceNumber();
             Notify(items.Count == 1 && items[0].Clipboard?.Partial == true ? "Copied available formats · some app-only formats unavailable" : "Copied · ready to paste"); return true;

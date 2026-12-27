@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
+using ClipDrop.Core;
 
 namespace ClipDrop.Windows.Services;
 
@@ -33,6 +34,8 @@ public static class ShellFileIcons
     private static readonly BlockingCollection<Request> Queue = new(32);
     private static readonly ConcurrentDictionary<string, Entry> Cache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, Lazy<Task<Icon?>>> Pending = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly object ShellInitGate = new();
+    private static int _genericIndex = int.MinValue;
     private static long _accessTick;
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct FileInfoNative
     {
@@ -52,10 +55,21 @@ public static class ShellFileIcons
             thread.SetApartmentState(ApartmentState.STA); thread.Start();
         }
     }
+    internal static bool ShouldUsePerFile(string path, bool typeOnly)
+    {
+        if (typeOnly || !LocalPathGuard.TryNormalizeLocalPath(path, out var normalized) || normalized.Length >= 260)
+            return false;
+        // Never parse .lnk shortcuts via SHGetFileInfo: embedded UNC IconLocation
+        // paths trigger outbound SMB/WebDAV NTLM authentication without a click.
+        var extension = Path.GetExtension(normalized).ToLowerInvariant();
+        return extension is ".exe" or ".ico";
+    }
+    private static bool IsSafeLocalPerFile(string path) =>
+        LocalPathGuard.TryCheckSafeLocalEntry(path, allowDirectory: false, out _, out _);
     public static async Task<Icon?> Get(string path, bool typeOnly = false)
     {
         var extension = Path.GetExtension(path).ToLowerInvariant();
-        var perFile = !typeOnly && (extension is ".exe" or ".ico" or ".lnk") && path.Length < 260 && !path.StartsWith(@"\\", StringComparison.Ordinal);
+        var perFile = ShouldUsePerFile(path, typeOnly);
         var key = perFile ? "file:" + path : "type:" + extension;
         var now = DateTimeOffset.UtcNow;
         if (Cache.TryGetValue(key, out var entry) && entry.Expires > now)
@@ -96,9 +110,20 @@ public static class ShellFileIcons
         var initialized = CoInitializeEx(IntPtr.Zero, 2) >= 0;
         try
         {
-            var generic = -1;
-            try { generic = Read("file.clipdrop-unregistered-type", false)?.Index ?? -1; }
-            catch (Exception ex) when (ex is not OutOfMemoryException) { }
+            // Serialize one-time Shell image list initialization across the STA icon
+            // workers so concurrent cold-start SHGetFileInfo calls do not return null.
+            int generic;
+            lock (ShellInitGate)
+            {
+                if (_genericIndex == int.MinValue)
+                {
+                    var index = -1;
+                    try { index = Read("file.clipdrop-unregistered-type", false)?.Index ?? -1; }
+                    catch (Exception ex) when (ex is not OutOfMemoryException) { }
+                    _genericIndex = index;
+                }
+                generic = _genericIndex;
+            }
             foreach (var request in Queue.GetConsumingEnumerable())
             {
                 if (request.Completion.Task.IsCompleted) continue;
@@ -115,6 +140,11 @@ public static class ShellFileIcons
     }
     private static (BitmapSource Color, BitmapSource Monochrome, int Index)? Read(string path, bool perFile)
     {
+        if (perFile && !IsSafeLocalPerFile(path))
+        {
+            perFile = false;
+            path = "file" + Path.GetExtension(path).ToLowerInvariant();
+        }
         var info = new FileInfoNative();
         try
         {

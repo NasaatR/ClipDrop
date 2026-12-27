@@ -33,7 +33,12 @@ public partial class PanelsWindow : Window
         Closed += (_, _) => _session.Changed -= Refresh;
         Refresh();
     }
-    public void SetSource(string? panelId) => _sourcePanel = panelId;
+    public void SetSource(string? panelId) { _sourcePanel = panelId; UpdateActions(); }
+    private bool SourceAvailable()
+    {
+        var id = _sourcePanel ?? _session.State.ActivePanelId;
+        return _session.State.Panels.Any(p => p.Id == id && p.ClosedUtc is null);
+    }
     public void OfferSelection(IReadOnlyList<ShelfItem>? clips)
     {
         _pending = clips?.Select(i => i.Id).Distinct().ToArray() ?? Array.Empty<string>();
@@ -76,6 +81,9 @@ public partial class PanelsWindow : Window
     }
     private void UpdateActions()
     {
+        var sourceOpen = SourceAvailable();
+        SnapshotButton.IsEnabled = sourceOpen;
+        SnapshotButton.ToolTip = sourceOpen ? "Save the current dock as another panel" : "Source panel is closed";
         var selected = Selected();
         OpenButton.IsEnabled = RenameButton.IsEnabled = WindowButton.IsEnabled = selected.Length == 1;
         if (_closed && selected is [var closed] && closed.Panel.Window is not null && _docks is not null)
@@ -103,9 +111,22 @@ public partial class PanelsWindow : Window
     }
     private void OnSnapshot(object sender, RoutedEventArgs e)
     {
-        var ids = _session.Pins(_sourcePanel).Select(i => i.Id).ToArray();
-        _closed = false; _session.PanelAction(() => PanelSets.Create(_session.State, NewName("Saved dock"), ids, _sourcePanel), "Dock saved as a panel");
-        SelectActive();
+        if (!SourceAvailable())
+        {
+            UpdateActions();
+            _session.Notify("Source panel is closed");
+            return;
+        }
+        var source = _sourcePanel;
+        var created = false;
+        _session.PanelAction(() =>
+        {
+            var ids = _session.Pins(source).Select(i => i.Id).ToArray();
+            PanelSets.Create(_session.State, NewName("Saved dock"), ids, source);
+            _closed = false;
+            created = true;
+        }, "Dock saved as a panel");
+        if (created) SelectActive();
     }
     private void OnSaveSelection(object sender, RoutedEventArgs e)
     {

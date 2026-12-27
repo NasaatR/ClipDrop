@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using ClipDrop.Core;
 using ClipDrop.Windows.Services;
 namespace ClipDrop.Windows.Views;
 
@@ -42,7 +43,15 @@ public sealed class VideoPreview : Grid, IDisposable
         _play.Click += (_, _) => Toggle();
         _sound.Click += (_, _) => { _media.IsMuted = !_media.IsMuted; _sound.Content = _media.IsMuted ? "Sound off" : "Sound on"; };
         open.Click += (_, _) => {
-            try { Process.Start(new ProcessStartInfo(_path) { UseShellExecute = true }); }
+            try
+            {
+                var item = new ShelfItem { Kind = ItemKind.File, FilePath = _path, Title = Path.GetFileName(_path) };
+                if (!FileNavigation.OpenSafe(item, Window.GetWindow(this)))
+                {
+                    _message.Text = "Original file unavailable";
+                    _message.Visibility = Visibility.Visible;
+                }
+            }
             catch (Exception) { _message.Text = "Original file unavailable"; _message.Visibility = Visibility.Visible; }
         };
         _media.MediaOpened += (_, _) => {
@@ -72,11 +81,11 @@ public sealed class VideoPreview : Grid, IDisposable
     public void Toggle()
     {
         if (_disposed) return;
-        if (!File.Exists(_path)) { Failed("Original file unavailable"); return; }
+        if (!LocalPathGuard.TryCheckSafeLocalEntry(_path, allowDirectory: false, out var safePath, out _)) { Failed("Original file unavailable"); return; }
         try
         {
             if (_playing) { _media.Pause(); _playing = false; _play.Content = "Play"; _tick.Stop(); _loading.Stop(); return; }
-            if (!_opened) { HasFailed = false; _ended = false; _message.Text = "Loading preview…"; _message.Visibility = Visibility.Visible; _media.Source = new Uri(Path.GetFullPath(_path)); _loading.Start(); }
+            if (!_opened) { HasFailed = false; _ended = false; _message.Text = "Loading preview…"; _message.Visibility = Visibility.Visible; _media.Source = new Uri(safePath); _loading.Start(); }
             else if (_ended || (_seek.IsEnabled && _media.Position.TotalSeconds >= _seek.Maximum - .1)) { _media.Position = TimeSpan.Zero; _ended = false; }
             _media.Play(); _playing = true; _play.Content = "Pause"; _tick.Start();
         }
