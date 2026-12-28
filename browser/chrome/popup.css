@@ -2,15 +2,17 @@
   color-scheme: dark light;
   --canvas: #f5f5f5;
   --surface: #ffffff;
-  --control: #ebebeb;
-  --hover: #e0e0e0;
-  --selected: #d4d4d4;
-  --hairline: #dedede;
+  --control: #efefef;
+  --hover: #e5e5e5;
+  --selected: #d6d6d6;
+  --hairline: #dcdcdc;
   --border: #8c8c8c;
   --ink: #141414;
   --muted: #525252;
   --accent: #141414;
   --on-accent: #ffffff;
+  --star-gold: #f5b82e;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
   color: var(--ink);
   background: var(--canvas);
@@ -18,17 +20,17 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --canvas: #111111;
-    --surface: #1a1a1a;
-    --control: #242424;
-    --hover: #303030;
-    --selected: #3d3d3d;
-    --hairline: #2e2e2e;
-    --border: #6b6b6b;
-    --ink: #ededed;
+    --canvas: #101010;
+    --surface: #181818;
+    --control: #222222;
+    --hover: #2c2c2c;
+    --selected: #3a3a3a;
+    --hairline: #2c2c2c;
+    --border: #666666;
+    --ink: #f0f0f0;
     --muted: #a3a3a3;
-    --accent: #ffffff;
-    --on-accent: #111111;
+    --accent: #f2f2f2;
+    --on-accent: #101010;
   }
 }
 
@@ -214,11 +216,30 @@ button {
   background: var(--control);
   cursor: pointer;
   font-size: 12px;
-  transition: background-color 120ms ease, transform 100ms ease;
+  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), transform 110ms var(--ease-out);
+}
+
+button svg {
+  transition: transform 160ms var(--ease-out);
 }
 
 button:hover:not(:disabled) {
   background: var(--hover);
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  button:hover:not(:disabled):not([aria-busy="true"]) svg {
+    transform: scale(1.12);
+  }
+}
+
+.section-meta,
+.save-state {
+  font-variant-numeric: tabular-nums;
 }
 
 button:disabled {
