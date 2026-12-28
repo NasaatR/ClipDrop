@@ -1,0 +1,2 @@
+# Historical false positive: public Chrome MV3 extension "key" (not a secret)
+1dc88d6f1669d682b310018296dbff36a657070b:browser/chrome/manifest.json:generic-api-key:14

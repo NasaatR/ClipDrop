@@ -299,7 +299,7 @@ function renderRecent(state) {
     li.addEventListener("click", () => void copyFilePath(item, copy));
     li.addEventListener("keydown", async e => {
       if (composing(e) || e.altKey) return;
-      if (e.repeat && (e.key === "Enter" || (e.ctrlKey || e.metaKey) && e.code === "KeyC")) {
+      if (e.repeat && (e.key === "Enter" || e.code === "NumpadEnter" || (e.ctrlKey || e.metaKey) && e.code === "KeyC")) {
         e.preventDefault();
         return;
       }
@@ -331,13 +331,13 @@ function renderRecent(state) {
           target.tabIndex = 0;
           target.focus();
         }
-      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === "KeyC" || (!e.code && e.key?.toLowerCase() === "c"))) {
+      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === "KeyC" || (!e.code && ["c", "с"].includes(e.key?.toLowerCase())))) {
         const selectedText = typeof globalThis.getSelection === "function" ? String(globalThis.getSelection() ?? "") : "";
         if (!selectedText) {
           e.preventDefault();
           await copyFilePath(item, copy);
         }
-      } else if (e.key === "Enter") {
+      } else if (e.key === "Enter" || e.code === "NumpadEnter") {
         const isRowButton = e.target !== li && ((typeof HTMLButtonElement === "function" && e.target instanceof HTMLButtonElement) || String(e.target?.tagName || "").toUpperCase() === "BUTTON");
         if (isRowButton) return;
         e.preventDefault();
@@ -641,12 +641,13 @@ function commitNumericInput() {
 
 maxItemsInput.addEventListener("keydown", e => {
   if (composing(e)) return;
-  if (e.key === "Enter") {
+  if (e.key === "Enter" || e.code === "NumpadEnter") {
     e.preventDefault();
     if (!e.repeat) commitNumericInput();
   } else if (e.key === "Escape") {
     e.preventDefault();
     e.stopPropagation();
+    if (e.repeat) return;
     maxItemsInput.value = String(currentPrefs.maxItems);
     delete maxItemsWrap.dataset.invalid;
     maxItemsInput.removeAttribute("aria-invalid");
@@ -819,15 +820,18 @@ document.addEventListener("keydown", e => {
   if (e.defaultPrevented || composing(e) || e.altKey) return;
   const isSelect = typeof HTMLSelectElement === "function" && e.target instanceof HTMLSelectElement;
   const inField = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || isSelect || Boolean(e.target?.isContentEditable);
+  const kLower = e.key?.toLowerCase();
+  const isCopyPrefsKey = e.code === "KeyC" || (!e.code && (kLower === "c" || kLower === "с"));
+  const isImportPrefsKey = e.code === "KeyV" || (!e.code && (kLower === "v" || kLower === "м"));
   if (!inField && !e.repeat && e.ctrlKey && e.shiftKey && !e.metaKey &&
-      !e.target?.closest?.(".recent-item") && (e.code === "KeyC" || e.code === "KeyV")) {
+      !e.target?.closest?.(".recent-item") && (isCopyPrefsKey || isImportPrefsKey)) {
     e.preventDefault();
     if (prefsDetails) prefsDetails.open = true;
-    (e.code === "KeyC" ? copyPrefs : importPrefs)?.click();
+    (isCopyPrefsKey ? copyPrefs : importPrefs)?.click();
     return;
   }
-  const isSlash = !inField && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.code === "Slash" || (!e.code && e.key === "/"));
-  const isFind = (e.ctrlKey || e.metaKey) && !e.shiftKey && (e.code === "KeyF" || (!e.code && e.key?.toLowerCase() === "f"));
+  const isSlash = !inField && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.code === "Slash" || (!e.code && (e.key === "/" || e.key === ".")));
+  const isFind = (e.ctrlKey || e.metaKey) && !e.shiftKey && (e.code === "KeyF" || (!e.code && (kLower === "f" || kLower === "а")));
   if (isSlash || (isFind && (!inField || e.target === recentFilter))) {
     if (!recentFilterWrap.hidden) {
       e.preventDefault();
